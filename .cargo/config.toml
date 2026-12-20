@@ -1,0 +1,7 @@
+[alias]
+# Rustdoc with KaTeX for the formulas in the documentation, for every crate of the workspace.
+docs = ["doc", "--workspace", "--no-deps", "--document-private-items", "--config", "build.rustdocflags=[\"--html-in-header\",\"math/docs/katex-header.html\"]"]
+docs-open = ["doc", "--workspace", "--no-deps", "--document-private-items", "--open", "--config", "build.rustdocflags=[\"--html-in-header\",\"math/docs/katex-header.html\"]"]
+
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=native"]

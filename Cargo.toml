@@ -1,0 +1,57 @@
+# kafes: lattice-based polynomial commitment schemes in Rust, one crate per scheme (published as
+# kafes-<scheme>), on shared crates for the arithmetic, the samplers, the transcript and the
+# vector kernels.
+#
+# greyhound    Greyhound (Nguyen and Seiler, CRYPTO 2024) with the LaBRADOR proof by jali
+# math         modulus-generic arithmetic: Z_q for a runtime prime q, exact R_q products,
+#              gadget decompositions, F_{q^k} in Hachi's subfield basis, R_q^H, Tr_H, psi, E
+# sampling     PRG, uniform and short samplers, l1-ball challenges, seeded matrices, rejection
+#              sampling, discrete Gaussians
+# transcript   framed, domain-separated Fiat-Shamir transcript
+# simd         the only unsafe code: vector kernels chosen at run time (Keccak on several states)
+[workspace]
+resolver = "3"
+members = ["greyhound", "math", "sampling", "simd", "transcript"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/etairi/kafes"
+
+[workspace.dependencies]
+crypto-bigint = "0.7"
+keccak = "0.2"
+num-bigint = "0.5"
+num-traits = "0.2"
+rand = "0.10.3"
+rand_chacha = "0.10.0"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+shake = "0.1"
+thiserror = "2"
+kafes-math = { path = "math", version = "0.1.0" }
+kafes-sampling = { path = "sampling", version = "0.1.0" }
+kafes-simd = { path = "simd", version = "0.1.0" }
+kafes-transcript = { path = "transcript", version = "0.1.0" }
+
+# Tests run optimized (the arithmetic tests are heavy); overflow checks and debug assertions stay on.
+[profile.test]
+opt-level = 3
+
+# rustc 1.99.1 (LLVM 23.1) crashes with SIGILL in SelectionDAG::Combine when it compiles jali at
+# opt-level 3 for target-cpu=native on AMD Zen 4 (EPYC 9B14), in instruction selection of
+# crypto-bigint's `modular::safegcd::SignedInt<4>::lincomb_int::<1>` as jali instantiates it
+# (through `U256::invert_mod` in its LNP22 statements). Debug info, debug assertions, overflow
+# checks and codegen-units do not matter; opt-level 2 compiles. Release builds (fat LTO) are
+# not affected.
+[profile.test.package.jali]
+opt-level = 2
+
+# The arithmetic spans several crates, and benchmarks are the reason for a release build.
+[profile.release]
+lto = "fat"
+codegen-units = 1

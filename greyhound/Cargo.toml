@@ -1,0 +1,33 @@
+[package]
+name = "kafes-greyhound"
+description = "Greyhound (Nguyen and Seiler, CRYPTO 2024): commitments to polynomials over Z_q, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by jali"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/kafes-greyhound"
+readme = "README.md"
+keywords = ["lattice", "pcs", "greyhound", "labrador", "post-quantum"]
+categories = ["cryptography"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
+
+[dependencies]
+kafes-math.workspace = true
+kafes-sampling.workspace = true
+kafes-transcript.workspace = true
+# jali 0.3.1 was the first release that takes LaBRADOR moduli up to 2^62 (0.3.0 stopped at 2^48),
+# and 0.3.2 has the same code.
+# 0.4.1 keeps the proofs and transcripts of 0.3.2 (its changelog, release by release) and adds the
+# vectorized transforms of its `simd` feature, on by default.
+jali = { version = "0.4.1", features = ["parallel"] }
+rand.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# For the pinned proofs.
+sha2.workspace = true

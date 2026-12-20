@@ -1,0 +1,22 @@
+[package]
+name = "kafes-transcript"
+description = "Framed, domain-separated Fiat-Shamir transcript on SHAKE128, with ratcheting challenges"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/kafes-transcript"
+readme = "README.md"
+keywords = ["fiat-shamir", "transcript", "shake128", "cryptography"]
+categories = ["cryptography"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
+
+[dependencies]
+kafes-simd.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

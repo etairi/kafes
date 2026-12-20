@@ -1,0 +1,22 @@
+[package]
+name = "kafes-simd"
+description = "The only unsafe code of kafes: vector kernels chosen at run time (several Keccak-f[1600] states at once with AVX2 and AVX-512, and an AVX-512 selection of the words below a bound), each returning what the portable code returns"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/kafes-simd"
+readme = "README.md"
+keywords = ["keccak", "simd", "avx512", "avx2", "shake"]
+categories = ["cryptography", "hardware-support"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
+
+[dependencies]
+keccak.workspace = true
+
+[dev-dependencies]
+shake.workspace = true

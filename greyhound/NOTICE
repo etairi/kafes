@@ -1,0 +1,16 @@
+kafes-greyhound
+Copyright 2026 Erkan Tairi
+
+This crate contains code ported from the following work.
+
+Greyhound's parameter rule, its commitment and the front end of its evaluation proof are ported
+from the C implementation of LaBRADOR and Greyhound by their authors
+(https://github.com/lattice-dogs/labrador, commit 8b6626b): the functions init_polcomctx,
+polcom_commit, polcom_eval and polcom_reduce of greyhound.c, the challenges of poly.c
+(polyvec_challenge, poly_opnorm) and the decompositions of polz.c (polz_decompose). The tests
+compare with parameter sets and proof sizes that the reference prints. That implementation is
+"Copyright (C) 2024, IBM Corp." and licensed under the Apache License, Version 2.0, whose text
+is in LICENSE-APACHE. The deviations of this port from it are documented in the crate
+documentation (src/lib.rs, and the modules it names).
+
+The LaBRADOR proofs are computed by the jali crate (MIT), a dependency, not by ported code.
