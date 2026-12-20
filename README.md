@@ -1,42 +1,53 @@
 # kafes
 
-Lattice-based polynomial commitment schemes in Rust. *Kafes* is Turkish for both cage and
-lattice.
+[![CI](https://github.com/etairi/kafes/actions/workflows/ci.yml/badge.svg)](https://github.com/etairi/kafes/actions/workflows/ci.yml)
+![MSRV 1.95](https://img.shields.io/badge/rustc-1.95+-blue.svg)
+![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-The repository holds one crate per scheme, published as `kafes-<scheme>`, on shared crates for
-the arithmetic, the samplers and the Fiat-Shamir transcript.
+Rust implementations of lattice-based polynomial commitment schemes. *Kafes* is Turkish for both
+cage and lattice. One crate per scheme, on shared crates for the arithmetic, the samplers and the
+Fiat-Shamir transcript:
 
-| Crate | Contents |
-|---|---|
-| [`kafes-greyhound`](greyhound) | Greyhound (Nguyen and Seiler, CRYPTO 2024, ePrint 2024/1293): commitments to polynomials over Z_q, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by [jali](https://github.com/etairi/jali) |
-| [`kafes-math`](math) | modulus-generic arithmetic: Z_q for a runtime prime, exact products in R_q = Z_q[X]/(X^d + 1), gadget decompositions, F_{q^k} in Hachi's subfield basis, R_q^H and the field-to-ring maps |
-| [`kafes-sampling`](sampling) | a SHAKE128 PRG, exact uniform and short samplers, l1-ball challenges, matrices expanded from a seed, uniform rejection sampling and discrete Gaussians |
-| [`kafes-transcript`](transcript) | a framed, domain-separated Fiat-Shamir transcript on SHAKE128 |
-| [`kafes-simd`](simd) | the only `unsafe` code: vector kernels chosen at run time (several Keccak-f[1600] states at once with AVX2 and AVX-512), each returning what the portable code returns |
+| Crate | Contents | Release |
+|---|---|---|
+| [`kafes-greyhound`](greyhound) | Greyhound (Nguyen and Seiler, CRYPTO 2024, ePrint 2024/1293): commitments to polynomials over Z_q, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by [jali](https://github.com/etairi/jali) | [![crates.io](https://img.shields.io/crates/v/kafes-greyhound.svg)](https://crates.io/crates/kafes-greyhound) [![docs.rs](https://docs.rs/kafes-greyhound/badge.svg)](https://docs.rs/kafes-greyhound) |
+| [`kafes-math`](math) | modulus-generic arithmetic: Z_q for a runtime prime, exact products in R_q = Z_q[X]/(X^d + 1), gadget decompositions, F_{q^k} in Hachi's subfield basis, R_q^H and the maps between field and ring | [![crates.io](https://img.shields.io/crates/v/kafes-math.svg)](https://crates.io/crates/kafes-math) [![docs.rs](https://docs.rs/kafes-math/badge.svg)](https://docs.rs/kafes-math) |
+| [`kafes-sampling`](sampling) | a SHAKE128 PRG, exact uniform and short samplers, l1-ball challenges, matrices expanded from a seed, uniform rejection sampling and discrete Gaussians | [![crates.io](https://img.shields.io/crates/v/kafes-sampling.svg)](https://crates.io/crates/kafes-sampling) [![docs.rs](https://docs.rs/kafes-sampling/badge.svg)](https://docs.rs/kafes-sampling) |
+| [`kafes-transcript`](transcript) | a framed, domain-separated Fiat-Shamir transcript on SHAKE128 | [![crates.io](https://img.shields.io/crates/v/kafes-transcript.svg)](https://crates.io/crates/kafes-transcript) [![docs.rs](https://docs.rs/kafes-transcript/badge.svg)](https://docs.rs/kafes-transcript) |
+| [`kafes-simd`](simd) | the only `unsafe` code: vector kernels chosen at run time (several Keccak-f[1600] states at once with AVX2 and AVX-512), each returning what the portable code returns | [![crates.io](https://img.shields.io/crates/v/kafes-simd.svg)](https://crates.io/crates/kafes-simd) [![docs.rs](https://docs.rs/kafes-simd/badge.svg)](https://docs.rs/kafes-simd) |
 
-## Status
+Every crate follows the same rules:
 
-Research code, not audited. Greyhound and its LaBRADOR proofs run in variable time and are not
-zero knowledge, as in the reference implementation. The few checks written without
-secret-dependent branches (such as `kafes_sampling::rej`) are constant time on a best-effort
-basis only, since Rust does not guarantee constant-time code generation. Interfaces and proof
-formats may change before 1.0.
+- Known answers and fixtures come from independent implementations in Python or Sage, with the
+  scripts that generate them. Each crate's `docs/testing.md` lists what is tested.
+- A crate guarantees only what its documentation states. Greyhound and its LaBRADOR proofs run in
+  variable time and are not zero knowledge, as in the reference implementation. The few checks
+  written without secret-dependent branches (such as `kafes_sampling::rej`) are constant time on a
+  best-effort basis only, since Rust does not guarantee constant-time code generation.
+- The only `unsafe` code is in `kafes-simd`, whose kernels are tested against the portable code.
+  The other crates forbid it.
+- CI checks the formatting, Clippy, the documentation, the packages and the tests on Linux
+  (x86-64 and arm64), macOS and Windows, with Rust 1.95 and the latest stable Rust, on every push
+  and weekly.
+
+Not audited. Vulnerabilities are reported as [`SECURITY.md`](SECURITY.md) describes. Interfaces
+and proof formats may change before 1.0.
 
 ## Building
 
-Rust 1.95 or later.
-
 ```sh
-cargo test --workspace --release
+cargo test --workspace
 cargo run --release -p kafes-greyhound --example greyhound -- 16
 ```
 
-`cargo docs` builds the documentation with its formulas rendered by KaTeX. On x86-64 the
-repository builds for the host's processor (`.cargo/config.toml`), and setting `KAFES_SCALAR`
-keeps the portable code instead of the vector kernels.
+`cargo docs-<crate>` (for example `cargo docs-greyhound`) builds a crate's documentation with its
+formulas rendered by KaTeX, as on docs.rs. On x86-64 the repository builds for the host's
+processor (`.cargo/config.toml`), and setting `KAFES_SCALAR` keeps the portable code instead of
+the vector kernels.
 
 ## License
 
-MIT ([LICENSE](LICENSE)). `kafes-greyhound` contains code ported from the C implementation of
-LaBRADOR and Greyhound by their authors, which is licensed under the Apache License 2.0: see
-[greyhound/NOTICE](greyhound/NOTICE).
+Copyright 2026 Erkan Tairi. Licensed under the [MIT License](LICENSE). Each crate lists the works
+it is ported from in its `NOTICE`. `kafes-greyhound` contains code ported from the C
+implementation of LaBRADOR and Greyhound by their authors, which is licensed under the Apache
+License 2.0: see [greyhound/NOTICE](greyhound/NOTICE).

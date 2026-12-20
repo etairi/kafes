@@ -1,0 +1,8 @@
+kafes-transcript
+Copyright 2026 Erkan Tairi
+
+This crate contains code ported from the following work, by the same author and under the
+same license (MIT).
+
+The transcript (src/lib.rs) is ported from jali (https://github.com/etairi/jali): its
+src/transcript.rs, with framed labels and SHAKE128 chaining.

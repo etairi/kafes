@@ -154,9 +154,9 @@ fn proofs_verify_and_tampering_fails() {
 
 /// Proofs at fixed inputs, pinned: the SHA-256 of the commitment's and the proof's encodings at
 /// q = 2^32 - 99 and at two larger moduli (53.3 and 61.1 bits). Regression values of this
-/// implementation and of jali's LaBRADOR, not independent known answers: computed with jali 0.4.1
-/// (2026-12-20). A change of the transcript, the encodings, the relation or jali's proofs changes
-/// them, which must then be deliberate, with the values updated.
+/// implementation and of jali's LaBRADOR, not independent known answers: computed with jali
+/// 0.4.1. A change of the transcript, the encodings, the relation or jali's proofs changes them,
+/// which must then be deliberate, with the values updated.
 #[test]
 fn proofs_are_pinned() {
     use sha2::{Digest, Sha256};

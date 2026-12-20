@@ -1,15 +1,26 @@
 [package]
 name = "kafes-sampling"
+version = "0.1.0"
 description = "Samplers for lattice-based proofs: a SHAKE128 PRG, exact uniform and short samplers, l1-ball challenges, seeded matrices, uniform rejection sampling and discrete Gaussians"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-repository.workspace = true
 documentation = "https://docs.rs/kafes-sampling"
 readme = "README.md"
 keywords = ["lattice", "sampling", "gaussian", "rejection-sampling", "cryptography"]
 categories = ["cryptography", "mathematics"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = [
+    "/src",
+    "/tests",
+    "/docs/katex-header.html",
+    "/docs/*.md",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/NOTICE",
+]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]

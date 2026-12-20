@@ -1,15 +1,27 @@
 [package]
 name = "kafes-math"
+version = "0.1.0"
 description = "Modulus-generic arithmetic for lattice-based proofs: Z_q for a runtime prime, exact R_q products, decompositions, F_{q^k} in Hachi's subfield basis, R_q^H and the field-to-ring maps"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-repository.workspace = true
 documentation = "https://docs.rs/kafes-math"
 readme = "README.md"
 keywords = ["lattice", "ntt", "rns", "finite-field", "cryptography"]
 categories = ["cryptography", "mathematics"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = [
+    "/src",
+    "/tests",
+    "/tools",
+    "/docs/katex-header.html",
+    "/docs/*.md",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/NOTICE",
+]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]

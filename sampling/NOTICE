@@ -1,0 +1,11 @@
+kafes-sampling
+Copyright 2026 Erkan Tairi
+
+This crate contains code ported from the following works, by the same author and under the
+same license (MIT).
+
+The PRG (src/prg.rs) and the uniform samplers (src/uniform.rs) are ported from jali
+(https://github.com/etairi/jali): its src/rand/prg.rs (ShakePrg) and src/rand/uniform.rs
+(uniform, bounded). The generator of the Gaussian tables, tests/fixtures/gauss_tables.py, is a
+port of tools/gauss_tables.py of ntru-trapdoor (https://github.com/etairi/ntru-trapdoor, commit
+8b61420), itself a port of jali's tools/kat/half_gaussian_cdf.py.

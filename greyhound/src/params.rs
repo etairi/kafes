@@ -61,7 +61,7 @@ pub const MAX_MODULUS_BITS: u32 = 62;
 /// verifier checks the ranks against the actual norm of the witness, which differs from the
 /// prediction by up to 0.1% in the runs measured, so a choice at the edge of a rank fails
 /// honest proofs. Without it, $q = 93266870910952069$, degree $2^{21}$ and $f = 4$ gave
-/// $\kappa = 14$ and an honest proof that the verifier rejected (17 November 2026).
+/// $\kappa = 14$ and an honest proof that the verifier rejected.
 pub const NORM_MARGIN: f64 = 1.01;
 
 /// The security rule of the parameter choice and of the verifier's checks.

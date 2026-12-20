@@ -23,7 +23,7 @@ struct Printed {
 
 /// The reference's prints for `len` = $2^{15}$, $2^{17}$ and $2^{19}$ at `LOGQ = 32` (copies of
 /// `test_greyhound.c`) and `LOGQ = 56` (its front end alone, built with a stand-in for
-/// `jlproj.c`), measured on 17 November 2026.
+/// `jlproj.c`).
 const REFERENCE: [Printed; 6] = [
     Printed {
         q: Q32,

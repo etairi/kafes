@@ -20,8 +20,8 @@
 //! operator norm; this module bounds the operator norm itself (the tests compare the two). Of
 //! 20000 challenges of the reference's `polyvec_challenge`, 16637 (83.2%) had an operator norm
 //! above 14, the largest 25.38, and its `poly_opnorm` agreed with $\sqrt 2 \max
-//! |c_{\mathrm{lo}}(\zeta)|$ to $10^{-13}$ (measured on an AMD EPYC 9B14, 17 November 2026). Here
-//! a draw passes with probability about 0.136, 7.35 draws per challenge on average.
+//! |c_{\mathrm{lo}}(\zeta)|$ to $10^{-13}$ (measured on an AMD EPYC 9B14). Here a draw passes with
+//! probability about 0.136, 7.35 draws per challenge on average.
 use crate::params::{N, T, TAU1, TAU2};
 use kafes_sampling::ShakePrg;
 use rand::Rng;

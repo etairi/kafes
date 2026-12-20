@@ -1,15 +1,28 @@
 [package]
 name = "kafes-greyhound"
+version = "0.1.0"
 description = "Greyhound (Nguyen and Seiler, CRYPTO 2024): commitments to polynomials over Z_q, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by jali"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-repository.workspace = true
 documentation = "https://docs.rs/kafes-greyhound"
 readme = "README.md"
 keywords = ["lattice", "pcs", "greyhound", "labrador", "post-quantum"]
 categories = ["cryptography"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = [
+    "/src",
+    "/tests",
+    "/examples",
+    "/docs/katex-header.html",
+    "/docs/*.md",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/NOTICE",
+    "/LICENSE-APACHE",
+]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]

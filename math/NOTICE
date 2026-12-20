@@ -1,0 +1,11 @@
+kafes-math
+Copyright 2026 Erkan Tairi
+
+This crate contains code ported from the following work, by the same author and under the
+same license (MIT).
+
+The word arithmetic (src/arith.rs), the number-theoretic transform (src/ntt.rs), the exact CRT
+(src/crt.rs), the residue number system of the exact products (src/rns.rs) and Z_q (src/zq.rs)
+are ported from jali (https://github.com/etairi/jali): its src/math/ntt.rs, src/math/ring.rs,
+src/math/rns.rs and src/math/int.rs. The tests of src/ntt/tests.rs and src/crt.rs extend jali's
+ntt/oracle_tests.rs and rns/crt_tests.rs.

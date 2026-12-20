@@ -13,11 +13,12 @@
 resolver = "3"
 members = ["greyhound", "math", "sampling", "simd", "transcript"]
 
+# Each crate has its own version, CHANGELOG.md and release tag kafes-<crate>-vX.Y.Z.
 [workspace.package]
-version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
+authors = ["Erkan Tairi"]
 repository = "https://github.com/etairi/kafes"
 
 [workspace.dependencies]

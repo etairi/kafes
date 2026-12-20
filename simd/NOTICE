@@ -1,0 +1,9 @@
+kafes-simd
+Copyright 2026 Erkan Tairi
+
+This crate contains code ported from the following work, by the same author and under the
+same license (MIT).
+
+The multi-state Keccak-f[1600] kernels (src/keccak_lanes.rs and src/keccak_x86.rs) are ported
+from ntru-trapdoor (https://github.com/etairi/ntru-trapdoor): its src/simd/keccak_lanes.rs and
+src/simd/keccak_x86.rs.

@@ -1,56 +1,103 @@
 name: CI
+
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
+  # Weekly, since a new compiler or a new release of a dependency can break the build.
+  schedule:
+    - cron: "0 6 * * 1"
+
 permissions:
   contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
+
 jobs:
-  lint:
+  fmt:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
-          components: rustfmt, clippy
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo doc --locked --workspace --no-deps
-        env:
-          RUSTDOCFLAGS: -D warnings
-  test:
-    # macOS runs weekly instead (macos.yml).
+          toolchain: stable
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        crate: [kafes-greyhound, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked --workspace --release
-  msrv:
-    # The minimum supported Rust version declared in the workspace manifest (rust-version).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: clippy
+      - run: cargo clippy --locked -p ${{ matrix.crate }} --all-targets -- -D warnings
+
+  # The tests run optimized, with overflow checks and debug assertions on (the workspace's
+  # profile.test).
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        toolchain: ["1.95", stable]
+        crate: [kafes-greyhound, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - run: cargo test --locked -p ${{ matrix.crate }}
+
+  docs:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    env:
+      RUSTDOCFLAGS: "-D warnings"
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
-      - run: cargo test --locked --workspace --release
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-unknown-linux-gnu, aarch64-apple-darwin
+      - run: cargo doc --locked --no-deps
+      # With the KaTeX header, as on docs.rs.
+      - run: cargo docs-greyhound
+      - run: cargo docs-math
+      - run: cargo docs-sampling
+      - run: cargo docs-simd
+      - run: cargo docs-transcript
+      # The private items too, on each architecture the crates pick code for: a link to an item
+      # that exists only on another target breaks only there. Rustdoc needs no linker for these
+      # targets.
+      - name: cargo doc --document-private-items, every target
+        run: |
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
+            cargo doc --locked --no-deps --document-private-items --target "$t"
+          done
+
+  # The crates depend on one another, so they are packaged together: the build of each package
+  # then resolves the others to the packages made here, as it will resolve them on crates.io.
   package:
-    # The packages that would be published build from the files they contain.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
       - run: cargo package --locked --workspace
+
   deny:
     runs-on: ubuntu-latest
     steps:

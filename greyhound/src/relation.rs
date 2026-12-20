@@ -432,9 +432,8 @@ pub const DEFAULT_MULTIPLICITY: usize = 8;
 impl Layout {
     /// The default layout: [`Layout::with_multiplicity`] of [`DEFAULT_MULTIPLICITY`] vectors.
     /// Measured for degrees $2^{21}$, $2^{23}$ and $2^{25}$ at $q = 2^{32} - 99$ with $r$ from 2
-    /// to 32 (17 November 2026), 8 vectors gave the smallest LaBRADOR proof at $2^{21}$ and
-    /// $2^{23}$ and one 0.3% above the smallest (6 vectors) at $2^{25}$, in about the least
-    /// proving time.
+    /// to 32, 8 vectors gave the smallest LaBRADOR proof at $2^{21}$ and $2^{23}$ and one 0.3%
+    /// above the smallest (6 vectors) at $2^{25}$, in about the least proving time.
     pub fn choose(lengths: &[usize]) -> Self {
         Self::with_multiplicity(lengths, DEFAULT_MULTIPLICITY)
     }

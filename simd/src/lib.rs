@@ -128,7 +128,7 @@ fn f1600_portable(state: &mut [u64; 25]) {
 /// the state as the first of four (the others zero, their results dropped), else the portable
 /// permutation. The same state either way. On an EPYC Genoa one state takes 281 ns this way against
 /// 540 ns for the portable code; on an EPYC Milan, which has only the AVX2 kernel, 872 ns against
-/// 327 ns, so AVX2 keeps the portable code for one state (measured 2026-12-02, `timings`).
+/// 327 ns, so AVX2 keeps the portable code for one state (measured with `timings`).
 #[inline]
 pub fn keccak_f1600_one(state: &mut [u64; 25]) {
     keccak_f1600_one_with(kernels(), state);
