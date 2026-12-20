@@ -11,12 +11,12 @@ Archive 2024/1293) in Rust, ported from the front end of the authors' C implemen
 ([lattice-dogs/labrador](https://github.com/lattice-dogs/labrador) at commit 8b6626b), with the
 LaBRADOR proof of the reduced relation by [jali](https://crates.io/crates/jali).
 
-A polynomial over Z_q of degree below 64ℓ is committed to as ℓ elements of
-R_q = Z_q[X]/(X^64 + 1). An evaluation proof reduces the claim f(x) = y to LaBRADOR's principal
-relation, which jali proves. The modulus is a runtime parameter: any prime q ≡ 5 (mod 8) with
-2^16 < q < 2^62. The module `tail` commits to tables of small digits and proves several
-multilinear evaluation claims over F_{q^K} with one LaBRADOR proof, as a tail for Hachi's
-openings.
+A polynomial over ℤ<sub>*q*</sub> of degree below 64ℓ is committed to as ℓ elements of
+*R*<sub>*q*</sub> = ℤ<sub>*q*</sub>\[*X*\]/(*X*<sup>64</sup> + 1). An evaluation proof reduces the claim *f*(*x*) = *y*
+to LaBRADOR's principal relation, which jali proves. The modulus is a runtime parameter: any
+prime *q* ≡ 5 (mod 8) with 2<sup>16</sup> < *q* < 2<sup>62</sup>. The module `tail` commits to
+tables of small digits and proves several multilinear evaluation claims over 𝔽<sub>*q*<sup>*K*</sup></sub> with one
+LaBRADOR proof, as a tail for Hachi's openings.
 
 Not zero knowledge, as the reference and jali's LaBRADOR, and variable time. The deviations from
 the reference are documented in the crate documentation.

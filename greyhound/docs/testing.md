@@ -10,11 +10,11 @@ Part of the documentation of kafes-greyhound, whose
   a changed witness and a smaller bound do not. jali's own check of its statement accepts the
   witness in jali's layout.
 * **Proofs** (`tests/greyhound.rs`): honest proofs verify and survive their encoding, and wrong
-  values, points, commitments and changed bytes are rejected. Proofs at moduli up to 2^62, a run
-  at degree 2^18, and the case of the 57-bit modulus at degree 2^21 where a rank chosen from the
+  values, points, commitments and changed bytes are rejected. Proofs at moduli up to 2<sup>62</sup>, a
+  run at degree 2<sup>18</sup>, and the case of the 57-bit modulus at degree 2<sup>21</sup> where a rank chosen from the
   predicted norm once rejected an honest proof.
 * **Pinned proofs** (`proofs_are_pinned`): the SHA-256 of the commitment's and the proof's
-  encodings at fixed inputs, at q = 2^32 − 99 and two larger moduli. These are regression values
+  encodings at fixed inputs, at *q* = 2<sup>32</sup> − 99 and two larger moduli. These are regression values
   of this implementation and of jali's LaBRADOR, not independent known answers.
 * **The parameter rule** (unit tests of `src/params/tests.rs`): the reference's rule reproduces
   the parameters and proof sizes that the reference prints, the SIS rule matches its closed form,

@@ -5,27 +5,27 @@ Part of the documentation of kafes-math, whose
 
 ## What is tested
 
-* **Z_q** (`tests/zq.rs`): the arithmetic against num-bigint, on boundary, unreduced and random
-  operands, for small primes, the test moduli and the largest primes below 2^63.
+* **ℤ<sub>*q*</sub>** (`tests/zq.rs`): the arithmetic against num-bigint, on boundary, unreduced and
+  random operands, for small primes, the test moduli and the largest primes below 2<sup>63</sup>.
 * **The NTT** (unit tests of `src/ntt/tests.rs`): every transform against a reference transform
   that reduces every product and recomputes every constant, and for small sizes against direct
   evaluation by Horner's rule, for all nine NTT primes and every size from 2 to 4096.
-* **R_q** (`tests/ring.rs`): the exact product against the schoolbook reference for the test
-  moduli and d ∈ {2, 16, 256, 1024, 2048, 4096}, on worst-case and random operands, the
+* ***R*<sub>*q*</sub>** (`tests/ring.rs`): the exact product against the schoolbook reference for the test
+  moduli and *d* ∈ {2, 16, 256, 1024, 2048, 4096}, on worst-case and random operands, the
   schoolbook reference against num-bigint, and the other operations against their definitions.
 * **Accumulated products** (`tests/rns.rs`): inner products and matrix-vector products with up to
-  3·NADDS + 5 terms against exact big-integer sums, on worst-case operands (the centered extremes)
+  3 · `NADDS` + 5 terms against exact big-integer sums, on worst-case operands (the centered extremes)
   and random ones.
-* **Decompositions** (`tests/decompose.rs`): δ and τ against brute force, G⁻¹ exhaustively for
-  small moduli and at the window boundary of the test moduli, J⁻¹ at both ends of the
+* **Decompositions** (`tests/decompose.rs`): δ and τ against brute force, **G**<sup>−1</sup> exhaustively
+  for small moduli and at the window boundary of the test moduli, **J**<sup>−1</sup> at both ends of the
   representable window and one beyond, and the vector forms with their gadgets.
-* **F_{q^K}** (`tests/fqk.rs`): the product against the product of the embeddings in R_q, the
-  field axioms, x^(q^K − 1) = 1, inverses and the Frobenius.
-* **The subfield maps** (`tests/subfield.rs`): R_q^H, Tr_H, ψ, ψ⁻¹ and E against their
-  definitions (Hachi, Lemma 5 and Theorem 2).
-* **Agreement with Sage** (`tests/fixtures.rs`): the field, the trace, ψ, ψ⁻¹ and E against the
+* **𝔽<sub>*q*<sup>*K*</sup></sub>** (`tests/fqk.rs`): the product against the product of the embeddings in *R*<sub>*q*</sub>,
+  the field axioms, *x*<sup>*q*<sup>*K*</sup> − 1</sup> = 1, inverses and the Frobenius.
+* **The subfield maps** (`tests/subfield.rs`): *R*<sub>*q*</sub><sup>*H*</sup>, Tr<sub>*H*</sub>, ψ, ψ<sup>−1</sup> and *E*
+  against their definitions (Hachi, Lemma 5 and Theorem 2).
+* **Agreement with Sage** (`tests/fixtures.rs`): the field, the trace, ψ, ψ<sup>−1</sup> and *E* against the
   fixtures that `tools/gen_fixtures.py` writes with the Sage reference `tools/subfield.py`, for
-  q = 2^32 − 99, 2^52 − 395 and 2^61 − 259 and seven pairs (d, K).
+  *q* = 2<sup>32</sup> − 99, 2<sup>52</sup> − 395 and 2<sup>61</sup> − 259 and seven pairs (*d*, *K*).
 * Unit tests of the word arithmetic, the CRT, the FMA transforms, the residue number system, the
   Montgomery forms and the range polynomials (`nodes`), each against a direct computation.
 

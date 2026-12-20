@@ -1,7 +1,7 @@
 [package]
 name = "kafes-math"
 version = "0.1.0"
-description = "Modulus-generic arithmetic for lattice-based proofs: Z_q for a runtime prime, exact R_q products, decompositions, F_{q^k} in Hachi's subfield basis, R_q^H and the field-to-ring maps"
+description = "Modulus-generic arithmetic for lattice-based proofs: integers modulo a runtime prime, exact products in power-of-two cyclotomic rings, gadget decompositions, extension fields in Hachi's subfield basis and the maps between field and ring"
 documentation = "https://docs.rs/kafes-math"
 readme = "README.md"
 keywords = ["lattice", "ntt", "rns", "finite-field", "cryptography"]

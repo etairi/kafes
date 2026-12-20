@@ -10,7 +10,8 @@ Part of the documentation of kafes-transcript, whose
 * **Properties** (`tests/properties.rs`): framing, the separation of operations, forks, the
   attempt counter, a change of the statement reaching every challenge, ratcheting, and exact
   small-range challenges. "Every challenge changes" is checked on 32-byte challenges and on `u64`
-  challenges with n = 2^64 − 1, where an accidental equality has probability 2^−64 or less.
+  challenges with *n* = 2<sup>64</sup> − 1, where an accidental equality has probability
+  2<sup>−64</sup> or less.
 
 ## Where the known answers come from
 
