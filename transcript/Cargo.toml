@@ -1,6 +1,6 @@
 [package]
 name = "kafes-transcript"
-version = "0.1.0"
+version = "0.1.1"
 description = "Framed, domain-separated Fiat-Shamir transcript on SHAKE128, with ratcheting challenges"
 documentation = "https://docs.rs/kafes-transcript"
 readme = "README.md"

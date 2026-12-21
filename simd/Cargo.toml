@@ -1,6 +1,6 @@
 [package]
 name = "kafes-simd"
-version = "0.1.0"
+version = "0.1.1"
 description = "The only unsafe code of kafes: vector kernels chosen at run time (several Keccak-f[1600] states at once with AVX2 and AVX-512, and an AVX-512 selection of the words below a bound), each returning what the portable code returns"
 documentation = "https://docs.rs/kafes-simd"
 readme = "README.md"
