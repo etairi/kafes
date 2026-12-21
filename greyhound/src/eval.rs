@@ -66,6 +66,18 @@ impl FrontProof {
         packed_len(params.kappa1 * N, params.residue_bits()) + 16
     }
 
+    /// $u_2$'s shape: $\kappa_1$ ring elements of 64 residues below $q$, as
+    /// [`FrontProof::from_bytes`] returns them (checked where a proof is taken, since its fields
+    /// are public).
+    pub(crate) fn check(&self, params: &Params) -> Result<()> {
+        crate::commit::check_elements(
+            params,
+            &self.u2,
+            params.kappa1,
+            "u2 must have kappa1 ring elements of 64 residues below q",
+        )
+    }
+
     /// The proof of [`FrontProof::to_bytes`].
     ///
     /// # Errors
@@ -127,6 +139,11 @@ pub struct FrontEnd {
 
 /// The transcript up to the challenges: the parameters, the seed, $u_1$, $x$, $y$ and $u_2$,
 /// then the challenge seed and the challenges.
+///
+/// # Panics
+/// With debug assertions, if a coefficient of $u_1$ or $u_2$ has more bits than $q - 1$: the
+/// callers check commitments and proofs first ([`crate::verify`], [`prove_front`],
+/// [`crate::Relation::new`]).
 pub fn transcript(
     pp: &PublicParams,
     com: &Commitment,
@@ -363,7 +380,8 @@ fn amortize_reference(
 /// the witness and its norm (module documentation).
 ///
 /// # Errors
-/// [`Error::Shape`] for a polynomial or point out of range; arithmetic errors.
+/// [`Error::Shape`] for a polynomial, point, opening or commitment out of range, and arithmetic
+/// errors.
 pub fn prove_front(
     pp: &PublicParams,
     com: &Commitment,
@@ -373,10 +391,9 @@ pub fn prove_front(
 ) -> Result<FrontEnd> {
     let p = pp.params();
     check_poly(p, poly)?;
-    if x >= p.q || opening.t_hat.len() != p.t_len() * N || com.u1.len() != p.kappa1 {
-        return Err(Error::Shape(
-            "point, opening or commitment of the wrong size",
-        ));
+    com.check(p)?;
+    if x >= p.q || opening.t_hat.len() != p.t_len() * N {
+        return Err(Error::Shape("point or opening of the wrong size"));
     }
     let ring = pp.ring();
     let zq = ring.zq();

@@ -1,0 +1,70 @@
+# Fuzz targets of kafes-greyhound's decoders and verifiers, for cargo-fuzz on a nightly
+# compiler (docs/testing.md):
+#
+#   cd greyhound && cargo +nightly fuzz run proof_mutation -- -max_total_time=600
+#
+# Not part of the package (its include list) nor of the workspace: its own workspace, its own
+# lockfile, started from the workspace's so that it builds the same versions.
+[package]
+name = "kafes-greyhound-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kafes-greyhound = { path = ".." }
+kafes-math = { path = "../../math" }
+kafes-sampling = { path = "../../sampling" }
+rand = "0.10.3"
+
+[[bin]]
+name = "params"
+path = "fuzz_targets/params.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "commitment"
+path = "fuzz_targets/commitment.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proof_bytes"
+path = "fuzz_targets/proof_bytes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proof_mutation"
+path = "fuzz_targets/proof_mutation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tail_words"
+path = "fuzz_targets/tail_words.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tail_mutation"
+path = "fuzz_targets/tail_mutation.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1

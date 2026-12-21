@@ -26,8 +26,59 @@ polynomial commitment schemes. Not audited.
 kafes-math = "0.1"
 ```
 
-[`docs/testing.md`](docs/testing.md) lists what is tested and where the known answers come from.
+## Usage
+
+```rust
+use kafes_math::{Ext, Fqk, Ring, Subfield};
+
+// R_q = Z_q[X]/(X^64 + 1) for the prime q = 2^32 - 99, with exact products.
+let q = 4_294_967_197;
+let ring = Ring::new(q, 64)?;
+let a = ring.from_i64(&(0..64).map(|i| i - 32).collect::<Vec<i64>>())?;
+let x5 = ring.monomial(5);
+assert_eq!(ring.mul(&a, &x5)?, ring.mul_monomial(&a, 5)?);
+
+// F_{q^4} in Hachi's basis, and its image in the subfield of R_q.
+let field = Fqk::<4>::new(q)?;
+let x = Ext([1, 2, 3, 4]);
+assert_eq!(field.mul(&x, &field.inv(&x).unwrap()), field.one());
+let subfield = Subfield::<4>::new(&ring)?;
+assert_eq!(subfield.extract(&subfield.embed(&x))?, x);
+# Ok::<(), kafes_math::Error>(())
+```
+
+## Security
+
+Every operation is exact modulo *q*, which the tests check against schoolbook products and
+against fixtures from Sage. Moduli are checked for primality by a deterministic test. None of the
+arithmetic aims at constant time.
+[docs/security.md](https://github.com/etairi/kafes/blob/main/math/docs/security.md) gives the
+details.
+
+## Performance
+
+On one thread of an AMD EPYC Milan, built with `-C target-cpu=native`, an exact product in
+*R*<sub>*q*</sub> takes 4.8 µs at *d* = 64 and 71 µs at *d* = 1024 for a 32-bit *q*, 7.3 µs and
+126 µs for a 62-bit one, and a product by a matrix kept in the transform domain costs a quarter to
+a third of one that transforms the matrix. The products are vectorized by the compiler, for the
+instructions that the build targets, and a build for baseline x86-64, as a dependency is unless
+the final build asks for more, makes them 6 to 17 times slower: build with
+`-C target-cpu=native`, or for the processors you run on.
+[docs/performance.md](https://github.com/etairi/kafes/blob/main/math/docs/performance.md) gives
+every measurement and its method.
+
+## Testing
+
+Products are compared with the schoolbook product on worst-case and random operands up to
+*d* = 4096, and the subfield maps with fixtures that `tools/gen_fixtures.py` computes in Sage.
+[docs/testing.md](https://github.com/etairi/kafes/blob/main/math/docs/testing.md) lists what is
+tested and where the known answers come from.
+
+## Minimum Rust version
+
+Rust 1.95 (`rust-version`), which CI tests next to the latest stable compiler.
 
 ## License
 
-MIT ([LICENSE](LICENSE)). The crate lists the works it is ported from in its [NOTICE](NOTICE).
+MIT ([LICENSE](https://github.com/etairi/kafes/blob/main/math/LICENSE)). The crate lists the works
+it is ported from in its [NOTICE](https://github.com/etairi/kafes/blob/main/math/NOTICE).

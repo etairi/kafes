@@ -28,6 +28,8 @@ jobs:
           toolchain: stable
           components: rustfmt
       - run: cargo fmt --all --check
+      # The fuzz targets are a workspace of their own (greyhound/fuzz).
+      - run: cargo fmt --all --check --manifest-path greyhound/fuzz/Cargo.toml
 
   clippy:
     strategy:
@@ -85,6 +87,38 @@ jobs:
         run: |
           for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             cargo doc --locked --no-deps --document-private-items --target "$t"
+          done
+
+  # The benchmarks (benches/ of each crate) build and link on x86-64 and arm64 Linux. Running them
+  # is left to a quiet machine (docs/performance.md of each crate).
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      - run: cargo bench --locked --workspace --no-run
+
+  # The fuzz targets of kafes-greyhound's decoders and verifiers (greyhound/fuzz), built with
+  # AddressSanitizer, debug assertions and overflow checks, and run for a minute each.
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+      - run: cargo install cargo-fuzz --locked
+      - name: Each target for a minute
+        working-directory: greyhound
+        run: |
+          for t in $(cargo +nightly fuzz list); do
+            cargo +nightly fuzz run "$t" -- -max_total_time=60 -timeout=120 -rss_limit_mb=4096
           done
 
   # The crates depend on one another, so they are packaged together: the build of each package

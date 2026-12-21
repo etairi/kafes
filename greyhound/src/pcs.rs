@@ -242,9 +242,14 @@ pub fn prove(
 ///
 /// # Errors
 /// [`Error::InvalidProof`] or [`Error::Labrador`] when the proof is rejected; [`Error::Shape`]
-/// for inputs of the wrong size.
+/// for inputs of the wrong size or with residues of $q$ or more, which no decoder returns.
 pub fn verify(pp: &PublicParams, com: &Commitment, x: u64, y: u64, proof: &Proof) -> Result<()> {
     let p = pp.params();
+    com.check(p)?;
+    proof.front.check(p)?;
+    if x >= p.q || y >= p.q {
+        return Err(Error::Shape("point and value must be residues below q"));
+    }
     p.check_norm(proof.front.norm_sq, pp.security())?;
     let (mut t, cs) = transcript(pp, com, x, y, &proof.front.u2);
     absorb_norm(&mut t, proof.front.norm_sq);

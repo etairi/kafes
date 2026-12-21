@@ -249,3 +249,8 @@ pub fn keep_below_with(
 
 #[cfg(test)]
 mod tests;
+
+// The README's examples, compiled and run as doctests, so that CI checks them.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

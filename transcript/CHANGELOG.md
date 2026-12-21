@@ -5,10 +5,18 @@ versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/security.md`: domain separation, and what the transcript does not do.
+- Benchmarks (`benches/transcript.rs`, criterion) and `docs/performance.md` with their numbers, the
+  machine, the compiler and the commands.
+
 ### Changed
 
 - `docs/testing.md` writes its formulas with Unicode letters and HTML superscripts, which GitHub
   renders.
+- The README gives its usage, then short sections on security, performance and testing that
+  link to the full texts in `docs/`. Its examples are compiled and run as doctests.
 
 ## [0.1.0] - 2026-12-20
 

@@ -28,3 +28,6 @@ python3 transcript/tests/fixtures/gen_kat.py
 ```sh
 cargo test -p kafes-transcript
 ```
+
+The tests include the README's examples, as doctests. The benchmarks are in `benches/` and their
+numbers in `docs/performance.md`.

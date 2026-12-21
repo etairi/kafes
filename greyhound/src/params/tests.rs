@@ -219,3 +219,47 @@ fn encoding_round_trips_and_rejects_garbage() {
     assert!(Params::derive(1 << 10, Q32 + 2, Security::labrador()).is_err());
     assert!(Params::derive(0, Q32, Security::labrador()).is_err());
 }
+
+/// Long polynomials at large moduli: the predicted norm exceeds 2^64 from about 2^28.5 ring
+/// elements at q = 2^62 - 171 and 2^37.1 at 2^48 - 59, where 64-bit arithmetic overflowed (a
+/// panic with overflow checks, wrong ranks without). The rule must return parameters that hold
+/// for their predicted norm, or no parameters.
+#[test]
+fn long_polynomials_do_not_overflow() {
+    let q48 = 281_474_976_710_597u64;
+    let q62 = 4_611_686_018_427_387_733u64;
+    for (q, len) in [
+        (q62, 368_994_413usize),
+        (q62, 1 << 30),
+        (q62, 1 << 35),
+        (q62, 1 << 40),
+        (q48, 149_637_517_842),
+        (q48, 1 << 40),
+        (Q32, 1 << 40),
+    ] {
+        for security in [Security::REFERENCE, Security::labrador()] {
+            if let Ok(p) = Params::derive(len, q, security) {
+                p.validate().unwrap();
+                let norm_sq =
+                    predicted_norm_sq(bit_length(q), p.m, p.n, p.f, p.b, p.fu, p.bu, p.kappa);
+                p.check_norm(norm_sq, security)
+                    .unwrap_or_else(|e| panic!("q {q} len {len}: {e}"));
+            }
+        }
+    }
+    // The public method saturates where the exact value exceeds u64.
+    let p = Params {
+        q: q62,
+        len: 1,
+        m: 1,
+        n: 1,
+        f: 1,
+        b: 62,
+        fu: 1,
+        bu: 62,
+        kappa: 1,
+        kappa1: 1,
+    };
+    p.validate().unwrap();
+    assert_eq!(p.predicted_norm_sq(), u64::MAX);
+}

@@ -144,7 +144,10 @@ pub struct Params {
     pub kappa1: usize,
 }
 
-/// The reference's prediction of the squared witness norm, with its integer truncations.
+/// The reference's prediction of the squared witness norm, with its integer truncations. In
+/// `u128`: for long polynomials at large moduli it exceeds $2^{64}$ (from about $2^{28.5}$ ring
+/// elements at $q = 2^{62} - 171$), where the reference's 64-bit arithmetic overflows. Below
+/// $2^{64}$ the value is the same as in 64 bits.
 #[allow(clippy::too_many_arguments)]
 fn predicted_norm_sq(
     logq: u32,
@@ -155,14 +158,14 @@ fn predicted_norm_sq(
     fu: usize,
     bu: u32,
     kappa: usize,
-) -> u64 {
+) -> u128 {
     let varz = 2f64.powi(2 * b as i32) / 12.0 * n as f64 * (TAU1 + 4 * TAU2) as f64;
     let e2bu = 2f64.powi(2 * bu as i32);
-    let mut normsq = ((e2bu / 12.0 + varz / e2bu) * m as f64 * f as f64) as u64;
+    let mut normsq = ((e2bu / 12.0 + varz / e2bu) * m as f64 * f as f64) as u128;
     let top = 2f64.powi(2 * (logq as i32 - ((fu - 1) * bu as usize) as i32));
     normsq = (normsq as f64 + (e2bu * (fu - 1) as f64 + top) / 12.0 * (kappa + 1) as f64 * n as f64)
-        as u64;
-    normsq * N as u64
+        as u128;
+    normsq.saturating_mul(N as u128)
 }
 
 impl Params {
@@ -308,9 +311,10 @@ impl Params {
     }
 
     /// The reference's prediction of the squared norm of the witness (the square of the
-    /// "Predicted witness norm" it prints).
+    /// "Predicted witness norm" it prints), saturated at `u64::MAX`. The rule itself works with
+    /// the exact value.
     pub fn predicted_norm_sq(&self) -> u64 {
-        predicted_norm_sq(
+        u64::try_from(predicted_norm_sq(
             bit_length(self.q),
             self.m,
             self.n,
@@ -319,7 +323,8 @@ impl Params {
             self.fu,
             self.bu,
             self.kappa,
-        )
+        ))
+        .unwrap_or(u64::MAX)
     }
 
     /// The length $mf$ of the decomposed columns and of the amortized opening.

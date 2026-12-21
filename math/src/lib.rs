@@ -48,3 +48,8 @@ pub use ring::{Poly, Ring, Sparse};
 pub use rns::Prepared;
 pub use subfield::Subfield;
 pub use zq::Zq;
+
+// The README's examples, compiled and run as doctests, so that CI checks them.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

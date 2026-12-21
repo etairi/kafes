@@ -47,3 +47,8 @@ pub mod uniform;
 
 pub use error::{Error, Result};
 pub use prg::ShakePrg;
+
+// The README's examples, compiled and run as doctests, so that CI checks them.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

@@ -101,7 +101,7 @@ impl Relation {
     /// [`Relation::with_challenges`].
     ///
     /// # Errors
-    /// [`Error::Shape`] for inputs of the wrong size.
+    /// [`Error::Shape`] for inputs of the wrong size or with residues of $q$ or more.
     pub fn new(
         pp: &PublicParams,
         com: &Commitment,
@@ -109,6 +109,8 @@ impl Relation {
         y: u64,
         proof: &FrontProof,
     ) -> Result<Self> {
+        com.check(pp.params())?;
+        proof.check(pp.params())?;
         let (_, cs) = transcript(pp, com, x, y, &proof.u2);
         Self::with_challenges(pp, com, x, y, proof, &cs)
     }
@@ -116,7 +118,7 @@ impl Relation {
     /// The relation for the challenges `cs` (module documentation).
     ///
     /// # Errors
-    /// [`Error::Shape`] for inputs of the wrong size.
+    /// [`Error::Shape`] for inputs of the wrong size or with residues of $q$ or more.
     pub fn with_challenges(
         pp: &PublicParams,
         com: &Commitment,
@@ -129,15 +131,10 @@ impl Relation {
         let ring = pp.ring();
         let zq = ring.zq();
         let (m, n, f, fu) = (p.m, p.n, p.f, p.fu);
-        if x >= p.q
-            || y >= p.q
-            || com.u1.len() != p.kappa1
-            || proof.u2.len() != p.kappa1
-            || cs.len() != n
-        {
-            return Err(Error::Shape(
-                "point, value, commitment or proof of the wrong size",
-            ));
+        com.check(p)?;
+        proof.check(p)?;
+        if x >= p.q || y >= p.q || cs.len() != n {
+            return Err(Error::Shape("point, value or challenges of the wrong size"));
         }
         let key = pp.key();
         let xbar = zq.pow(x, N as u64);

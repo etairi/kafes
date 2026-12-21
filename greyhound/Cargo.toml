@@ -14,6 +14,7 @@ repository.workspace = true
 include = [
     "/src",
     "/tests",
+    "/benches",
     "/examples",
     "/docs/katex-header.html",
     "/docs/*.md",
@@ -44,3 +45,14 @@ thiserror.workspace = true
 [dev-dependencies]
 # For the pinned proofs.
 sha2.workspace = true
+# The property tests of the encodings (`tests/encodings.rs`).
+proptest.workspace = true
+
+# The benchmarks (`benches/greyhound.rs`, `docs/performance.md`) on the targets that CI builds them
+# for: criterion's `alloca` compiles C for the target.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"))'.dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "greyhound"
+harness = false

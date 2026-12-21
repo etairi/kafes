@@ -1,0 +1,78 @@
+//! The parameter tables of `docs/parameters.md`: for each modulus and degree, the parameters of
+//! the rule ([`Params::derive`]) under [`Security::labrador`] (the default) or
+//! [`Security::REFERENCE`], with the sizes they imply.
+//!
+//! `cargo run --release -p kafes-greyhound --example params -- [labrador|reference]` prints one
+//! markdown row per case: $\log_2$ of the degree, the bits of $q$, $m$, $n$, $f$, $b$, $f_u$,
+//! $b_u$, $\kappa$, $\kappa_1$, the predicted witness norm $\beta$, the commitment's bytes, the
+//! front end's bytes, jali's prediction of its LaBRADOR proof for the predicted norm (its
+//! planner, `jali::labrador::predicted_proof_bytes`, before the proof exists), and their sum.
+//! `GREYHOUND_F=f` fixes the expansion factor ([`Params::with_expansion`]) instead of taking the
+//! first that the rule allows. Deriving parameters is cheap: nothing is committed or proven.
+use kafes_greyhound::{Commitment, FrontProof, Layout, Params, Security};
+
+/// $2^{32} - 99$, $2^{48} - 59$, $2^{56} - 27$ (the reference's modulus for `LOGQ = 56`) and
+/// $2^{62} - 171$: primes $\equiv 5 \pmod 8$.
+const MODULI: [u64; 4] = [
+    4_294_967_197,
+    281_474_976_710_597,
+    72_057_594_037_927_909,
+    4_611_686_018_427_387_733,
+];
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let security = match std::env::args().nth(1).as_deref() {
+        Some("reference") => Security::REFERENCE,
+        _ => Security::labrador(),
+    };
+    let fixed: Option<usize> = std::env::var("GREYHOUND_F")
+        .ok()
+        .map(|f| f.parse())
+        .transpose()?;
+    let policy = jali::labrador::Policy::default();
+    println!(
+        "| log degree | q bits | m | n | f | b | f_u | b_u | κ | κ₁ | β | commitment | front end | LaBRADOR (predicted) | proof (predicted) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for q in MODULI {
+        let bits = 64 - q.leading_zeros();
+        let ring = jali::labrador::Rq::new(q, 64)?;
+        for log in [10u32, 12, 16, 20, 21, 23, 25] {
+            let len = 1usize << (log - 6);
+            let derived = match fixed {
+                Some(f) => Params::with_expansion(len, q, security, f),
+                None => Params::derive(len, q, security),
+            };
+            let p = match derived {
+                Ok(p) => p,
+                Err(e) => {
+                    println!("| {log} | {bits} | {e} |");
+                    continue;
+                }
+            };
+            let norm_sq = u128::from(p.predicted_norm_sq());
+            let layout = Layout::choose(&p.witness_lengths());
+            let (com, front) = (Commitment::encoded_len(&p), FrontProof::encoded_len(&p));
+            // jali's planner may find no levels for a statement (its error in the row).
+            let (labrador, total) = match jali::labrador::predicted_proof_bytes(
+                &ring, layout.r, layout.n, norm_sq, &policy,
+            ) {
+                Ok(bytes) => (bytes.to_string(), (front + bytes).to_string()),
+                Err(e) => (e.to_string(), "–".to_string()),
+            };
+            println!(
+                "| {log} | {bits} | {} | {} | {} | {} | {} | {} | {} | {} | {:.0} | {com} | {front} | {labrador} | {total} |",
+                p.m,
+                p.n,
+                p.f,
+                p.b,
+                p.fu,
+                p.bu,
+                p.kappa,
+                p.kappa1,
+                (norm_sq as f64).sqrt(),
+            );
+        }
+    }
+    Ok(())
+}

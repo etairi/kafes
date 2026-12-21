@@ -61,6 +61,35 @@ impl Commitment {
     pub fn encoded_len(params: &Params) -> usize {
         packed_len(params.kappa1 * N, params.residue_bits())
     }
+
+    /// The commitment's shape: $\kappa_1$ ring elements of 64 residues below $q$, as
+    /// [`Commitment::from_bytes`] returns them. The functions that take a commitment check it,
+    /// since its fields are public.
+    pub(crate) fn check(&self, params: &Params) -> Result<()> {
+        check_elements(
+            params,
+            &self.u1,
+            params.kappa1,
+            "a commitment must have kappa1 ring elements of 64 residues below q",
+        )
+    }
+}
+
+/// Exactly `count` ring elements of 64 residues below $q$.
+pub(crate) fn check_elements(
+    params: &Params,
+    elements: &[Poly],
+    count: usize,
+    what: &'static str,
+) -> Result<()> {
+    if elements.len() != count
+        || elements
+            .iter()
+            .any(|p| p.0.len() != N || p.0.iter().any(|c| *c >= params.q))
+    {
+        return Err(Error::Shape(what));
+    }
+    Ok(())
 }
 
 /// What the prover keeps of a commitment: the digits $\hat t$ of the inner commitments.

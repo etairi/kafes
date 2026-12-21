@@ -22,10 +22,14 @@ authors = ["Erkan Tairi"]
 repository = "https://github.com/etairi/kafes"
 
 [workspace.dependencies]
+# The benchmarks (`benches/`) of every crate, as jali, ntru-trapdoor and quadric have them.
+criterion = "0.8"
 crypto-bigint = "0.7"
 keccak = "0.2"
 num-bigint = "0.5"
 num-traits = "0.2"
+# The property tests of the encodings (round trips and the rejection of garbage), as jali's.
+proptest = "1.11"
 rand = "0.10.3"
 rand_chacha = "0.10.0"
 rayon = "1"

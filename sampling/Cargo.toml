@@ -14,6 +14,7 @@ repository.workspace = true
 include = [
     "/src",
     "/tests",
+    "/benches",
     "/docs/katex-header.html",
     "/docs/*.md",
     "/README.md",
@@ -37,3 +38,12 @@ thiserror.workspace = true
 shake.workspace = true
 rand_chacha.workspace = true
 serde_json.workspace = true
+
+# The benchmarks (`benches/sampling.rs`, `docs/performance.md`) on the targets that CI builds them
+# for: criterion's `alloca` compiles C for the target.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"))'.dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "sampling"
+harness = false

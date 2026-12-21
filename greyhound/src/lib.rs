@@ -55,3 +55,8 @@ pub use params::{Params, Security};
 pub use pcs::{Proof, ProverKey, PublicParams, prove, prove_labrador, verify};
 pub use relation::{Layout, Relation};
 pub use tail::{Claim, ProverClaim, TailOpening, TailParams};
+
+// The README's examples, compiled and run as doctests, so that CI checks them.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

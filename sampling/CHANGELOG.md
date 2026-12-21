@@ -5,11 +5,20 @@ versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/security.md`: the guarantees of the samplers, and for each function what its running time
+  depends on.
+- Benchmarks (`benches/sampling.rs`, criterion) and `docs/performance.md` with their numbers, the
+  machine, the compiler and the commands.
+
 ### Changed
 
 - The README and `docs/testing.md` write their formulas with Unicode letters and HTML subscripts
   and superscripts, which GitHub and crates.io render, and the package's description writes
   ℓ₁ for l1.
+- The README gives its usage, then short sections on security, performance and testing that
+  link to the full texts in `docs/`. Its examples are compiled and run as doctests.
 
 ## [0.1.0] - 2026-12-20
 

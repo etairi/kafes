@@ -19,15 +19,18 @@ Fiat-Shamir transcript:
 Every crate follows the same rules:
 
 - Known answers and fixtures come from independent implementations in Python or Sage, with the
-  scripts that generate them. Each crate's `docs/testing.md` lists what is tested.
+  scripts that generate them. Each crate's `docs/testing.md` lists what is tested,
+  `docs/security.md` what is guaranteed and under which assumptions, and `docs/performance.md`
+  what its benchmarks (`benches/`) measured, on which machine.
 - A crate guarantees only what its documentation states. Greyhound and its LaBRADOR proofs run in
   variable time and are not zero knowledge, as in the reference implementation. The few checks
   written without secret-dependent branches (such as `kafes_sampling::rej`) are constant time on a
   best-effort basis only, since Rust does not guarantee constant-time code generation.
 - The only `unsafe` code is in `kafes-simd`, whose kernels are tested against the portable code.
   The other crates forbid it.
-- CI checks the formatting, Clippy, the documentation, the packages and the tests on Linux
-  (x86-64 and arm64), macOS and Windows, with Rust 1.95 and the latest stable Rust, on every push
+- CI checks the formatting, Clippy, the documentation, the packages, the benchmarks' build and
+  the tests on Linux (x86-64 and arm64), macOS and Windows, with Rust 1.95 and the latest stable
+  Rust, and runs the fuzz targets of the decoders and verifiers (`greyhound/fuzz`), on every push
   and weekly.
 
 Not audited. Vulnerabilities are reported as [`SECURITY.md`](SECURITY.md) describes. Interfaces
@@ -38,6 +41,7 @@ and proof formats may change before 1.0.
 ```sh
 cargo test --workspace
 cargo run --release -p kafes-greyhound --example greyhound -- 16
+cargo bench -p kafes-greyhound
 ```
 
 `cargo docs-<crate>` (for example `cargo docs-greyhound`) builds a crate's documentation with its

@@ -21,8 +21,54 @@ polynomial commitment schemes. Not audited.
 kafes-transcript = "0.1"
 ```
 
-[`docs/testing.md`](docs/testing.md) lists what is tested and where the known answers come from.
+## Usage
+
+```rust
+use kafes_transcript::Transcript;
+
+// The prover absorbs the statement and its messages, and squeezes challenges.
+let mut prover = Transcript::new(b"my-protocol/v1");
+prover.append_message(b"statement", b"public input");
+prover.append_u64(b"round", 1);
+let seed = prover.challenge_seed(b"challenges"); // 32 bytes, for a PRG
+let index = prover.challenge_u64_below(b"index", 1000)?; // uniform in [0, 1000)
+
+// The verifier runs the same operations in the same order and gets the same challenges.
+let mut verifier = Transcript::new(b"my-protocol/v1");
+verifier.append_message(b"statement", b"public input");
+verifier.append_u64(b"round", 1);
+assert_eq!(verifier.challenge_seed(b"challenges"), seed);
+assert_eq!(verifier.challenge_u64_below(b"index", 1000)?, index);
+# Ok::<(), kafes_transcript::Error>(())
+```
+
+## Security
+
+Every operation hashes the 32-byte state with its name and fields, each framed with its length,
+so two different histories reach the same state only through a collision of SHAKE128. The
+transcript takes public data only: it is not secret, and it does not run in constant time.
+[docs/security.md](https://github.com/etairi/kafes/blob/main/transcript/docs/security.md) gives
+the details.
+
+## Performance
+
+On one thread of an AMD EPYC Milan, an operation on less than one SHAKE128 block takes about
+530 ns, one Keccak-f[1600] permutation and the framing, and a 64 KiB message 173 µs.
+[docs/performance.md](https://github.com/etairi/kafes/blob/main/transcript/docs/performance.md)
+gives every measurement and its method.
+
+## Testing
+
+The known answers come from `tests/fixtures/gen_kat.py`, an independent implementation on Python's
+`hashlib.shake_128`.
+[docs/testing.md](https://github.com/etairi/kafes/blob/main/transcript/docs/testing.md) lists what
+is tested.
+
+## Minimum Rust version
+
+Rust 1.95 (`rust-version`), which CI tests next to the latest stable compiler.
 
 ## License
 
-MIT ([LICENSE](LICENSE)). The crate lists the works it is ported from in its [NOTICE](NOTICE).
+MIT ([LICENSE](https://github.com/etairi/kafes/blob/main/transcript/LICENSE)). The crate lists
+the works it is ported from in its [NOTICE](https://github.com/etairi/kafes/blob/main/transcript/NOTICE).

@@ -43,3 +43,6 @@ The random tests use fixed seeds, so every run checks the same cases.
 ```sh
 cargo test -p kafes-math
 ```
+
+The tests include the README's examples, as doctests. The benchmarks are in `benches/` and their
+numbers in `docs/performance.md`.

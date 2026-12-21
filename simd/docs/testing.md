@@ -23,3 +23,6 @@ each kernel.
 ```sh
 cargo test -p kafes-simd
 ```
+
+The tests include the README's examples, as doctests. The benchmarks are in `benches/` and their
+numbers in `docs/performance.md`.
