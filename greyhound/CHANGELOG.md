@@ -3,7 +3,7 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-23
 
 Version 0.2.1 adds parameters of degree 8 to the tail. Parameters, commitments and proofs of
 degrees up to 4 are those of 0.2.0, byte for byte.

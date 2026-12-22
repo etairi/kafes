@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-greyhound"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "jali",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-hachi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "kafes-greyhound",

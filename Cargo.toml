@@ -39,7 +39,7 @@ serde_json = "1"
 sha2 = "0.10"
 shake = "0.1"
 thiserror = "2"
-kafes-greyhound = { path = "greyhound", version = "0.2.0" }
+kafes-greyhound = { path = "greyhound", version = "0.2.1" }
 kafes-math = { path = "math", version = "0.1.0" }
 kafes-sampling = { path = "sampling", version = "0.1.0" }
 kafes-simd = { path = "simd", version = "0.1.0" }

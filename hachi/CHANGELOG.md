@@ -3,7 +3,7 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-23
 
 Version 0.2.0 adds security levels of 128 and 100 bits, with and without masks, and rules that
 derive parameters at a level, with and without the Greyhound tail. `HachiChoices` gains a field,

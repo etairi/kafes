@@ -28,7 +28,7 @@ with masks), with Module-SIS and the masks' Module-LWE costed by the Lattice Est
 
 ```toml
 [dependencies]
-kafes-hachi = "0.1"
+kafes-hachi = "0.2"
 ```
 
 ## Usage
