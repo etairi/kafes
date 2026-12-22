@@ -33,7 +33,7 @@ At 128 bits, the default:
 
 ```toml
 [dependencies]
-kafes-greyhound = "0.1"
+kafes-greyhound = "0.2"
 ```
 
 ## Usage

@@ -1,6 +1,6 @@
 [package]
 name = "kafes-greyhound"
-version = "0.1.1"
+version = "0.2.0"
 description = "Greyhound (Nguyen and Seiler, CRYPTO 2024): commitments to polynomials over prime fields, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by jali"
 documentation = "https://docs.rs/kafes-greyhound"
 readme = "README.md"
