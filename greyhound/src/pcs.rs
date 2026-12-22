@@ -1,9 +1,9 @@
 //! The scheme: public parameters, the prover's key, proofs, proving and verifying.
 //!
-//! A proof is the front end's messages ([`FrontProof`]: $u_2$ and $\beta^2$) followed by a
-//! LaBRADOR proof of the reduced relation ([`crate::relation`]) by jali, under jali's default
-//! policy (Module-SIS block size at least 439), with public matrices from a seed derived from
-//! the scheme's seed and the transcript's digest as jali's context (the reference passes its
+//! A proof is the front end's messages ([`FrontProof`]: $u_2$, $\beta^2$ and the attempt
+//! number) followed by a LaBRADOR proof of the reduced relation ([`crate::relation`]) by jali,
+//! under the level's policy ([`Security::labrador`]), with public matrices from a seed derived
+//! from the scheme's seed and the transcript's digest as jali's context (the reference passes its
 //! statement hash on to its LaBRADOR the same way). The verifier checks the reference's
 //! conditions on $\beta^2$ ([`Params::check_norm`]), rebuilds the relation and verifies the
 //! LaBRADOR proof.
@@ -39,18 +39,24 @@ impl PublicParams {
     /// matrices from `seed`.
     ///
     /// # Errors
-    /// [`Error::Parameter`] or [`Error::Math`] for $q$ not a prime $\equiv 5 \pmod 8$ in
-    /// $(2^{16}, 2^{62})$ or a length without parameters.
+    /// [`Error::Parameter`], [`Error::Math`] or [`Error::Labrador`] for $q$ not a prime $\equiv 5
+    /// \pmod 8$ in $(2^{16}, 2^{62})$ or a length without parameters at the level.
     pub fn new(len: usize, q: u64, security: Security, seed: [u8; 32]) -> Result<Self> {
         Self::with_params(Params::derive(len, q, security)?, security, seed)
     }
 
-    /// Given parameters (validated) and the matrices from `seed`.
+    /// Given parameters (validated, and with $r/|C| \le 2^{-\lambda}$ for their $n$ columns) and
+    /// the matrices from `seed`.
     ///
     /// # Errors
     /// As [`PublicParams::new`].
     pub fn with_params(params: Params, security: Security, seed: [u8; 32]) -> Result<Self> {
         params.validate()?;
+        if !security.challenges_suffice(params.n) {
+            return Err(Error::Parameter(
+                "too many columns for the challenges at this level",
+            ));
+        }
         let ring = Ring::new(params.q, crate::params::N)?;
         let key = Key::expand(&params, &seed)?;
         Ok(Self {
@@ -211,7 +217,7 @@ pub fn prove_labrador(
         &witness,
         &pp.labrador_seed(),
         &labrador_context(&front.transcript),
-        &jali::labrador::Policy::default(),
+        &pp.security().labrador,
     )?)
 }
 
@@ -251,7 +257,7 @@ pub fn verify(pp: &PublicParams, com: &Commitment, x: u64, y: u64, proof: &Proof
         return Err(Error::Shape("point and value must be residues below q"));
     }
     p.check_norm(proof.front.norm_sq, pp.security())?;
-    let (mut t, cs) = transcript(pp, com, x, y, &proof.front.u2);
+    let (mut t, cs) = transcript(pp, com, x, y, &proof.front.u2, proof.front.attempt);
     absorb_norm(&mut t, proof.front.norm_sq);
     let relation = Relation::with_challenges(pp, com, x, y, &proof.front, &cs)?;
     let ring = pp.labrador_ring()?;
@@ -261,7 +267,7 @@ pub fn verify(pp: &PublicParams, com: &Commitment, x: u64, y: u64, proof: &Proof
         &proof.labrador,
         &pp.labrador_seed(),
         &labrador_context(&t),
-        &jali::labrador::Policy::default(),
+        &pp.security().labrador,
     )?;
     Ok(())
 }

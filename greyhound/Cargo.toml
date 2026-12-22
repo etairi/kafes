@@ -18,6 +18,7 @@ include = [
     "/examples",
     "/docs/katex-header.html",
     "/docs/*.md",
+    "/tools/*.py",
     "/README.md",
     "/CHANGELOG.md",
     "/LICENSE",

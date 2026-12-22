@@ -7,20 +7,22 @@
 //!
 //! | id | what it measures |
 //! |---|---|
-//! | `setup/{log}/{bits}` | the parameters, the public matrices and the prover's key ([`PublicParams::new`], [`PublicParams::prover_key`]) |
+//! | `params/{log}/{bits}` | the parameter rule, which runs jali's planner for each expansion factor ([`Params::derive`]) |
+//! | `setup/{log}/{bits}` | the public matrices and the prover's key for those parameters ([`PublicParams::with_params`], [`PublicParams::prover_key`]) |
 //! | `commit/{log}/{bits}` | the commitment to a polynomial of degree below $2^{\mathrm{log}}$ ([`commit()`]) |
 //! | `prove/{log}/{bits}` | its evaluation proof at $x = 43$ ([`prove`]) |
 //! | `verify/{log}/{bits}` | the verification of that proof ([`verify`]) |
 //! | `tail/{setup,commit,prove,verify}/{vars}` | the tail of one table of $2^{\mathrm{vars}}$ digits in $[-8, 7]$ at 100 bits, a 54-bit $q$ ([`TailParams`]) |
 //!
 //! `bits` is that of the modulus: $2^{32} - 99$, $2^{48} - 59$ or $2^{62} - 171$, primes $\equiv 5
-//! \pmod 8$, under [`Security::labrador`]. The polynomials have uniform coefficients from a fixed
-//! seed, so every run measures the same work. The sizes of every commitment and proof are
-//! printed first. Rayon's threads: its default, or `RAYON_NUM_THREADS`.
+//! \pmod 8$, at 128 bits ([`Security::bits128`]). The polynomials have uniform coefficients from
+//! a fixed seed, so every run measures the same work. The parameters, the sizes of every
+//! commitment and proof and the attempt of the challenges are printed first. Rayon's threads:
+//! its default, or `RAYON_NUM_THREADS`.
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use kafes_greyhound::{
-    Commitment, PublicParams, Security, commit, prove,
+    Commitment, Params, PublicParams, Security, commit, prove,
     tail::{Claim, ProverClaim, TailParams},
     verify,
 };
@@ -54,7 +56,8 @@ fn greyhound(c: &mut Criterion) {
     for (log, bits, q) in CASES {
         let len = 1usize << (log - 6);
         let f = polynomial(log, q);
-        let pp = PublicParams::new(len, q, Security::labrador(), [0; 32]).unwrap();
+        let params = Params::derive(len, q, Security::bits128()).unwrap();
+        let pp = PublicParams::with_params(params, Security::bits128(), [0; 32]).unwrap();
         let pk = pp.prover_key().unwrap();
         let (com, opening) = commit(&pp, &pk, &f).unwrap();
         let (y, proof) = prove(&pp, &com, &opening, &f, X).unwrap();
@@ -62,7 +65,7 @@ fn greyhound(c: &mut Criterion) {
         let p = pp.params();
         eprintln!(
             "degree 2^{log}, {bits}-bit q: m {} n {} f {} b {} fu {} bu {} kappa {} kappa1 {}, \
-             commitment {} B, proof {} B",
+             commitment {} B, proof {} B, attempt {}",
             p.m,
             p.n,
             p.f,
@@ -72,12 +75,16 @@ fn greyhound(c: &mut Criterion) {
             p.kappa,
             p.kappa1,
             Commitment::encoded_len(p),
-            proof.to_bytes(p).len()
+            proof.to_bytes(p).len(),
+            proof.front.attempt
         );
+        group.bench_function(format!("params/{log}/{bits}"), |b| {
+            b.iter(|| Params::derive(black_box(len), q, Security::bits128()).unwrap());
+        });
         group.bench_function(format!("setup/{log}/{bits}"), |b| {
             b.iter(|| {
-                let pp =
-                    PublicParams::new(len, q, Security::labrador(), black_box([0; 32])).unwrap();
+                let pp = PublicParams::with_params(params, Security::bits128(), black_box([0; 32]))
+                    .unwrap();
                 pp.prover_key().unwrap()
             });
         });

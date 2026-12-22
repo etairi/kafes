@@ -30,7 +30,7 @@ fn random_poly(q: u64, len: usize, seed: u8) -> Vec<u64> {
 }
 
 fn setup(len: usize, q: u64) -> (PublicParams, ProverKey) {
-    let pp = PublicParams::new(len, q, Security::labrador(), [3u8; 32]).unwrap();
+    let pp = PublicParams::new(len, q, Security::bits128(), [3u8; 32]).unwrap();
     let pk = pp.prover_key().unwrap();
     (pp, pk)
 }
@@ -153,10 +153,12 @@ fn proofs_verify_and_tampering_fails() {
 }
 
 /// Proofs at fixed inputs, pinned: the SHA-256 of the commitment's and the proof's encodings at
-/// q = 2^32 - 99 and at two larger moduli (53.3 and 61.1 bits). Regression values of this
-/// implementation and of jali's LaBRADOR, not independent known answers: computed with jali
-/// 0.4.1. A change of the transcript, the encodings, the relation or jali's proofs changes them,
-/// which must then be deliberate, with the values updated.
+/// q = 2^32 - 99 and at two larger moduli (53.3 and 61.1 bits), at 128 bits. Regression values
+/// of this implementation and of jali's LaBRADOR, not independent known answers: computed with
+/// jali 0.4.1 for version 0.2.0 (the level in the transcript, the attempt number in proofs and
+/// the parameters of the new rule changed them from 0.1). A change of the parameter rule, the
+/// transcript, the encodings, the relation or jali's proofs changes them, which must then be
+/// deliberate, with the values updated.
 #[test]
 fn proofs_are_pinned() {
     use sha2::{Digest, Sha256};
@@ -164,17 +166,17 @@ fn proofs_are_pinned() {
         (
             Q32,
             256,
-            "f9955eeb388bf8c100b6dc3bc4f9a7d017879d48f0095d45ae24735328ee3106",
+            "599862c3c1db5ab48aeb1dfb3a25c8721d140ff98b91b24461a74bde8799f409",
         ),
         (
             10916536653611741,
             16,
-            "8c0221812167aa600264b24d5a14f76b7b55cd1c4c0660d32557f8e6a63cb9e4",
+            "34ba1ee7b309fb87ebf5b0f66694cd02eca6946e9ecbd995be246055e58de7b5",
         ),
         (
             2402958527344632421,
             16,
-            "4dbd23d64696ee070a6eae613580f8a3292f866e6bac79c6b9a96ad1021a1c4d",
+            "cdcf8527f0d21dcf942757426651b8254665c46fbe241e6031529fa5facedb88",
         ),
     ];
     let got: Vec<(u64, usize, String)> = pinned
@@ -244,23 +246,30 @@ fn moderate_size_end_to_end() {
     assert!(verify(&pp, &com, x, (y + 1) % Q32, &proof).is_err());
 }
 
-/// The case that rejected an honest proof before the margin of `params::NORM_MARGIN`: the
-/// 57-bit modulus, degree 2^21 and f = 4, where the predicted norm met the threshold of rank 14
-/// and the actual norm did not. The verifier's check on the actual norm must pass.
+/// The case that rejected an honest proof of the reference's rule before the margin of
+/// `params::NORM_MARGIN`: the 57-bit modulus, degree 2^21 and f = 4, where the predicted norm met
+/// the threshold of rank 14 and the actual norm did not. The rule's bound holds for any
+/// polynomial, so uniform ones pass the ranks at the first attempt, with f = 4 and with the
+/// factor that the rule takes, at both levels.
 #[test]
 fn ranks_hold_for_the_actual_norm() {
     let (len, x) = (1 << 15, 43);
-    let params =
-        kafes_greyhound::Params::with_expansion(len, Q57, Security::labrador(), 4).unwrap();
-    let pp = PublicParams::with_params(params, Security::labrador(), [0u8; 32]).unwrap();
-    let pk = pp.prover_key().unwrap();
-    for seed in 0..3 {
-        let poly = random_poly(Q57, len, 10 + seed);
-        let (com, opening) = commit(&pp, &pk, &poly).unwrap();
-        let front = prove_front(&pp, &com, &opening, &poly, x).unwrap();
-        pp.params()
-            .check_norm(front.proof.norm_sq, pp.security())
-            .unwrap();
+    for security in [Security::bits128(), Security::bits100()] {
+        let four = kafes_greyhound::Params::with_expansion(len, Q57, security, 4).unwrap();
+        let best = kafes_greyhound::Params::derive(len, Q57, security).unwrap();
+        for params in [four, best] {
+            let pp = PublicParams::with_params(params, security, [0u8; 32]).unwrap();
+            let pk = pp.prover_key().unwrap();
+            for seed in 0..2 {
+                let poly = random_poly(Q57, len, 10 + seed);
+                let (com, opening) = commit(&pp, &pk, &poly).unwrap();
+                let front = prove_front(&pp, &com, &opening, &poly, x).unwrap();
+                assert_eq!(front.proof.attempt, 0, "f {} seed {seed}", params.f);
+                pp.params()
+                    .check_norm(front.proof.norm_sq, pp.security())
+                    .unwrap();
+            }
+        }
     }
 }
 

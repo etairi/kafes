@@ -57,11 +57,12 @@ keeps it.
 |---|---|
 | *u*<sub>2</sub> ∈ *R*<sub>*q*</sub><sup>κ<sub>1</sub></sup>, packed as a commitment | ⌈64κ<sub>1</sub>*L*/8⌉ |
 | β<sup>2</sup>, the squared norm of the witness and the bound of the reduced relation, `LE128` | 16 |
+| the attempt number *a* of the challenges, below 64 (`params::ATTEMPTS`) | 1 |
 | jali's proof (`jali::labrador::Proof::as_bytes`) | the rest |
 
-`Proof::from_bytes` decodes the first two parts exactly (`FrontProof::from_bytes`), requires at
-least one more byte, and hands the rest to `jali::labrador::Proof::from_bytes`, which only bounds
-its length. jali's verifier parses it, and its format is jali's (`docs/labrador.md` in jali's
+`Proof::from_bytes` decodes the first three parts exactly (`FrontProof::from_bytes`, which
+refuses an attempt number of 64 or more), requires at least one more byte, and hands the rest to
+`jali::labrador::Proof::from_bytes`, which only bounds its length. jali's verifier parses it, and its format is jali's (`docs/labrador.md` in jali's
 repository). The front part has one encoding per value. `tests/encodings.rs` and the fuzz target
 `proof_mutation` change, cut and extend honest proofs and check that `verify` rejects every
 result that differs from the honest bytes.
@@ -77,31 +78,41 @@ see its documentation) with the domain `kafes-greyhound/v1`. Prover and verifier
 | operation | label | content |
 |---|---|---|
 | `append_message` | `params` | `Params::to_bytes` |
+| `append_message` | `security` | `Security::to_bytes`, 35 bytes: λ as `LE32`, the slack and δ as the `LE64` of their `f64` bits, jali's least block size as `LE32`, and the challenge set's counts of ±1, ±2 and ±3 as one byte each followed by the `LE64` of the bits of *T* |
 | `append_message` | `seed` | the 32-byte seed of the public matrices |
 | `append_message` | `u1` | the commitment's encoding |
 | `append_u64` | `x` | the point |
 | `append_u64` | `y` | the value |
 | `append_message` | `u2` | *u*<sub>2</sub> packed as above |
+| `append_attempt` | | the attempt number *a* as `LE64`, an operation of its own |
 | `challenge_seed` | `challenges` | the 32-byte seed of the challenges |
 | `append_message` | `norm` | β<sup>2</sup> as `LE128` |
 
-jali's LaBRADOR then runs with the context `kafes-greyhound/v1/labrador` followed by the
-transcript's 32-byte digest (`Transcript::digest`), the 32-byte seed of its own matrices read
-from `ShakePrg(seed, "kafes-greyhound/v1/labrador", 0)` (kafes-sampling's stream, see its
-documentation), and jali's default policy (Module-SIS block size at least 439).
+The prover starts at *a* = 0 and takes the next *a* while the witness's norm fails the ranks
+(`docs/parameters.md`). The verifier reads *a* from the proof. jali's LaBRADOR then runs with the
+context `kafes-greyhound/v1/labrador` followed by the transcript's 32-byte digest
+(`Transcript::digest`), the 32-byte seed of its own matrices read from `ShakePrg(seed,
+"kafes-greyhound/v1/labrador", 0)` (kafes-sampling's stream, see its documentation), and the
+level's policy (`Security::labrador`: Module-SIS block size at least 439 at 128 bits and 346 at
+100 bits).
 
 **Deviation.** The reference hashes the low 32 bits of *x* and *y* only, and at `LOGQ` other than
 32 a buffer whose length differs from what it writes. Here both are absorbed whole.
 
 ## Challenges
 
-Challenge *i*, for *i* < *n*, reads the stream `ShakePrg(s, "kafes-greyhound/v1/challenge", i)`
-for the challenge seed *s*, 168 bytes at a time. One draw takes five bytes of signs (40 bits,
-`LE`), then for *k* = 24, …, 63 a byte *v* mod 64, drawn again until *v* ≤ *k*, sets
-*c*<sub>*k*</sub> ← *c*<sub>*v*</sub> and *c*<sub>*v*</sub> ← ±1 for *k* < 56 and ±2 otherwise,
-negative when the next sign bit (from the least significant) is 1. The draw is the challenge if
-its operator norm max<sub>ζ</sub> |*c*(ζ)| over the 64 primitive 128th roots of unity is at most
-*T* = 14. Otherwise the next draw continues the same stream. The norm is computed in `f64` from a
+The level's challenge set (`ChallengeSet`) fixes the counts *w*<sub>1</sub>, *w*<sub>2</sub> and
+*w*<sub>3</sub> of coefficients ±1, ±2 and ±3, *w* = *w*<sub>1</sub> + *w*<sub>2</sub> +
+*w*<sub>3</sub>, and the bound *T*: 32, 8, 0 and *T* = 14 for `ChallengeSet::REFERENCE` (100 bits),
+30, 11, 3 and *T* = 17.5 for `ChallengeSet::HEAVY` (128 bits). Challenge *i*, for *i* < *n*, reads
+the stream `ShakePrg(s, "kafes-greyhound/v1/challenge", i)` for the challenge seed *s*, 168 bytes
+at a time. One draw takes ⌈*w*/8⌉ bytes of signs (`LE`), then for *k* = 64 − *w*, …, 63 a byte
+*v* mod 64, drawn again until *v* ≤ *k*, sets *c*<sub>*k*</sub> ← *c*<sub>*v*</sub> and
+*c*<sub>*v*</sub> ← ±1 for *k* < 64 − *w*<sub>2</sub> − *w*<sub>3</sub>, ±2 for *k* < 64 −
+*w*<sub>3</sub> and ±3 otherwise, negative when the next sign bit (from the least significant) is
+1. The draw is the challenge if its operator norm max<sub>ζ</sub> |*c*(ζ)| over the 64 primitive
+128th roots of unity is at most *T*. Otherwise the next draw continues the same stream. The
+reference's set gives the challenges of version 0.1. The norm is computed in `f64` from a
 table of correctly rounded cosines, in a fixed order and without fused operations, so that every
 platform keeps the same challenges (`challenge::opnorm_sq`). The reference draws all challenges
 from one stream and checks a different quantity (see `src/challenge.rs`).

@@ -59,16 +59,19 @@
 //! of the amortization step grows by at most a factor 64 (6 bits). [`TailParams::prove`] fails
 //! with [`Error::Parameter`] when all 64 attempts do.
 //!
-//! **Security** (not knowledge soundness, which is out of scope here): Greyhound's rule of
-//! [`crate::params`] with jali's slack $\sqrt{337/30}$ and $\delta = \delta_0(b)$ for the BKZ
-//! block size $b = \lceil \lambda / 0.292 \rceil$ (core-SVP), and jali's levels under the policy
-//! of block size $\max(b, 346)$ (jali's least). Not zero knowledge, variable time.
+//! **Security** (not knowledge soundness, which is out of scope here): the level of $\lambda$
+//! bits of [`Security::bits`], that is Greyhound's rule of [`crate::params`] with jali's slack
+//! $\sqrt{337/30}$ and $\delta = \delta_0(b)$ for the BKZ block size $b = \lceil \lambda / 0.292
+//! \rceil$ (core-SVP), jali's levels under the policy of block size $\max(b, 346)$ (jali's least),
+//! and the level's challenges, which must give $r/|C| \le 2^{-\lambda}$ for the $r$ columns of
+//! all claims together. Not zero knowledge, variable time.
 use crate::challenge::Challenge;
 use crate::commit::{digit_bound, to_polys};
 use crate::digits::Digits;
 use crate::error::{Error, Result};
 use crate::key;
-use crate::params::{N, NORM_MARGIN, Security, T, TAU1, TAU2, bit_length, sis_secure};
+pub use crate::params::{CORE_SVP, block_size};
+use crate::params::{N, NORM_MARGIN, Security, bit_length, sis_secure};
 use crate::relation::{Constraint, Layout, Relation, Term, flatten, norm_sq_of, scaled};
 use kafes_math::{Ext, Fqk, Poly, Prepared, Ring, rns::NADDS};
 use kafes_sampling::ShakePrg;
@@ -83,8 +86,6 @@ pub const TAIL_DOMAIN: &[u8] = b"kafes-greyhound/v1/tail";
 pub const MAX_K: usize = 4;
 /// The degree $K$ the parameters are chosen for.
 pub const PARAM_K: usize = 4;
-/// The core-SVP cost exponent per block: $\lambda$ bits for block size $\lambda / 0.292$.
-pub const CORE_SVP: f64 = 0.292;
 
 /// The parameters of one claim's commitment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,11 +218,6 @@ pub struct ProverClaim<'a, const K: usize> {
     pub opening: &'a TailOpening,
 }
 
-/// The BKZ block size of $\lambda$ bits in the core-SVP model.
-pub fn block_size(lambda: u32) -> u32 {
-    (f64::from(lambda) / CORE_SVP).ceil() as u32
-}
-
 /// Residues of `bits` bits packed into words from the least significant bit.
 fn pack_words(values: impl IntoIterator<Item = u64>, bits: u32) -> Vec<u64> {
     let (mut out, mut acc, mut held) = (Vec::new(), 0u128, 0u32);
@@ -294,7 +290,8 @@ fn eq_table<const K: usize>(field: &Fqk<K>, a: &[Ext<K>]) -> Vec<Ext<K>> {
 
 /// The predicted squared norm of one claim's witness for the inner rank $\kappa$: the rule of
 /// [`crate::params`] with $f = 1$ and digits of second moment at most $\mathrm{bound}^2$ (any
-/// table, not only uniform ones).
+/// table, not only uniform ones), for challenges of squared norm `challenge_norm_sq`.
+#[allow(clippy::too_many_arguments)]
 fn claim_norm_sq(
     logq: u32,
     bound: u64,
@@ -303,9 +300,10 @@ fn claim_norm_sq(
     fu: usize,
     bu: u32,
     kappa: usize,
+    challenge_norm_sq: u64,
 ) -> f64 {
     let var_d = (bound * bound) as f64;
-    let varz = var_d * n as f64 * (TAU1 + 4 * TAU2) as f64;
+    let varz = var_d * n as f64 * challenge_norm_sq as f64;
     let e2bu = 2f64.powi(2 * bu as i32);
     let top = 2f64.powi(2 * (logq as i32 - ((fu - 1) * bu as usize) as i32));
     let z = (e2bu / 12.0 + varz / e2bu) * m as f64;
@@ -313,10 +311,11 @@ fn claim_norm_sq(
     N as f64 * (z + digits)
 }
 
-/// The base and digits of $z$, $t_i$ and $w_{i,k}$ for $n$ columns.
-fn bases(logq: u32, bound: u64, n: usize) -> (u32, usize) {
+/// The base and digits of $z$, $t_i$ and $w_{i,k}$ for $n$ columns and challenges of squared
+/// norm `challenge_norm_sq`.
+fn bases(logq: u32, bound: u64, n: usize, challenge_norm_sq: u64) -> (u32, usize) {
     let var_d = (bound * bound) as f64;
-    let varz = var_d * n as f64 * (TAU1 + 4 * TAU2) as f64;
+    let varz = var_d * n as f64 * challenge_norm_sq as f64;
     let bu = ((0.25 * (12.0 * varz).log2()).round() as u32).clamp(1, 61);
     let mut fu = ((f64::from(logq) / f64::from(bu)).round() as usize).max(1);
     while (fu - 1) * bu as usize > logq as usize {
@@ -340,15 +339,24 @@ fn shape_for(
     let mut best: Option<(usize, ClaimShape, f64)> = None;
     for mbits in 0..=total {
         let (m, n) = (1usize << mbits, 1usize << (total - mbits));
-        let (bu, fu) = bases(logq, bound, n);
+        let (bu, fu) = bases(logq, bound, n, security.challenges.norm_sq());
         let mut chosen = None;
         for kappa in 1..=64 {
-            let own = claim_norm_sq(logq, bound, m, n, fu, bu, kappa);
+            let own = claim_norm_sq(
+                logq,
+                bound,
+                m,
+                n,
+                fu,
+                bu,
+                kappa,
+                security.challenges.norm_sq(),
+            );
             let norm = own.max(joint).sqrt() * NORM_MARGIN;
             if sis_secure(
                 q,
                 kappa,
-                6.0 * T * security.slack * 2f64.powi(bu as i32) * norm,
+                6.0 * security.challenges.t * security.slack * 2f64.powi(bu as i32) * norm,
                 security.delta,
             ) {
                 chosen = Some((kappa, own, norm));
@@ -405,14 +413,8 @@ impl TailParams {
             ));
         }
         let ring = Ring::new(q, N)?;
-        let block = block_size(lambda);
-        let security = Security {
-            slack: (337.0f64 / 30.0).sqrt(),
-            delta: Security::delta_for_block_size(block),
-        };
-        let policy = jali::labrador::Policy {
-            min_block_size: block.max(346),
-        };
+        let security = Security::bits(lambda);
+        let policy = security.labrador;
         // Ranks for the joint norm: start from each claim alone, then twice with the sum.
         let mut joint = 0f64;
         let mut shapes = Vec::new();
@@ -423,6 +425,11 @@ impl TailParams {
                 .collect::<Result<_>>()?;
             joint = results.iter().map(|(_, own)| own).sum();
             shapes = results.into_iter().map(|(s, _)| s).collect();
+        }
+        if !security.challenges_suffice(shapes.iter().map(|s| s.n).sum()) {
+            return Err(Error::Parameter(
+                "too many columns for the challenges at this level",
+            ));
         }
         let mut keys: Vec<Arc<TailKey>> = Vec::new();
         for s in &shapes {
@@ -972,7 +979,7 @@ impl TailParams {
             if !sis_secure(
                 self.q,
                 s.kappa,
-                6.0 * T * sec.slack * 2f64.powi(s.bu as i32) * norm,
+                6.0 * sec.challenges.t * sec.slack * 2f64.powi(s.bu as i32) * norm,
                 sec.delta,
             ) || !sis_secure(self.q, s.kappa1, 2.0 * sec.slack * norm, sec.delta)
             {
@@ -1083,7 +1090,13 @@ impl TailParams {
         for (index, (pc, (s, _, w_hat))) in claims.iter().zip(fronts).enumerate() {
             let cs: Vec<Challenge> = (0..s.n)
                 .into_par_iter()
-                .map(|i| Challenge::sample(&seed, Self::challenge_seed_index(index, i)))
+                .map(|i| {
+                    Challenge::sample(
+                        &self.security.challenges,
+                        &seed,
+                        Self::challenge_seed_index(index, i),
+                    )
+                })
                 .collect();
             let z = self.amortize(s, pc.digits, &cs);
             let zd = Digits::new(s.bu, 2);
@@ -1225,7 +1238,13 @@ impl TailParams {
             let s = self.shapes[index];
             let cs: Vec<Challenge> = (0..s.n)
                 .into_par_iter()
-                .map(|i| Challenge::sample(&seed, Self::challenge_seed_index(index, i)))
+                .map(|i| {
+                    Challenge::sample(
+                        &self.security.challenges,
+                        &seed,
+                        Self::challenge_seed_index(index, i),
+                    )
+                })
                 .collect();
             let u1 = unpack_words(claim.commitment, bits, s.kappa1 * N, self.q)?;
             self.constraints(

@@ -7,12 +7,19 @@
 //!   $\hat w$, entry $i f_u + j$ digit $j$ of $w_i$, and $u_2 = D \hat w$;
 //! - $y = f(x) = \sum_i \bar x^{mi} \mathrm{ct}(\sigma_{-1}(a) w_i)$ for $a = \sum_{l < 64} x^l
 //!   X^l$, since $\mathrm{ct}(\sigma_{-1}(a) w) = \sum_l x^l w_l$;
-//! - challenges $c_0, \dots, c_{n-1}$ from the transcript of the parameters, the seed of the
-//!   public matrices, $u_1$, $x$, $y$ and $u_2$ ([`transcript`]);
+//! - challenges $c_0, \dots, c_{n-1}$ of the level's set from the transcript of the parameters,
+//!   the level, the seed of the public matrices, $u_1$, $x$, $y$, $u_2$ and the attempt number
+//!   ([`transcript`]);
 //! - the amortized opening $z = \sum_i c_i \hat{\mathbf s}_i \in \mathbb Z\[X\]/(X^{64} + 1)^{mf}$,
 //!   exactly, in two digits $z = z_0 + 2^{b_u} z_1$;
 //! - the witness $(z_0, z_1, \hat t, \hat w)$ and its squared norm $\beta^2$, which the proof
 //!   states and the reduced relation takes as its bound (as the reference does).
+//!
+//! **Retries.** If $\beta$ fails the ranks ([`Params::check_norm`]), the prover takes the next
+//! attempt number, which gives new challenges, up to [`ATTEMPTS`] attempts. The rule chose the
+//! ranks for a bound on the expected norm of any polynomial ([`crate::params`]), and the probes of
+//! structured polynomials in `docs/parameters.md` needed no retry. The soundness of the
+//! amortization step loses at most 6 bits.
 //!
 //! **Deviations.** The reference computes $w_i$ and $z$ in its transform domain from the
 //! transforms of $\hat{\mathbf s}_i$ that it keeps from the commitment (1.6 GB for degree
@@ -29,7 +36,7 @@ use crate::commit::{Commitment, Opening, check_poly, digit_bound, to_polys};
 use crate::digits::Digits;
 use crate::encode::{pack, packed_len, unpack};
 use crate::error::{Error, Result};
-use crate::params::{N, Params};
+use crate::params::{ATTEMPTS, N, Params};
 use crate::pcs::PublicParams;
 use kafes_math::Poly;
 use kafes_transcript::Transcript;
@@ -38,18 +45,21 @@ use rayon::prelude::*;
 /// The domain of the transcript.
 pub const TRANSCRIPT_DOMAIN: &[u8] = b"kafes-greyhound/v1";
 
-/// The evaluation proof's own messages: $u_2 \in \mathcal R_q^{\kappa_1}$ and the bound
-/// $\beta^2$ of the reduced relation.
+/// The evaluation proof's own messages: $u_2 \in \mathcal R_q^{\kappa_1}$, the bound
+/// $\beta^2$ of the reduced relation, and the attempt number of the challenges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrontProof {
     /// The $\kappa_1$ ring elements of $u_2 = D \hat w$.
     pub u2: Vec<Poly>,
     /// The squared norm of the witness, the bound of the reduced relation.
     pub norm_sq: u128,
+    /// The attempt that gave the challenges, below [`ATTEMPTS`].
+    pub attempt: u8,
 }
 
 impl FrontProof {
-    /// $u_2$ [`crate::encode::pack`]ed, then $\beta^2$ as `LE128`.
+    /// $u_2$ [`crate::encode::pack`]ed, then $\beta^2$ as `LE128`, then the attempt number as one
+    /// byte.
     pub fn to_bytes(&self, params: &Params) -> Vec<u8> {
         let mut out = Vec::new();
         pack(
@@ -58,18 +68,22 @@ impl FrontProof {
             &mut out,
         );
         out.extend_from_slice(&self.norm_sq.to_le_bytes());
+        out.push(self.attempt);
         out
     }
 
     /// The length of [`FrontProof::to_bytes`].
     pub fn encoded_len(params: &Params) -> usize {
-        packed_len(params.kappa1 * N, params.residue_bits()) + 16
+        packed_len(params.kappa1 * N, params.residue_bits()) + 17
     }
 
-    /// $u_2$'s shape: $\kappa_1$ ring elements of 64 residues below $q$, as
-    /// [`FrontProof::from_bytes`] returns them (checked where a proof is taken, since its fields
-    /// are public).
+    /// $u_2$'s shape: $\kappa_1$ ring elements of 64 residues below $q$, and an attempt number
+    /// below [`ATTEMPTS`], as [`FrontProof::from_bytes`] returns them (checked where a proof is
+    /// taken, since its fields are public).
     pub(crate) fn check(&self, params: &Params) -> Result<()> {
+        if self.attempt >= ATTEMPTS {
+            return Err(Error::Shape("an attempt number of 64 or more"));
+        }
         crate::commit::check_elements(
             params,
             &self.u2,
@@ -81,12 +95,18 @@ impl FrontProof {
     /// The proof of [`FrontProof::to_bytes`].
     ///
     /// # Errors
-    /// [`Error::Encoding`] for a wrong length or a residue of $q$ or more.
+    /// [`Error::Encoding`] for a wrong length, a residue of $q$ or more, or an attempt number of
+    /// [`ATTEMPTS`] or more.
     pub fn from_bytes(params: &Params, bytes: &[u8]) -> Result<Self> {
         if bytes.len() != Self::encoded_len(params) {
             return Err(Error::Encoding);
         }
-        let (residues, norm) = bytes.split_at(bytes.len() - 16);
+        let (rest, attempt) = bytes.split_at(bytes.len() - 1);
+        let attempt = attempt[0];
+        if attempt >= ATTEMPTS {
+            return Err(Error::Encoding);
+        }
+        let (residues, norm) = rest.split_at(rest.len() - 16);
         let values = unpack(residues, params.residue_bits(), params.kappa1 * N, params.q)?;
         Ok(Self {
             u2: values
@@ -96,6 +116,7 @@ impl FrontProof {
                 .map(|c| Poly(c.to_vec()))
                 .collect(),
             norm_sq: u128::from_le_bytes(norm.try_into().expect("16 bytes")),
+            attempt,
         })
     }
 }
@@ -137,23 +158,24 @@ pub struct FrontEnd {
     pub transcript: Transcript,
 }
 
-/// The transcript up to the challenges: the parameters, the seed, $u_1$, $x$, $y$ and $u_2$,
-/// then the challenge seed and the challenges.
+/// The transcript of the statement: the parameters, the level, the seed, $u_1$, $x$, $y$ and
+/// $u_2$.
 ///
 /// # Panics
 /// With debug assertions, if a coefficient of $u_1$ or $u_2$ has more bits than $q - 1$: the
 /// callers check commitments and proofs first ([`crate::verify`], [`prove_front`],
 /// [`crate::Relation::new`]).
-pub fn transcript(
+pub fn statement_transcript(
     pp: &PublicParams,
     com: &Commitment,
     x: u64,
     y: u64,
     u2: &[Poly],
-) -> (Transcript, Vec<Challenge>) {
+) -> Transcript {
     let p = pp.params();
     let mut t = Transcript::new(TRANSCRIPT_DOMAIN);
     t.append_message(b"params", &p.to_bytes());
+    t.append_message(b"security", &pp.security().to_bytes());
     t.append_message(b"seed", pp.seed());
     t.append_message(b"u1", &com.to_bytes(p));
     t.append_u64(b"x", x);
@@ -165,9 +187,38 @@ pub fn transcript(
         &mut bytes,
     );
     t.append_message(b"u2", &bytes);
+    t
+}
+
+/// The challenges of attempt `attempt` from the transcript of the statement: the attempt
+/// number ([`Transcript::append_attempt`]), the challenge seed, and $c_0, \dots, c_{n-1}$ of the
+/// level's set.
+pub fn attempt_challenges(
+    pp: &PublicParams,
+    statement: &Transcript,
+    attempt: u8,
+) -> (Transcript, Vec<Challenge>) {
+    let mut t = statement.clone();
+    t.append_attempt(u64::from(attempt));
     let seed = t.challenge_seed(b"challenges");
-    let cs = challenges(&seed, p.n);
+    let cs = challenges(&pp.security().challenges, &seed, pp.params().n);
     (t, cs)
+}
+
+/// The transcript up to the challenges of attempt `attempt`, and the challenges:
+/// [`statement_transcript`], then [`attempt_challenges`].
+///
+/// # Panics
+/// As [`statement_transcript`].
+pub fn transcript(
+    pp: &PublicParams,
+    com: &Commitment,
+    x: u64,
+    y: u64,
+    u2: &[Poly],
+    attempt: u8,
+) -> (Transcript, Vec<Challenge>) {
+    attempt_challenges(pp, &statement_transcript(pp, com, x, y, u2), attempt)
 }
 
 /// The transcript's last message, $\beta^2$, before the LaBRADOR proof.
@@ -377,10 +428,11 @@ fn amortize_reference(
 }
 
 /// The prover's front end for the point `x` (a residue below $q$): $y$, $u_2$, the challenges,
-/// the witness and its norm (module documentation).
+/// the witness and its norm, retrying while the norm fails the ranks (module documentation).
 ///
 /// # Errors
-/// [`Error::Shape`] for a polynomial, point, opening or commitment out of range, and arithmetic
+/// [`Error::Shape`] for a polynomial, point, opening or commitment out of range,
+/// [`Error::Parameter`] if the norm fails the ranks in all [`ATTEMPTS`] attempts, and arithmetic
 /// errors.
 pub fn prove_front(
     pp: &PublicParams,
@@ -388,6 +440,18 @@ pub fn prove_front(
     opening: &Opening,
     poly: &[u64],
     x: u64,
+) -> Result<FrontEnd> {
+    prove_front_attempts(pp, com, opening, poly, x, 0..ATTEMPTS)
+}
+
+/// [`prove_front`] over the attempts `attempts` (the tests start later than 0).
+pub(crate) fn prove_front_attempts(
+    pp: &PublicParams,
+    com: &Commitment,
+    opening: &Opening,
+    poly: &[u64],
+    x: u64,
+    attempts: core::ops::Range<u8>,
 ) -> Result<FrontEnd> {
     let p = pp.params();
     check_poly(p, poly)?;
@@ -440,24 +504,37 @@ pub fn prove_front(
         &to_polys(ring, &w_hat),
         digit_bound(p.q, bu, fu),
     )?;
-    let (mut transcript, cs) = transcript(pp, com, x, y, &u2);
-    // z = z0 + 2^bu z1.
-    let z = amortize(pp, poly, &cs)?;
+    let statement = statement_transcript(pp, com, x, y, &u2);
     let zdigits = Digits::new(bu, 2);
-    let z0: Vec<i64> = z.par_iter().map(|v| zdigits.digit(*v, 0)).collect();
-    let z1: Vec<i64> = z.par_iter().map(|v| zdigits.digit(*v, 1)).collect();
-    let witness = FrontWitness {
-        vectors: [z0, z1, opening.t_hat.clone(), w_hat],
-    };
-    let norm_sq = witness.norm_sq();
-    absorb_norm(&mut transcript, norm_sq);
-    Ok(FrontEnd {
-        y,
-        proof: FrontProof { u2, norm_sq },
-        witness,
-        challenges: cs,
-        transcript,
-    })
+    for attempt in attempts {
+        let (mut transcript, cs) = attempt_challenges(pp, &statement, attempt);
+        // z = z0 + 2^bu z1.
+        let z = amortize(pp, poly, &cs)?;
+        let z0: Vec<i64> = z.par_iter().map(|v| zdigits.digit(*v, 0)).collect();
+        let z1: Vec<i64> = z.par_iter().map(|v| zdigits.digit(*v, 1)).collect();
+        let witness = FrontWitness {
+            vectors: [z0, z1, opening.t_hat.clone(), w_hat.clone()],
+        };
+        let norm_sq = witness.norm_sq();
+        if p.check_norm(norm_sq, pp.security()).is_err() {
+            continue;
+        }
+        absorb_norm(&mut transcript, norm_sq);
+        return Ok(FrontEnd {
+            y,
+            proof: FrontProof {
+                u2,
+                norm_sq,
+                attempt,
+            },
+            witness,
+            challenges: cs,
+            transcript,
+        });
+    }
+    Err(Error::Parameter(
+        "the witness norm fails the ranks in every attempt",
+    ))
 }
 
 /// $f(x)$ by Horner's rule, for tests and callers: the polynomial of [`crate::commit::commit`].
@@ -488,22 +565,62 @@ mod tests {
     /// last column, $m$ not a multiple of the task's rows) and both moduli.
     #[test]
     fn transposed_amortization_is_the_sparse_products() {
-        for (q, len) in [
-            (4294967197u64, 300usize),
-            (4294967197, 1),
-            (4294967197, 4096 + 17),
-            (93266870910952069, 700),
+        for (q, len, security) in [
+            (4294967197u64, 300usize, Security::bits100()),
+            (4294967197, 1, Security::bits100()),
+            (4294967197, 4096 + 17, Security::bits128()),
+            (93266870910952069, 700, Security::bits100()),
+            (93266870910952069, 700, Security::bits128()),
         ] {
-            let pp = PublicParams::new(len, q, Security::labrador(), [5u8; 32]).unwrap();
+            let pp = PublicParams::new(len, q, security, [5u8; 32]).unwrap();
             let p = *pp.params();
             let mut prg = ShakePrg::new(&[6u8; 32], b"poly", len as u64);
             let poly: Vec<u64> = (0..len * N).map(|_| prg.next_u64() % q).collect();
             let cs: Vec<Challenge> = (0..p.n as u64)
-                .map(|i| Challenge::sample(&[7; 32], i))
+                .map(|i| Challenge::sample(&pp.security().challenges, &[7; 32], i))
                 .collect();
             let fast = amortize(&pp, &poly, &cs).unwrap();
             let reference = amortize_reference(&pp, &p, &poly, &cs).unwrap();
             assert_eq!(fast, reference, "q {q} len {len} m {}", p.m);
         }
+    }
+
+    /// A proof whose challenges come from a later attempt verifies: the verifier takes the
+    /// attempt number from the proof. And when the ranks are too small for every attempt, the
+    /// prover fails instead of making a proof that the verifier rejects.
+    #[test]
+    fn later_attempts_verify_and_exhausted_attempts_fail() {
+        let q = 4294967197u64;
+        let pp = PublicParams::new(64, q, Security::bits100(), [5u8; 32]).unwrap();
+        let pk = pp.prover_key().unwrap();
+        let poly: Vec<u64> = (0..64 * 64u64).map(|i| (i * i + 7) % q).collect();
+        let (com, opening) = crate::commit(&pp, &pk, &poly).unwrap();
+        let front = prove_front_attempts(&pp, &com, &opening, &poly, 43, 5..ATTEMPTS).unwrap();
+        assert_eq!(front.proof.attempt, 5);
+        let labrador = crate::pcs::prove_labrador(&pp, &com, 43, &front).unwrap();
+        let proof = crate::Proof {
+            front: front.proof.clone(),
+            labrador,
+        };
+        crate::verify(&pp, &com, 43, front.y, &proof).unwrap();
+        let mut other = proof.clone();
+        other.front.attempt = 6;
+        assert!(crate::verify(&pp, &com, 43, front.y, &other).is_err());
+        other.front.attempt = ATTEMPTS;
+        assert!(matches!(
+            crate::verify(&pp, &com, 43, front.y, &other),
+            Err(Error::Shape(_))
+        ));
+        // Ranks of 1: no attempt passes.
+        let mut small = *pp.params();
+        small.kappa = 1;
+        small.kappa1 = 1;
+        let pp = PublicParams::with_params(small, Security::bits100(), [5u8; 32]).unwrap();
+        let pk = pp.prover_key().unwrap();
+        let (com, opening) = crate::commit(&pp, &pk, &poly).unwrap();
+        assert!(matches!(
+            prove_front(&pp, &com, &opening, &poly, 43),
+            Err(Error::Parameter(_))
+        ));
     }
 }

@@ -2,10 +2,11 @@
 //! `test_greyhound` reports them.
 //!
 //! `cargo run --release -p kafes-greyhound --example greyhound -- LOG_DEGREE [Q] [REPS]
-//! [labrador|reference]` commits to a polynomial of degree below $2^{\mathrm{LOG\_DEGREE}}$ with
+//! [128|100|reference]` commits to a polynomial of degree below $2^{\mathrm{LOG\_DEGREE}}$ with
 //! uniform coefficients modulo $q$ (default $2^{32} - 99$), proves its evaluation at $x = 43$ and
-//! verifies it, `REPS` times (default 1), under the security rule of [`Security::labrador`]
-//! (default) or [`Security::REFERENCE`]. Threads: Rayon's default, or `RAYON_NUM_THREADS`.
+//! verifies it, `REPS` times (default 1), at 128 bits ([`Security::bits128`], the default), 100
+//! bits ([`Security::bits100`]) or with the reference's rule ([`Params::derive_first`] with
+//! [`Security::REFERENCE`]). Threads: Rayon's default, or `RAYON_NUM_THREADS`.
 //! For $q \ge 2^{62}$, which jali 0.3.1 does not take, it times the front end, the reduction and
 //! the check of the reduced relation instead of LaBRADOR. `GREYHOUND_R=r` lays the witness out
 //! in about $r$ vectors for jali ([`Layout::with_multiplicity`]) instead of [`Layout::choose`],
@@ -15,7 +16,7 @@
 //! (setup, commit, front end, reduction and jali form, LaBRADOR proving, proving in all, the
 //! verifier's reduction and jali form, LaBRADOR verifying, verifying in all) and bytes
 //! (commitment, front-end proof, LaBRADOR proof, proof in all, the reference's count of $u_1$
-//! and $u_2$), the witness norm and jali's layout.
+//! and $u_2$), the witness norm, jali's layout and the attempt of the challenges.
 use kafes_greyhound::{
     Commitment, FrontProof, Layout, Params, Proof, PublicParams, Relation, Security, commit,
     eval::{absorb_norm, transcript},
@@ -31,9 +32,11 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let log_degree: u32 = args.first().map_or(Ok(21), |a| a.parse())?;
     let q: u64 = args.get(1).map_or(Ok(4294967197), |a| a.parse())?;
     let reps: usize = args.get(2).map_or(Ok(1), |a| a.parse())?;
+    let reference = args.get(3).map(String::as_str) == Some("reference");
     let security = match args.get(3).map(String::as_str) {
         Some("reference") => Security::REFERENCE,
-        _ => Security::labrador(),
+        Some("100") => Security::bits100(),
+        _ => Security::bits128(),
     };
     if log_degree < 6 {
         return Err("the degree must be at least 2^6".into());
@@ -43,20 +46,28 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let bits = 64 - q.leading_zeros();
     println!(
         "Greyhound, degree 2^{log_degree} ({len} ring elements), q = {q} ({bits} bits), \
-         {threads} threads, vector instructions {}, slack {:.4}, delta {}",
+         {threads} threads, vector instructions {}, {} bits (slack {:.4}, delta {}, jali block \
+         size {}, challenges of 2^{:.2})",
         kafes_math::fma::vector_instructions(),
+        security.lambda,
         security.slack,
-        security.delta
+        security.delta,
+        security.labrador.min_block_size,
+        security.challenges.log2_size,
     );
 
     let start = Instant::now();
-    // GREYHOUND_F=f fixes the expansion factor (Params::with_expansion) instead of the first f.
+    // GREYHOUND_F=f fixes the expansion factor (Params::with_expansion) instead of the best f.
     let pp = match std::env::var("GREYHOUND_F")
         .ok()
         .and_then(|v| v.parse().ok())
     {
         Some(f) => {
             let params = Params::with_expansion(len, q, security, f)?;
+            PublicParams::with_params(params, security, [0u8; 32])?
+        }
+        None if reference => {
+            let params = Params::derive_first(len, q, security)?;
             PublicParams::with_params(params, security, [0u8; 32])?
         }
         None => PublicParams::new(len, q, security, [0u8; 32])?,
@@ -79,7 +90,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     println!(
         "  Lengths decomposition: {} x {}\n  Commitment ranks: kappa = {}; kappa1 = {}\n  \
          Decomposition bases: b = {}; bu = {}\n  Expansion factors: f = {}; fu = {}\n  \
-         Predicted witness norm: {:.2}\n  jali layout: {} x {} (witness {} polynomials)\n  \
+         Bound on the witness norm: {:.2}\n  jali layout: {} x {} (witness {} polynomials)\n  \
          Setup (matrices, prover's transforms): {setup:.4}s",
         p.m,
         p.n,
@@ -89,7 +100,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         1u64 << p.bu,
         p.f,
         p.fu,
-        (p.predicted_norm_sq() as f64).sqrt(),
+        p.norm_bound_sq(&security.challenges).sqrt(),
         layout.r,
         layout.n,
         p.witness_lengths().iter().sum::<usize>(),
@@ -138,12 +149,13 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             );
             println!(
                 "csv,{log_degree},{bits},{threads},{rep},{setup:.4},{t_commit:.4},{t_front:.4},\
-                 {t_check:.4},,,,,,{},{front_bytes},,,{},{:.2},{}x{}",
+                 {t_check:.4},,,,,,{},{front_bytes},,,{},{:.2},{}x{},{}",
                 Commitment::encoded_len(&p),
                 p.reference_proof_bytes(),
                 (front.proof.norm_sq as f64).sqrt(),
                 layout.r,
-                layout.n
+                layout.n,
+                front.proof.attempt,
             );
             continue;
         }
@@ -158,7 +170,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             &witness,
             &pp.labrador_seed(),
             &labrador_context(&front.transcript),
-            &jali::labrador::Policy::default(),
+            &security.labrador,
         )?;
         let t_lab = start.elapsed().as_secs_f64();
         drop(statement);
@@ -172,7 +184,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         // The verifier, step by step as in `verify`.
         let start = Instant::now();
         p.check_norm(proof.front.norm_sq, pp.security())?;
-        let (mut t, cs) = transcript(&pp, &com, x, front.y, &proof.front.u2);
+        let (mut t, cs) = transcript(&pp, &com, x, front.y, &proof.front.u2, proof.front.attempt);
         absorb_norm(&mut t, proof.front.norm_sq);
         let relation = Relation::with_challenges(&pp, &com, x, front.y, &proof.front, &cs)?;
         let statement = relation.into_jali(&ring, &layout)?;
@@ -183,7 +195,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             &proof.labrador,
             &pp.labrador_seed(),
             &labrador_context(&t),
-            &jali::labrador::Policy::default(),
+            &security.labrador,
         )?;
         let t_vlab = start.elapsed().as_secs_f64();
         let t_verify = t_vreduce + t_vlab;
@@ -201,20 +213,22 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
              (reduction {t_vreduce:.4}s, LaBRADOR {t_vlab:.4}s) | commitment {com_bytes} B, \
              proof {total} B = front end {front_bytes} B + LaBRADOR {lab_bytes} B ({:.2} KB), \
              the reference's u1 + u2 {:.2} KB, u1 + proof {:.2} KB | witness norm {:.2} | \
-             {coefficients} coefficients of phi",
+             {coefficients} coefficients of phi | attempt {}",
             total as f64 / 1024.0,
             p.reference_proof_bytes() as f64 / 1024.0,
             (com_bytes + total) as f64 / 1024.0,
             (proof.front.norm_sq as f64).sqrt(),
+            proof.front.attempt,
         );
         println!(
             "csv,{log_degree},{bits},{threads},{rep},{setup:.4},{t_commit:.4},{t_front:.4},\
              {t_reduce:.4},{t_lab:.4},{t_prove:.4},{t_vreduce:.4},{t_vlab:.4},{t_verify:.4},\
-             {com_bytes},{front_bytes},{lab_bytes},{total},{},{:.2},{}x{}",
+             {com_bytes},{front_bytes},{lab_bytes},{total},{},{:.2},{}x{},{}",
             p.reference_proof_bytes(),
             (proof.front.norm_sq as f64).sqrt(),
             layout.r,
-            layout.n
+            layout.n,
+            proof.front.attempt,
         );
     }
     Ok(())

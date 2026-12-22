@@ -36,10 +36,10 @@ static FIXTURES: LazyLock<Vec<Fixture>> = LazyLock::new(|| {
     MODULI
         .iter()
         .map(|&q| {
-            // f = 3 at every modulus: the rule's first factor at 48 and 62 bits, f = 2, makes
-            // proving slow (docs/performance.md).
-            let params = Params::with_expansion(16, q, Security::labrador(), 3).unwrap();
-            let pp = PublicParams::with_params(params, Security::labrador(), [9; 32]).unwrap();
+            // f = 3 at every modulus: the fixtures do not depend on the factor that the rule
+            // takes, and none of them is slow to prove (docs/performance.md).
+            let params = Params::with_expansion(16, q, Security::bits128(), 3).unwrap();
+            let pp = PublicParams::with_params(params, Security::bits128(), [9; 32]).unwrap();
             let pk = pp.prover_key().unwrap();
             let f: Vec<u64> = (0..16 * 64u64).map(|i| (i * i + 11) % q).collect();
             let (com, opening) = commit(&pp, &pk, &f).unwrap();
@@ -116,10 +116,14 @@ proptest! {
         }
     }
 
-    /// Derived parameters round-trip, and every length but 80 bytes is refused.
+    /// Parameters of the rule round-trip, and every length but 80 bytes is refused. A fixed
+    /// factor ([`Params::with_expansion`]): the choice among them runs jali's planner, which
+    /// these cases do not need.
     #[test]
-    fn params_round_trip(which in 0usize..3, len in 1usize..100_000, cut in 0usize..80) {
-        let p = Params::derive(len, MODULI[which], Security::labrador()).unwrap();
+    fn params_round_trip(which in 0usize..3, len in 1usize..100_000, f in 3usize..=8, cut in 0usize..80) {
+        let p = Params::with_expansion(len, MODULI[which], Security::bits128(), f);
+        prop_assume!(p.is_ok());
+        let p = p.unwrap();
         let bytes = p.to_bytes();
         prop_assert_eq!(Params::from_bytes(&bytes).unwrap(), p);
         prop_assert!(Params::from_bytes(&bytes[..cut]).is_err());
@@ -130,7 +134,7 @@ proptest! {
 
     /// Commitments and front-end proofs of any residues round-trip, at each modulus.
     #[test]
-    fn commitments_and_front_proofs_round_trip(which in 0usize..3, seed in any::<u64>(), norm_sq in any::<u128>()) {
+    fn commitments_and_front_proofs_round_trip(which in 0usize..3, seed in any::<u64>(), norm_sq in any::<u128>(), attempt in 0u8..64) {
         let p = FIXTURES[which].pp.params();
         let polys = |seed| -> Vec<Poly> {
             residues(p.q, p.kappa1 * 64, seed).chunks(64).map(|c| Poly(c.to_vec())).collect()
@@ -139,10 +143,14 @@ proptest! {
         let bytes = com.to_bytes(p);
         prop_assert_eq!(bytes.len(), Commitment::encoded_len(p));
         prop_assert_eq!(Commitment::from_bytes(p, &bytes).unwrap(), com);
-        let front = FrontProof { u2: polys(seed ^ 1), norm_sq };
-        let bytes = front.to_bytes(p);
+        let front = FrontProof { u2: polys(seed ^ 1), norm_sq, attempt };
+        let mut bytes = front.to_bytes(p);
         prop_assert_eq!(bytes.len(), FrontProof::encoded_len(p));
         prop_assert_eq!(FrontProof::from_bytes(p, &bytes).unwrap(), front);
+        // The attempt number is the last byte, and 64 or more is refused.
+        let last = bytes.len() - 1;
+        bytes[last] = 64 + (seed % 192) as u8;
+        prop_assert!(FrontProof::from_bytes(p, &bytes).is_err());
     }
 
     /// Changed encodings of commitments and front-end proofs: the decoders never panic, and what

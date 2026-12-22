@@ -3,20 +3,21 @@
 //! The polynomial commitment scheme Greyhound of Nguyen and Seiler (CRYPTO 2024, Cryptology
 //! ePrint Archive 2024/1293), ported from the front end of the authors' C implementation
 //! (`greyhound.c` of `lattice-dogs/labrador` at commit 8b6626b, "the reference"), with the
-//! LaBRADOR proof of the reduced relation by jali 0.3.1 (`jali::labrador`, BS23).
+//! LaBRADOR proof of the reduced relation by jali (`jali::labrador`, BS23).
 //!
 //! A polynomial $f \in \mathbb Z_q\[X\]$ of degree below $64\ell$ is given by its coefficients,
 //! read as $\ell$ ring elements of $\mathcal R_q = \mathbb Z_q\[X\]/(X^{64} + 1)$ (coefficient
 //! $64i + j$ of $f$ is coefficient $j$ of ring element $i$). Then:
 //!
-//! - [`PublicParams::new`] chooses the parameters by the reference's rule ([`params`]) and
-//!   expands the public matrices from a seed ([`key`]); [`PublicParams::prover_key`] prepares
-//!   the prover's transforms.
+//! - [`PublicParams::new`] chooses the parameters for a security level ([`Security`]: 128 bits
+//!   by default, or 100) by the rule of [`params`], and expands the public matrices from a seed
+//!   ([`key`]), and [`PublicParams::prover_key`] prepares the prover's transforms.
 //! - [`commit()`] commits to $f$ ([`mod@commit`]): the commitment is $u_1 \in
 //!   \mathcal R_q^{\kappa_1}$.
 //! - [`prove`] proves $f(x) = y$: the front end of [`eval`] (the reference's `polcom_eval`)
 //!   produces $u_2$, the challenges and a witness of the reduced relation of [`relation`] (the
-//!   reference's `polcom_reduce`), which jali's LaBRADOR proves.
+//!   reference's `polcom_reduce`), retrying with new challenges while the witness's norm fails
+//!   the ranks, and jali's LaBRADOR proves the relation.
 //! - [`verify`] checks the reference's conditions on the stated norm, rebuilds the relation and
 //!   verifies the LaBRADOR proof.
 //!
@@ -31,8 +32,9 @@
 //! Deviations from the reference are documented where they occur: the public matrices
 //! ([`key`]), the order of $\hat t$ ([`mod@commit`]), the decomposition of $w_i$, the hashing of
 //! $x$ and $y$ and the computation of $w_i$ and $z$ ([`eval`]), the challenges' operator norm
-//! ([`challenge`]), the slack of the security rule ([`params`]) and the layout of jali's
-//! statement ([`relation`]).
+//! ([`challenge`]), the parameter rule, its bound and the slack ([`params`]), the retries
+//! ([`eval`]), the challenges at 128 bits ([`challenge`]) and the layout of jali's statement
+//! ([`relation`]).
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
@@ -48,6 +50,7 @@ pub mod pcs;
 pub mod relation;
 pub mod tail;
 
+pub use challenge::ChallengeSet;
 pub use commit::{Commitment, Opening, commit};
 pub use error::{Error, Result};
 pub use eval::{FrontEnd, FrontProof, FrontWitness, evaluate, prove_front};

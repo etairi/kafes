@@ -425,13 +425,17 @@ fn ranks_hold_for_the_joint_norm() {
             assert!(sis_secure(
                 Q53,
                 s.kappa,
-                6.0 * T * sec.slack * 2f64.powi(s.bu as i32) * norm,
+                6.0 * sec.challenges.t * sec.slack * 2f64.powi(s.bu as i32) * norm,
                 sec.delta
             ));
             assert!(sis_secure(Q53, s.kappa1, 2.0 * sec.slack * norm, sec.delta));
             assert_eq!(s.m * s.n * N, 1 << s.vars);
         }
         assert!(params.policy().min_block_size >= block_size(lambda).max(346));
+        // The level's challenges, which cover the columns of all claims.
+        let sec = params.security();
+        assert_eq!(sec, Security::bits(lambda));
+        assert!(sec.challenges_suffice(params.shapes().iter().map(|s| s.n).sum()));
     }
 }
 

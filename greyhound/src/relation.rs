@@ -111,7 +111,7 @@ impl Relation {
     ) -> Result<Self> {
         com.check(pp.params())?;
         proof.check(pp.params())?;
-        let (_, cs) = transcript(pp, com, x, y, &proof.u2);
+        let (_, cs) = transcript(pp, com, x, y, &proof.u2, proof.attempt);
         Self::with_challenges(pp, com, x, y, proof, &cs)
     }
 

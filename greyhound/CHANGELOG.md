@@ -3,6 +3,76 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Version 0.2.0 changes the parameters, the transcript and the proofs: commitments and proofs of
+version 0.1 do not verify, and the API breaks where listed.
+
+### Added
+
+- Two security levels: `Security::bits128()`, the default (`Security::default()`), and
+  `Security::bits100()`, and `Security::bits(λ)` for others. A level of λ bits takes the BKZ block
+  size *b* = ⌈λ/0.292⌉ of the core-SVP model for the commitments' Module-SIS (δ =
+  δ<sub>0</sub>(*b*)), jali's policy of block size max(*b*, 346) for the levels of its LaBRADOR
+  proof, and challenges with *r*/|*C*| ≤ 2<sup>−λ</sup> for the *r* columns. `Security` gains the
+  fields `lambda`, `labrador` and `challenges`, and `Security::challenges_suffice` and
+  `Security::to_bytes`.
+- `ChallengeSet` (re-exported at the root): the reference's set, and a heavy set for 128 bits
+  with 30 coefficients ±1, 11 ±2 and 3 ±3 and *T* = 17.5, about 2<sup>140.44</sup> challenges, which
+  covers up to 5,556 columns at 128 bits. `tools/challenges.py` measures both sets and lists the
+  distributions near the heavy one.
+- Retries: while the norm of the witness fails the ranks, the prover takes the next attempt
+  number, which gives new challenges, up to 64 attempts (`params::ATTEMPTS`). The number is in
+  the transcript and in the proof. Viewed interactively this costs at most 6 bits of the
+  amortization step's soundness.
+- `Params::derive_first` (the reference's rule), `Params::norm_bound_sq` (the new rule's bound on
+  the witness's norm), `Params::predicted_proof_bytes`, `Digits::top_bound` and
+  `Digits::square_bound`, and `eval::statement_transcript` and `eval::attempt_challenges`.
+- `tests/completeness.rs`: honest proofs of structured polynomials (digits at their largest
+  values, digits that are odd multiples of 2<sup>*b*<sub>*u*</sub>−1</sup>, the largest centred
+  coefficients, equal columns) at both levels and three moduli.
+- The benchmark `params/{log}/{bits}` of the parameter rule alone.
+
+### Changed
+
+- `Params::derive` chooses parameters by a new rule (`docs/parameters.md`): the base
+  2<sup>*b*</sup> with *b* = ⌈*L*/*f*⌉, a bound on the witness's norm that holds in expectation for
+  any polynomial, *f* from 2 to 16, and of the factors with ranks of at most 32 the one whose
+  proof jali's planner predicts the smallest. It refuses a composite modulus and witnesses that
+  jali's statements do not hold (2<sup>24</sup> coefficients), and runs jali's planner for each
+  factor, which takes about a second (`PublicParams::with_params` with stored parameters skips
+  it). At 128 bits its predicted proofs are 59% smaller to 3.8% larger than version 0.1's at
+  about 100 bits, across the four moduli and seven degrees of the tables.
+- `Params::with_expansion` runs the new rule for a given *f* from 2 to 16, and
+  `Params::predicted_norm_sq` takes the challenge set.
+- The transcript absorbs the level after the parameters and the attempt number before the
+  challenges. `FrontProof` has the field `attempt`, encoded as one byte after β<sup>2</sup>, and
+  `eval::transcript` takes the attempt number.
+- `prove` and `verify` run jali's LaBRADOR under the level's policy instead of jali's default:
+  block size 439 at 128 bits and 346 at 100 bits.
+- `PublicParams::with_params` refuses parameters with more columns than the level's challenges
+  cover.
+- The tail takes the level of `Security::bits(λ)`, whose challenges are the heavy set from 110
+  bits on: its parameters and proofs at those levels change. Those at 100 bits do not.
+- `tail::CORE_SVP` and `tail::block_size` move to `params`, and `tail` re-exports them.
+- The benchmark `setup/{log}/{bits}` measures the matrices and the prover's key for given
+  parameters, without the rule.
+
+### Removed
+
+- `Security::labrador()`: use `Security::bits128()` or `Security::bits100()`. It took δ = 1.00444
+  for the commitments (about 100 bits) and jali's levels at about 128 bits.
+- `params::TAU1`, `params::TAU2` and `params::T`: the fields of `ChallengeSet`.
+
+### Fixed
+
+- Completeness. The reference's rule predicts the witness's norm for uniform polynomials, and
+  for *f* with *fb* < *L* leaves out the top digit's extra bits. With digits at their largest
+  values the norm reached 1.30 times the prediction at 2<sup>32</sup> − 99 and 2.60 times at
+  2<sup>62</sup> − 171, and the verifier rejected honest proofs, for example 2 of 3 at degree
+  2<sup>16</sup> and 2<sup>32</sup> − 99. The new rule's bound and the retries make these proofs
+  verify (`tests/completeness.rs`).
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

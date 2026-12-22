@@ -29,7 +29,7 @@ pub struct Greyhound {
 }
 
 pub static GREYHOUND: LazyLock<Greyhound> = LazyLock::new(|| {
-    let pp = PublicParams::new(16, Q32, Security::labrador(), [9; 32]).unwrap();
+    let pp = PublicParams::new(16, Q32, Security::bits128(), [9; 32]).unwrap();
     let pk = pp.prover_key().unwrap();
     let f: Vec<u64> = (0..16 * 64u64).map(|i| (i * i + 11) % Q32).collect();
     let (com, opening) = commit(&pp, &pk, &f).unwrap();

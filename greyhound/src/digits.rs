@@ -60,13 +60,31 @@ impl Digits {
     /// and the top digit bounded by the recurrence $X_{j+1} = \lfloor (X_j + 2^{d-1}) / 2^d
     /// \rfloor$.
     pub fn bound(&self, x_max: u64) -> u64 {
+        let low = if self.parts > 1 {
+            1u64 << (self.d - 1)
+        } else {
+            0
+        };
+        low.max(self.top_bound(x_max))
+    }
+
+    /// The largest absolute value of the top digit of any $|x| \le X$, by the recurrence of
+    /// [`Digits::bound`].
+    pub fn top_bound(&self, x_max: u64) -> u64 {
         let mut x = u128::from(x_max);
         let half = 1u128 << (self.d - 1);
         for _ in 0..self.parts - 1 {
             x = (x + half) >> self.d;
         }
-        let low = if self.parts > 1 { half as u64 } else { 0 };
-        low.max(x as u64)
+        x as u64
+    }
+
+    /// The sum over the digits of the largest square each can take for $|x| \le X$:
+    /// $(p - 1) 2^{2(d-1)}$ for the low digits and the square of [`Digits::top_bound`].
+    pub fn square_bound(&self, x_max: u64) -> f64 {
+        let low = (self.parts - 1) as f64 * 2f64.powi(2 * (self.d as i32 - 1));
+        let top = self.top_bound(x_max) as f64;
+        low + top * top
     }
 }
 

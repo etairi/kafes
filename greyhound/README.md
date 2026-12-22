@@ -21,13 +21,15 @@ commits to tables of small digits and proves several multilinear evaluation clai
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
 polynomial commitment schemes. Not audited. Not zero knowledge and variable time.
 
+At 128 bits, the default:
+
 | degree, *q* | commitment | proof |
 |---|---|---|
-| 2<sup>12</sup>, 2<sup>32</sup> − 99 | 1,280 B | 50,903 B |
-| 2<sup>16</sup>, 2<sup>32</sup> − 99 | 1,536 B | 71,297 B |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99 | 1,792 B | 62,003 B |
-| 2<sup>16</sup>, 2<sup>48</sup> − 59 | 3,840 B | 103,170 B |
-| 2<sup>16</sup>, 2<sup>62</sup> − 171 | 2,480 B | 92,700 B |
+| 2<sup>12</sup>, 2<sup>32</sup> − 99 | 1,280 B | 42,159 B |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99 | 1,536 B | 57,588 B |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99 | 1,792 B | 64,830 B |
+| 2<sup>16</sup>, 2<sup>48</sup> − 59 | 1,536 B | 60,343 B |
+| 2<sup>16</sup>, 2<sup>62</sup> − 171 | 1,984 B | 66,506 B |
 
 ```toml
 [dependencies]
@@ -43,7 +45,7 @@ use kafes_greyhound::{Commitment, Proof, PublicParams, Security, commit, prove, 
 let (q, len) = (4_294_967_197u64, 64);
 let f: Vec<u64> = (0..64 * len as u64).map(|i| (i * i + 7) % q).collect();
 
-let pp = PublicParams::new(len, q, Security::labrador(), [0u8; 32])?; // matrices from the seed
+let pp = PublicParams::new(len, q, Security::bits128(), [0u8; 32])?; // matrices from the seed
 let pk = pp.prover_key()?;
 let (com, opening) = commit(&pp, &pk, &f)?;
 let (y, proof) = prove(&pp, &com, &opening, &f, 43)?; // y = f(43)
@@ -57,22 +59,27 @@ verify(&pp, &com, 43, y, &proof)?;
 # Ok::<(), kafes_greyhound::Error>(())
 ```
 
-`PublicParams::new` chooses the parameters by the reference's rule for ℓ = `len` ring elements
-and the modulus, under a security rule (`Security::labrador()`, the default), and expands the
+`PublicParams::new` chooses the parameters for ℓ = `len` ring elements, the modulus and the
+security level (`Security::bits128()`, the default, or `Security::bits100()`), and expands the
 public matrices from a 32-byte seed. Prover and verifier build the same public parameters. The
-prover keeps the opening, the digits of the inner commitments. Everything is deterministic: no
-function draws randomness. `examples/greyhound.rs` prints the parameters, times and sizes at any
-degree and modulus, `examples/params.rs` the parameter tables, and `examples/tail.rs` the tail's.
+rule runs jali's planner for each expansion factor, about a second: `Params::to_bytes` and
+`PublicParams::with_params` reuse parameters without it. The prover keeps the opening, the
+digits of the inner commitments. Everything is deterministic: no function draws randomness.
+`examples/greyhound.rs` prints the parameters, times and sizes at any degree and modulus,
+`examples/params.rs` the parameter tables, and `examples/tail.rs` the tail's.
 
 ## Security
 
 Commitments are binding under Module-SIS, and evaluation proofs are knowledge sound in the random
 oracle model, by Theorem 4.1 of the paper, with jali's LaBRADOR for the reduced relation. The
 public matrices are independent and uniform, the setting of the paper's binding argument, where
-the reference's structured matrices are not. By the usual estimate, the default parameters give
-the commitments about 100 bits of security in the core-SVP model (the reference's root Hermite
-factor 1.00444, a BKZ block size of about 342), and jali's levels about 128. A `Security` with
-another root Hermite factor raises the level, and the sizes.
+the reference's structured matrices are not. A level of λ bits takes the BKZ block size
+⌈λ/0.292⌉ of the core-SVP model for the commitments and jali's levels, and challenges that make
+the amortization step's term *r*/|*C*| at most 2<sup>−λ</sup>: at 128 bits, the default, a set of
+about 2<sup>140.44</sup> challenges with coefficients up to ±3, and at 100 bits the reference's set.
+The prover may retry with new challenges up to 64 times, which costs at most 6 bits of that
+term. By the usual estimate these are about 128 and 100 bits of security in the core-SVP model:
+estimates, not proofs.
 
 Commitments and proofs reveal information about the polynomial, and the prover's time depends on
 it. [docs/security.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/security.md) gives
@@ -84,28 +91,31 @@ byte formats, the transcript and the expansion of the matrices.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan (AVX2, no AVX-512), with the polynomials of the benchmarks:
+On one thread of an AMD EPYC Milan (AVX2, no AVX-512), with the polynomials of the benchmarks,
+at 128 bits:
 
-| degree, *q* | commit | prove | verify |
-|---|---|---|---|
-| 2<sup>16</sup>, 2<sup>32</sup> − 99 | 12.3 ms | 310 ms | 130 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99 | 161 ms | 1.21 s | 619 ms |
-| 2<sup>16</sup>, 2<sup>62</sup> − 171 | 15.4 ms | 727 ms | 234 ms |
+| degree, *q* | parameters | commit | prove | verify |
+|---|---|---|---|---|
+| 2<sup>16</sup>, 2<sup>32</sup> − 99 | 981 ms | 19.6 ms | 616 ms | 303 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99 | 1.44 s | 209 ms | 1.93 s | 1.02 s |
+| 2<sup>16</sup>, 2<sup>62</sup> − 171 | 1.05 s | 17.0 ms | 654 ms | 283 ms |
 
-jali's LaBRADOR proof and its verification take more than 90% of the time. At 48 bits the rule's
-first expansion factor, *f* = 2, makes proving 50 times slower than *f* = 3, which also gives a
-smaller commitment and proof (`Params::with_expansion`). The numbers are those of a build with
-`-C target-cpu=native`: built for baseline x86-64, as a dependency is unless the final build asks
-for more, committing is 24 times slower and proving 1.7 times.
+The parameters are the rule's choice, once per length and modulus. jali's LaBRADOR proof and
+its verification take most of the rest. The rule takes the factor of the smallest proof, which
+at 32 bits is not the fastest: there *f* = 3 proves in a quarter less time, with a 20% larger proof
+(`docs/performance.md`). The numbers are those of a build with `-C target-cpu=native`: built for
+baseline x86-64, as a dependency is unless the final build asks for more, committing is 18 times
+slower and proving 2.1 times.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/performance.md)
 gives every measurement, its method and this comparison.
 
 ## Testing
 
 The tests check the reduced relation and jali's statement at three moduli, honest proofs and their
-rejection when changed, the reference's parameter sets, the challenges against the reference's,
-the tail, and the encodings: property tests of their round trips and of garbage, and fuzz targets
-of the decoders and of the verifier on changed proofs (`fuzz/`). Proofs at fixed inputs are
+rejection when changed, honest proofs of structured polynomials at both levels (digits at their
+largest values, equal columns), the reference's parameter sets, the challenges against the
+reference's, the tail, and the encodings: property tests of their round trips and of garbage,
+and fuzz targets of the decoders and of the verifier on changed proofs (`fuzz/`). Proofs at fixed inputs are
 pinned by their SHA-256, as regression values.
 [docs/testing.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/testing.md) lists what
 is tested and where the known answers come from.

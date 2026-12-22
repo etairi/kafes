@@ -12,9 +12,12 @@ use kafes_math::{Poly, zq::is_prime};
 const Q_MAX: u64 = 4_611_686_018_427_387_733;
 /// $2^{16} + 21$, the smallest prime $\equiv 5 \pmod 8$ above $2^{16}$.
 const Q_MIN: u64 = 65_557;
-/// $2^{20} + 13$, the smallest prime $\equiv 5 \pmod 8$ above $2^{20}$: the rule finds ranks for
-/// 16 ring elements here, and for none at 17 to 19 bits.
+/// $2^{20} + 13$, the smallest prime $\equiv 5 \pmod 8$ above $2^{20}$: the rule finds parameters
+/// for one ring element here at both levels, and for 16 at 100 bits.
 const Q21: u64 = 1_048_589;
+/// $2^{21} + 77$, the smallest prime $\equiv 5 \pmod 8$ above $2^{21}$: the rule finds parameters
+/// for 16 ring elements here at 128 bits.
+const Q22: u64 = 2_097_229;
 /// $2^{32} - 99$.
 const Q32: u64 = 4_294_967_197;
 
@@ -25,8 +28,8 @@ fn prime_from(start: u64, class: u64) -> u64 {
         .expect("a prime")
 }
 
-fn round_trip(q: u64, len: usize) -> Result<(), Error> {
-    let pp = PublicParams::new(len, q, Security::labrador(), [4; 32])?;
+fn round_trip(q: u64, len: usize, security: Security) -> Result<(), Error> {
+    let pp = PublicParams::new(len, q, security, [4; 32])?;
     let pk = pp.prover_key()?;
     let f: Vec<u64> = (0..len as u64 * 64).map(|i| (i * i + 11) % q).collect();
     let (com, opening) = commit(&pp, &pk, &f)?;
@@ -44,6 +47,7 @@ fn round_trip(q: u64, len: usize) -> Result<(), Error> {
 fn the_moduli_are_the_ends_of_the_range() {
     assert_eq!(prime_from(1 << 16, 5), Q_MIN);
     assert_eq!(prime_from(1 << 20, 5), Q21);
+    assert_eq!(prime_from(1 << 21, 5), Q22);
     assert!(is_prime(Q_MAX) && Q_MAX % 8 == 5 && Q_MAX < 1 << 62);
     assert_eq!(
         ((Q_MAX + 1)..(1 << 62)).find(|q| q % 8 == 5 && is_prime(*q)),
@@ -51,31 +55,38 @@ fn the_moduli_are_the_ends_of_the_range() {
     );
 }
 
-/// Proofs at the largest modulus and at the smallest for which the rule finds ranks.
+/// Proofs at the largest modulus and at the smallest for which the rule finds parameters.
 #[test]
 fn proofs_at_both_ends_of_the_modulus_range() {
-    round_trip(Q_MAX, 16).unwrap();
-    round_trip(Q21, 16).unwrap();
-    round_trip(Q21, 1).unwrap();
+    for security in [Security::bits128(), Security::bits100()] {
+        round_trip(Q_MAX, 16, security).unwrap();
+        round_trip(Q21, 1, security).unwrap();
+    }
+    round_trip(Q21, 16, Security::bits100()).unwrap();
+    round_trip(Q22, 16, Security::bits128()).unwrap();
+    assert!(matches!(
+        Params::derive(16, Q21, Security::bits128()),
+        Err(Error::Parameter(_))
+    ));
 }
 
-/// At 17 to 19 bits the rule finds no ranks of at most 32, at any length: a parameter error.
+/// At 17 to 19 bits the rule finds no parameters at either level, at any length: a parameter
+/// error.
 #[test]
 fn small_moduli_have_no_parameters() {
     for bits in 17u32..=19 {
         let q = prime_from(1 << (bits - 1), 5);
         for len in [1usize, 16, 1 << 10] {
-            assert!(
-                matches!(
-                    Params::derive(len, q, Security::labrador()),
-                    Err(Error::Parameter(_))
-                ),
-                "q {q} len {len}"
-            );
+            for security in [Security::bits128(), Security::bits100()] {
+                assert!(
+                    matches!(Params::derive(len, q, security), Err(Error::Parameter(_))),
+                    "q {q} len {len}"
+                );
+            }
         }
     }
     assert!(matches!(
-        PublicParams::new(16, Q_MIN, Security::labrador(), [0; 32]),
+        PublicParams::new(16, Q_MIN, Security::bits100(), [0; 32]),
         Err(Error::Parameter(_))
     ));
 }
@@ -87,26 +98,25 @@ fn moduli_outside_the_range_are_refused() {
     let above = prime_from(1 << 62, 5);
     let composite = 65_557 * 65_537; // 5 mod 8
     for q in [below, 1 << 16, above, u64::MAX] {
+        assert!(Params::derive(16, q, Security::bits128()).is_err(), "q {q}");
         assert!(
-            Params::derive(16, q, Security::labrador()).is_err(),
-            "q {q}"
-        );
-        assert!(
-            PublicParams::new(16, q, Security::labrador(), [0; 32]).is_err(),
+            PublicParams::new(16, q, Security::bits128(), [0; 32]).is_err(),
             "q {q}"
         );
     }
     for class in [1, 3, 7] {
         let q = prime_from(1 << 32, class);
-        assert!(
-            Params::derive(16, q, Security::labrador()).is_err(),
-            "q {q}"
-        );
+        assert!(Params::derive(16, q, Security::bits128()).is_err(), "q {q}");
     }
-    // The rule does not test primality, the public parameters do.
-    assert!(Params::derive(16, composite, Security::labrador()).is_ok());
+    // The rule tests primality (jali's planner needs the ring). The reference's rule and a
+    // fixed factor do not, the public parameters do.
     assert!(matches!(
-        PublicParams::new(16, composite, Security::labrador(), [0; 32]),
+        Params::derive(16, composite, Security::bits128()),
+        Err(Error::Parameter("the modulus must be prime"))
+    ));
+    let p = Params::derive_first(16, composite, Security::REFERENCE).unwrap();
+    assert!(matches!(
+        PublicParams::with_params(p, Security::REFERENCE, [0; 32]),
         Err(Error::Math(_))
     ));
 }
@@ -116,14 +126,14 @@ fn moduli_outside_the_range_are_refused() {
 fn lengths_at_the_ends_of_the_range() {
     for q in [Q32, Q_MAX] {
         assert!(matches!(
-            Params::derive(0, q, Security::labrador()),
+            Params::derive(0, q, Security::bits128()),
             Err(Error::Parameter("the length must be in [1, 2^40]"))
         ));
         assert!(matches!(
-            Params::derive((1 << 40) + 1, q, Security::labrador()),
+            Params::derive((1 << 40) + 1, q, Security::bits128()),
             Err(Error::Parameter("the length must be in [1, 2^40]"))
         ));
-        if let Ok(p) = Params::derive(1 << 40, q, Security::labrador()) {
+        if let Ok(p) = Params::derive(1 << 40, q, Security::bits128()) {
             p.validate().unwrap();
         }
     }
@@ -134,7 +144,7 @@ fn lengths_at_the_ends_of_the_range() {
 #[test]
 fn layouts_at_jali_limits() {
     let len = 64;
-    let pp = PublicParams::new(len, Q32, Security::labrador(), [4; 32]).unwrap();
+    let pp = PublicParams::new(len, Q32, Security::bits128(), [4; 32]).unwrap();
     let total: usize = pp.params().witness_lengths().iter().sum();
     let refused = |layout: Layout| {
         matches!(
@@ -168,7 +178,7 @@ fn layouts_at_jali_limits() {
 /// error, and never panics (the test profile has debug assertions on).
 #[test]
 fn hand_built_values_are_refused() {
-    let pp = PublicParams::new(16, Q32, Security::labrador(), [9; 32]).unwrap();
+    let pp = PublicParams::new(16, Q32, Security::bits128(), [9; 32]).unwrap();
     let pk = pp.prover_key().unwrap();
     let f: Vec<u64> = (0..16 * 64u64).map(|i| (i * i + 11) % Q32).collect();
     let (com, opening) = commit(&pp, &pk, &f).unwrap();
@@ -227,6 +237,19 @@ fn hand_built_values_are_refused() {
     for (x, value) in [(Q32, y), (43, Q32), (u64::MAX, y)] {
         assert!(matches!(
             verify(&pp, &com, x, value, &proof),
+            Err(Error::Shape(_))
+        ));
+    }
+    // An attempt number of 64 or more, which the decoder refuses.
+    for attempt in [64, 65, u8::MAX] {
+        let mut late = proof.clone();
+        late.front.attempt = attempt;
+        assert!(matches!(
+            verify(&pp, &com, 43, y, &late),
+            Err(Error::Shape(_))
+        ));
+        assert!(matches!(
+            kafes_greyhound::Relation::new(&pp, &com, 43, y, &late.front),
             Err(Error::Shape(_))
         ));
     }

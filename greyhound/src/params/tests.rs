@@ -112,7 +112,7 @@ const REFERENCE_KB: [f64; 3] = [3.50, 3.00, 3.50];
 fn reference_rule_reproduces_the_reference_parameters() {
     for (i, r) in REFERENCE.iter().enumerate() {
         let (q, len) = (r.q, r.len);
-        let p = Params::derive(len, q, Security::REFERENCE).unwrap();
+        let p = Params::derive_first(len, q, Security::REFERENCE).unwrap();
         assert_eq!((p.m, p.n), (r.m, r.n), "q {q} len {len}");
         assert_eq!((p.kappa, p.kappa1), (r.kappa, r.kappa1), "q {q} len {len}");
         assert_eq!(
@@ -121,7 +121,7 @@ fn reference_rule_reproduces_the_reference_parameters() {
             "q {q} len {len}"
         );
         assert_eq!((p.f, p.fu), (r.f, r.fu), "q {q} len {len}");
-        let predicted = (p.predicted_norm_sq() as f64).sqrt();
+        let predicted = (p.predicted_norm_sq(&ChallengeSet::REFERENCE) as f64).sqrt();
         assert!(
             (predicted - r.norm).abs() < 0.005,
             "q {q} len {len}: {predicted}"
@@ -136,15 +136,48 @@ fn reference_rule_reproduces_the_reference_parameters() {
 fn labrador_slack_needs_at_least_the_reference_ranks() {
     for Printed { len, .. } in REFERENCE.iter().take(3) {
         let len = *len;
-        let reference = Params::derive(len, Q32, Security::REFERENCE).unwrap();
-        let labrador = Params::derive(len, Q32, Security::labrador()).unwrap();
-        // A larger slack only raises the bounds, so the first secure rank cannot be smaller for
-        // the same expansion factor.
-        if labrador.f == reference.f {
-            assert!(labrador.kappa >= reference.kappa, "len {len}");
-            assert!(labrador.kappa1 >= reference.kappa1, "len {len}");
+        let reference = Params::derive_first(len, Q32, Security::REFERENCE).unwrap();
+        let level = Params::derive_first(len, Q32, Security::bits100()).unwrap();
+        // A larger slack and a smaller delta with the same challenges only raise the bounds,
+        // so the first secure rank cannot be smaller for the same expansion factor.
+        if level.f == reference.f {
+            assert!(level.kappa >= reference.kappa, "len {len}");
+            assert!(level.kappa1 >= reference.kappa1, "len {len}");
         }
     }
+}
+
+#[test]
+fn levels_have_their_block_sizes_and_challenges() {
+    let d = Security::delta_for_block_size;
+    let l128 = Security::bits128();
+    assert_eq!(l128, Security::default());
+    assert_eq!((l128.lambda, block_size(128)), (128, 439));
+    assert_eq!(l128.delta, d(439));
+    assert_eq!(l128.labrador, jali::labrador::Policy::default());
+    assert_eq!(l128.challenges, ChallengeSet::HEAVY);
+    let l100 = Security::bits100();
+    assert_eq!((l100.lambda, block_size(100)), (100, 343));
+    assert_eq!(l100.delta, d(343));
+    assert_eq!(l100.labrador.min_block_size, LABRADOR_MIN_BLOCK_SIZE);
+    assert_eq!(l100.challenges, ChallengeSet::REFERENCE);
+    // The reference's challenges cover 2^12 columns up to 109 bits.
+    assert_eq!(Security::bits(109).challenges, ChallengeSet::REFERENCE);
+    assert_eq!(Security::bits(110).challenges, ChallengeSet::HEAVY);
+    // 2^12 columns at 128 bits with the heavy set, not with the reference's.
+    assert!(l128.challenges_suffice(1 << 12));
+    assert!(!l128.challenges_suffice(1 << 13));
+    assert!(
+        !Security {
+            challenges: ChallengeSet::REFERENCE,
+            ..l128
+        }
+        .challenges_suffice(1)
+    );
+    // Distinct levels have distinct encodings.
+    assert_ne!(l128.to_bytes(), l100.to_bytes());
+    assert_ne!(l100.to_bytes(), Security::REFERENCE.to_bytes());
+    assert_eq!(l128.to_bytes().len(), 35);
 }
 
 #[test]
@@ -175,49 +208,121 @@ fn the_reference_delta_is_about_block_size_342() {
 
 #[test]
 fn parameters_for_other_moduli_and_lengths() {
-    // C's LOGQ = 56 modulus and a 57-bit modulus, both 5 mod 8.
+    // C's LOGQ = 56 modulus and a 57-bit modulus, both 5 mod 8. Short polynomials at large
+    // moduli take large factors f, whose small v_z would give f_u above 16 without the floor on
+    // b_u.
     for q in [72057594037927909u64, 93266870910952069] {
         for len in [1usize, 2, 7, 64, 1000, 1 << 12, 1 << 19] {
-            for security in [Security::REFERENCE, Security::labrador()] {
+            let p = Params::derive_first(len, q, Security::REFERENCE).unwrap();
+            assert!(p.m * p.n >= len);
+            assert!(p.kappa <= MAX_RANK && p.kappa1 <= MAX_RANK);
+            let predicted = p.predicted_norm_sq(&ChallengeSet::REFERENCE);
+            p.check_norm(u128::from(predicted), Security::REFERENCE)
+                .unwrap();
+            for security in [Security::bits100(), Security::bits128()] {
                 let p = Params::derive(len, q, security).unwrap();
                 assert!(p.m * p.n >= len);
                 assert!(p.kappa <= MAX_RANK && p.kappa1 <= MAX_RANK);
-                p.check_norm(u128::from(p.predicted_norm_sq()), security)
+                assert!(security.challenges_suffice(p.n));
+                assert_eq!(p.b, bit_length(q).div_ceil(p.f as u32));
+                let bound = p.norm_bound_sq(&security.challenges);
+                p.check_norm((bound * BOUND_MARGIN * BOUND_MARGIN) as u128, security)
                     .unwrap();
             }
         }
     }
 }
 
+/// The rule takes the factor of the smallest predicted proof, which [`Params::with_expansion`]
+/// reproduces, and no factor whose prediction is smaller. At $q = 2^{56} - 27$ the reference's
+/// rule takes $f = 2$ at the largest rank, which the best factor improves on.
 #[test]
-fn a_fixed_expansion_factor_runs_one_iteration_of_the_rule() {
-    // The reference takes f = 4 for 2^19 ring elements, where f = 2 and f = 3 have no ranks.
-    let chosen = Params::derive(1 << 19, Q32, Security::REFERENCE).unwrap();
-    assert_eq!(
-        Params::with_expansion(1 << 19, Q32, Security::REFERENCE, 4).unwrap(),
-        chosen
-    );
-    assert!(Params::with_expansion(1 << 19, Q32, Security::REFERENCE, 2).is_err());
-    // At q = 2^56 - 27 the rule's first f is 2, at the largest rank; f = 4 needs far smaller
-    // ranks and norms.
-    let q56 = 72057594037927909u64;
-    let first = Params::derive(1 << 15, q56, Security::labrador()).unwrap();
-    let four = Params::with_expansion(1 << 15, q56, Security::labrador(), 4).unwrap();
-    assert_eq!((first.f, first.kappa), (2, 32));
-    assert!(four.kappa < first.kappa && four.predicted_norm_sq() < first.predicted_norm_sq());
+fn the_rule_takes_the_smallest_predicted_proof() {
+    for (q, len, security) in [
+        (Q32, 1usize << 12, Security::bits128()),
+        (Q32, 1 << 15, Security::bits100()),
+        (Q56, 1 << 15, Security::bits128()),
+    ] {
+        let best = Params::derive(len, q, security).unwrap();
+        assert_eq!(
+            Params::with_expansion(len, q, security, best.f).unwrap(),
+            best
+        );
+        let size = best.predicted_proof_bytes(&security).unwrap();
+        for f in 2..=MAX_EXPANSION {
+            if let Ok(p) = Params::with_expansion(len, q, security, f)
+                && let Ok(other) = p.predicted_proof_bytes(&security)
+            {
+                assert!(
+                    other >= size,
+                    "q {q} len {len}: f {f} predicts {other} < {size}"
+                );
+            }
+        }
+    }
+    let first = Params::derive_first(1 << 15, Q56, Security::REFERENCE).unwrap();
+    let best = Params::derive(1 << 15, Q56, Security::bits100()).unwrap();
+    assert_eq!((first.f, first.kappa), (2, 31));
+    assert!(best.kappa < first.kappa);
+    assert!(Params::with_expansion(1 << 15, Q56, Security::bits100(), 1).is_err());
+    assert!(Params::with_expansion(1 << 15, Q56, Security::bits100(), 17).is_err());
+}
+
+/// The bound covers every polynomial: the squares of the digits of any coefficient of at most
+/// $(q - 1)/2$ sum to at most the digits' [`Digits::square_bound`], and the top digit reaches
+/// its bound.
+#[test]
+fn the_bound_covers_the_largest_digits() {
+    for q in [Q32, Q56, 281_474_976_710_597, 4_611_686_018_427_387_733] {
+        let half = (q - 1) / 2;
+        for f in 2..=MAX_EXPANSION {
+            let b = bit_length(q).div_ceil(f as u32);
+            if (f - 1) * b as usize > 62 {
+                continue;
+            }
+            let digits = Digits::new(b, f);
+            let bound = digits.square_bound(half);
+            let top = digits.top_bound(half);
+            let mut reached = false;
+            for x in [
+                half,
+                half - 1,
+                1 << (b - 1),
+                (1 << (b - 1)) - 1,
+                12345 % half,
+            ]
+            .into_iter()
+            .chain((0..64).map(|i| half >> i))
+            {
+                for x in [x as i64, -(x as i64)] {
+                    let sum: f64 = (0..f).map(|j| (digits.digit(x, j) as f64).powi(2)).sum();
+                    assert!(sum <= bound, "q {q} f {f} x {x}");
+                    reached |= digits.digit(x, f - 1).unsigned_abs() == top;
+                }
+            }
+            assert!(reached, "q {q} f {f}");
+        }
+    }
 }
 
 #[test]
 fn encoding_round_trips_and_rejects_garbage() {
-    let p = Params::derive(1 << 10, Q32, Security::labrador()).unwrap();
+    let p = Params::derive(1 << 10, Q32, Security::bits128()).unwrap();
     assert_eq!(Params::from_bytes(&p.to_bytes()).unwrap(), p);
     assert!(Params::from_bytes(&p.to_bytes()[..79]).is_err());
     let mut bad = p;
     bad.m = 1;
     bad.n = 1;
     assert!(Params::from_bytes(&bad.to_bytes()).is_err());
-    assert!(Params::derive(1 << 10, Q32 + 2, Security::labrador()).is_err());
-    assert!(Params::derive(0, Q32, Security::labrador()).is_err());
+    assert!(Params::derive(1 << 10, Q32 + 2, Security::bits128()).is_err());
+    assert!(Params::derive(0, Q32, Security::bits128()).is_err());
+    let weak = Security {
+        labrador: jali::labrador::Policy {
+            min_block_size: 300,
+        },
+        ..Security::bits128()
+    };
+    assert!(Params::derive(1 << 10, Q32, weak).is_err());
 }
 
 /// Long polynomials at large moduli: the predicted norm exceeds 2^64 from about 2^28.5 ring
@@ -237,13 +342,31 @@ fn long_polynomials_do_not_overflow() {
         (q48, 1 << 40),
         (Q32, 1 << 40),
     ] {
-        for security in [Security::REFERENCE, Security::labrador()] {
-            if let Ok(p) = Params::derive(len, q, security) {
-                p.validate().unwrap();
-                let norm_sq =
-                    predicted_norm_sq(bit_length(q), p.m, p.n, p.f, p.b, p.fu, p.bu, p.kappa);
-                p.check_norm(norm_sq, security)
-                    .unwrap_or_else(|e| panic!("q {q} len {len}: {e}"));
+        if let Ok(p) = Params::derive_first(len, q, Security::REFERENCE) {
+            p.validate().unwrap();
+            let norm_sq = predicted_norm_sq(
+                bit_length(q),
+                p.m,
+                p.n,
+                p.f,
+                p.b,
+                p.fu,
+                p.bu,
+                p.kappa,
+                ChallengeSet::REFERENCE.norm_sq(),
+            );
+            p.check_norm(norm_sq, Security::REFERENCE)
+                .unwrap_or_else(|e| panic!("q {q} len {len}: {e}"));
+        }
+        for security in [Security::bits100(), Security::bits128()] {
+            for f in 2..=MAX_EXPANSION {
+                if let Ok(p) = Params::with_expansion(len, q, security, f) {
+                    p.validate().unwrap();
+                    let bound = p.norm_bound_sq(&security.challenges);
+                    assert!(bound.is_finite(), "q {q} len {len} f {f}");
+                    p.check_norm(bound as u128, security)
+                        .unwrap_or_else(|e| panic!("q {q} len {len} f {f}: {e}"));
+                }
             }
         }
     }
@@ -261,5 +384,5 @@ fn long_polynomials_do_not_overflow() {
         kappa1: 1,
     };
     p.validate().unwrap();
-    assert_eq!(p.predicted_norm_sq(), u64::MAX);
+    assert_eq!(p.predicted_norm_sq(&ChallengeSet::REFERENCE), u64::MAX);
 }
