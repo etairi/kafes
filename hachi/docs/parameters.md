@@ -142,9 +142,12 @@ for each bit length *k* and base *b*, the least ν*d*, a multiple of 64, whose a
   ν*d* − 64 with all six attacks and no exception of the estimator caught (`--check`),
 - the modulus is *q* = 2<sup>*k*</sup>, above every modulus of *k* bits: for the same noise a larger
   modulus only makes the attacks cheaper, so an entry holds for every modulus of *k* bits,
-- the attacker has as many samples as it wants. The 2<sup>*r*</sup> masks of one commitment share
-  **A**′<sub>1</sub>, and the table treats them as one instance, as is usual, and a module instance as
-  an LWE instance of dimension ν*d*.
+- the attacker has as many samples as it wants, and a module instance counts as an LWE instance of
+  dimension ν*d*, as is usual in lattice parameter estimates,
+- the table costs one instance. A commitment has 2<sup>*r*</sup> masks that share
+  **A**′<sub>1</sub>, and a proof of hiding that reduces them to one instance by a hybrid argument
+  loses a factor 2<sup>*r*</sup> in the attacker's advantage: it gives λ − *r* bits from an
+  instance of λ bits. The table does not add those *r* bits.
 
 `Security::mlwe_dimension(q, b)` takes the entry of the least tabulated bit length that holds
 *q* and of the largest tabulated base up to *b*: a narrower secret only makes the attacks cheaper.

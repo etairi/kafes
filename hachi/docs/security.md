@@ -47,12 +47,17 @@ It does not guarantee:
 
 - **Zero knowledge.** Without masks, commitments, values and proofs reveal information about the
   polynomial. With masks (`HachiChoices::hiding`, after Hwang, Lee, Seo and Song, Jindo, ePrint
-  2026/044, Section 2.4) the commitments are randomized and the first iteration is masked. At a
-  level the commitments hide under Module-LWE at a cost of at least 2<sup>λ</sup> by the Lattice
-  Estimator, and the statistical errors of the rejection sampling and of the norm bound are at
-  most 2<sup>−λ</sup> (`docs/parameters.md`). That an opening reveals nothing beyond its value is
-  not proved here for this construction. The test choices `HachiChoices::toy_hiding` are far
-  below any level (ν = 1, λ = 40), and a level refuses them.
+  2026/044, Section 2.4) the commitments are randomized and the first iteration is masked. A
+  level checks two parts of hiding: the commitments hide under Module-LWE (assumption 5), and the
+  statistical errors of the rejection sampling and of the norm bound are at most 2<sup>−λ</sup>
+  (`docs/parameters.md`). It is not proved here that a whole opening reveals nothing beyond its
+  value, that is, that a simulator can produce the transcript of a masked opening from the value
+  alone: its masked first iteration, the later iterations, which are not masked, and its last
+  table, sent in the clear or proved by the Greyhound tail, which is not zero knowledge. Masking
+  the first iteration aims to make everything after it depend on the polynomial only through
+  masked values, but that argument has not been written down and checked for this construction.
+  The test choices `HachiChoices::toy_hiding` are far below any level (ν = 1, λ = 40), and a
+  level refuses them.
 - **Merged commitments** (`HachiPcs::commit_merged`): no proof of soundness or hiding covers them,
   so a scheme with a level refuses them, and nothing makes a prover put zeros in the extra rows
   of the chunks after the first (the module documentation of `pcs` states what such a prover can
@@ -84,10 +89,11 @@ It does not guarantee:
    holds. `params::check` refuses other moduli and degrees.
 5. **With masks**, Module-LWE at the rank ν (`Hiding::nu`) for the hiding of the commitments,
    with secret and error of uniform coefficients in the *b* digits. At a level, ν*d* is at least
-   the dimension that the Lattice Estimator's attacks need to cost 2<sup>λ</sup>, from a table
-   that `tools/mlwe_bounds.py` computes. The table treats a module instance as an LWE instance of
-   dimension ν*d*, and the 2<sup>*r*</sup> masks of a commitment, which share **A**′<sub>1</sub>,
-   as one instance, as is usual.
+   the dimension that the Lattice Estimator's attacks need to cost 2<sup>λ</sup> on one
+   instance, from a table that `tools/mlwe_bounds.py` computes, which counts a module instance as
+   an LWE instance of dimension ν*d*, as is usual. A commitment has 2<sup>*r*</sup> masks that
+   share **A**′<sub>1</sub>: a proof that reduces them to one instance by a hybrid argument loses
+   up to *r* bits, which the table does not add.
 
 ## Security levels
 

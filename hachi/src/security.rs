@@ -73,8 +73,10 @@
 //!   samples as the attacker wants, at $q = 2^k$ for the table's least bit length $k$ that
 //!   holds $q$ (a larger modulus only makes the attacks cheaper for the same noise) and the
 //!   table's largest base up to $b$ (a narrower secret only makes them cheaper). The table treats
-//!   a module instance as an LWE instance of dimension $\nu d$, and the $2^r$ masks of one
-//!   commitment, which share $\mathbf A_1'$, as one instance, as is usual.
+//!   a module instance as an LWE instance of dimension $\nu d$, as is usual, and costs one
+//!   instance. The $2^r$ masks of one commitment share $\mathbf A_1'$, and a proof of hiding that
+//!   reduces them to one instance by a hybrid argument loses up to $r$ bits, which the table does
+//!   not add.
 //! - The statistical errors of the rejection sampling and of the norm bound are at most
 //!   $2^{-\lambda}$: [`Hiding::lambda`](crate::params::Hiding::lambda) is at least $\lambda$.
 //! - The masked fold restarts with new masks and new challenges until the rejection sampling
