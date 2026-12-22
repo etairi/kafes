@@ -163,7 +163,9 @@ The verifier refuses a proof of another length, a residue of *q* or more, a nonz
 of *v*, μ = log<sub>2</sub> *m*, *f*<sub>*u*</sub>, *b*<sub>*u*</sub>, κ and κ<sub>1</sub>) and `seed`.
 Then for each claim: `vars` (`append_u64`), `commitment`, `point` (the *K* coordinates of each
 element of the point, in Hachi's basis of 𝔽<sub>*q*<sup>*K*</sup></sub>), `value` (its *K*
-coordinates) and `u2`, each a sequence of words written as `LE64`. Then `attempt` (one byte,
+coordinates) and `u2`, each a sequence of words written as `LE64`. Parameters of degree 8
+(`TailParams::with_degree`) absorb `degree` (`append_u64`, 8) right after `seed`, and those of a
+degree up to 4 absorb nothing more. Then `attempt` (one byte,
 *a*), the challenge seed `challenges` and `norm` (β<sup>2</sup> as `LE128`). Challenge *i* of
 claim *c* reads `ShakePrg(s, "kafes-greyhound/v1/challenge", j)` for *j* = 2<sup>40</sup>*c* + *i*,
 as above. jali runs with the context `kafes-greyhound/v1/tail` followed by the digest, the seed of
@@ -172,5 +174,5 @@ max(⌈λ/0.292⌉, 346).
 
 **Matrices.** For tables of 2<sup>*v*</sup> digits, the domains
 `kafes-greyhound/v1/tail/A/v`, `…/B/v` and `…/D/v`, with *v* in decimal, expanded as above.
-*D* has 4*f*<sub>*u*</sub>*n* columns, of which a proof over 𝔽<sub>*q*<sup>*K*</sup></sub> uses the
-first *Kf*<sub>*u*</sub>*n*.
+*D* has 4*f*<sub>*u*</sub>*n* columns, or 8*f*<sub>*u*</sub>*n* for parameters of degree 8, of which a
+proof over 𝔽<sub>*q*<sup>*K*</sup></sub> uses the first *Kf*<sub>*u*</sub>*n*.

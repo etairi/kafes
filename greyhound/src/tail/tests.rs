@@ -81,18 +81,18 @@ fn value_is_the_split_evaluation() {
     }
 }
 
-/// The tables, commitments, openings and claims of a batch.
-struct Batch {
+/// The tables, commitments, openings and claims of a batch over $\mathbb F_{q^K}$.
+struct Batch<const K: usize> {
     vars: Vec<usize>,
     digits: Vec<Vec<i8>>,
     commitments: Vec<Vec<u64>>,
     openings: Vec<TailOpening>,
-    points: Vec<Vec<Ext<4>>>,
-    values: Vec<Ext<4>>,
+    points: Vec<Vec<Ext<K>>>,
+    values: Vec<Ext<K>>,
 }
 
-impl Batch {
-    fn new(params: &TailParams, field: &Fqk<4>, vars: &[usize], seed: u64) -> Self {
+impl<const K: usize> Batch<K> {
+    fn new(params: &TailParams, field: &Fqk<K>, vars: &[usize], seed: u64) -> Self {
         let digits: Vec<Vec<i8>> = vars
             .iter()
             .enumerate()
@@ -103,7 +103,7 @@ impl Batch {
 
     fn with_tables(
         params: &TailParams,
-        field: &Fqk<4>,
+        field: &Fqk<K>,
         vars: &[usize],
         digits: Vec<Vec<i8>>,
         seed: u64,
@@ -113,7 +113,7 @@ impl Batch {
             .zip(&digits)
             .map(|(v, d)| params.commit(*v, d).unwrap())
             .unzip();
-        let points: Vec<Vec<Ext<4>>> = vars
+        let points: Vec<Vec<Ext<K>>> = vars
             .iter()
             .enumerate()
             .map(|(t, v)| point(field, *v, 50 + seed + t as u64))
@@ -133,7 +133,7 @@ impl Batch {
         }
     }
 
-    fn claims(&self) -> Vec<Claim<'_, 4>> {
+    fn claims(&self) -> Vec<Claim<'_, K>> {
         (0..self.vars.len())
             .map(|t| Claim {
                 vars: self.vars[t],
@@ -144,19 +144,19 @@ impl Batch {
             .collect()
     }
 
-    fn prove(&self, params: &TailParams, field: &Fqk<4>, digits: &[Vec<i8>]) -> Result<Vec<u64>> {
+    fn prove(&self, params: &TailParams, field: &Fqk<K>, digits: &[Vec<i8>]) -> Result<Vec<u64>> {
         self.prove_in(params, field, digits, &[9u8; 32])
     }
 
     fn prove_in(
         &self,
         params: &TailParams,
-        field: &Fqk<4>,
+        field: &Fqk<K>,
         digits: &[Vec<i8>],
         context: &[u8; 32],
     ) -> Result<Vec<u64>> {
         let claims = self.claims();
-        let prover: Vec<ProverClaim<'_, 4>> = (0..self.vars.len())
+        let prover: Vec<ProverClaim<'_, K>> = (0..self.vars.len())
             .map(|t| ProverClaim {
                 claim: claims[t],
                 digits: &digits[t],
@@ -413,11 +413,13 @@ fn single_claims_at_moduli_of_48_to_61_bits() {
     }
 }
 
-/// The ranks of every claim of a batch hold for the batch's joint norm, at lambda 100 and 115.
+/// The ranks of every claim of a batch hold for the batch's joint norm, at lambda 100 and 115,
+/// for the degrees 4 and 8.
 #[test]
 fn ranks_hold_for_the_joint_norm() {
-    for lambda in [100, 115] {
-        let params = TailParams::new(Q53, &[24, 20, 18], 8, lambda, [8u8; 32]).unwrap();
+    for (lambda, degree) in [(100, 4), (115, 4), (100, 8), (128, 8)] {
+        let params =
+            TailParams::with_degree(Q53, &[24, 20, 18], 8, lambda, [8u8; 32], degree).unwrap();
         let joint = params.joint_norm_sq();
         for s in params.shapes() {
             let sec = params.security();
@@ -472,4 +474,143 @@ fn one_claim_round_trip() {
         wrong.value = field.add(&claim.value, &field.one());
         assert!(params.verify(&field, &[wrong], &proof, &[3u8; 32]).is_err());
     }
+}
+
+/// The SHA-256 of a batch's commitments and proof, words in little-endian bytes, after checking
+/// that the proof verifies.
+fn digest<const K: usize>(
+    params: &TailParams,
+    field: &Fqk<K>,
+    vars: &[usize],
+    seed: u64,
+) -> String {
+    use sha2::{Digest, Sha256};
+    let batch = Batch::new(params, field, vars, seed);
+    let proof = batch.prove(params, field, &batch.digits).unwrap();
+    params
+        .verify(field, &batch.claims(), &proof, &[9u8; 32])
+        .unwrap();
+    let mut h = Sha256::new();
+    for w in batch.commitments.iter().flatten().chain(&proof) {
+        h.update(w.to_le_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Tail proofs at fixed inputs, pinned: the SHA-256 of the commitments and the proof of a batch
+/// over $\mathbb F_{q^4}$ at 100 bits, of a claim over $\mathbb F_{q^4}$ at 128 bits, and of
+/// claims over $\mathbb F_{q^2}$ and $\mathbb F_q$. Regression values of this implementation and
+/// of jali's LaBRADOR, not independent known answers: computed with jali 0.4.1 by version 0.2.0,
+/// before parameters of degree 8. A change of the parameter rule, the transcript, the encodings,
+/// the relation or jali's proofs changes them, which must then be deliberate.
+#[test]
+fn proofs_are_pinned() {
+    const Q48: u64 = (1 << 48) - 59;
+    let p100 = TailParams::new(Q53, &[12, 9], 8, 100, [11u8; 32]).unwrap();
+    let p128 = TailParams::new(Q48, &[11], 8, 128, [12u8; 32]).unwrap();
+    let p1 = TailParams::new(Q53, &[10], 8, 100, [13u8; 32]).unwrap();
+    let got = [
+        digest(&p100, &Fqk::<4>::new(Q53).unwrap(), &[12, 9], 90),
+        digest(&p128, &Fqk::<4>::new(Q48).unwrap(), &[11], 91),
+        digest(&p1, &Fqk::<2>::new(Q53).unwrap(), &[10], 92),
+        digest(&p1, &Fqk::<1>::new(Q53).unwrap(), &[10], 93),
+    ];
+    let want = [
+        "c634fa6e9c78e50e8cd6175362c20fcd60a91e32c8dd79a40ce8f52aca624e1d",
+        "f8852ddc33e2c0f153b7e42e224d62764fe3188a7a27ca7b41fe0ab788c9ec16",
+        "f18d8a0b6a4910f238a42e678891a859c81df41f034d3c6fd5ce66c45aae8bca",
+        "5a25ccb2bfdfd40393c0e22ff215a543ee0ee5793b2a83384119a5315d39be8c",
+    ];
+    assert_eq!(got, want);
+}
+
+/// Parameters of degree 8: a batch over $\mathbb F_{q^8}$ proves and verifies at a 32-bit modulus
+/// at 128 bits and at a 53-bit one at 100 bits, and is rejected for a changed value. Claims over
+/// $\mathbb F_{q^4}$ prove and verify with the same parameters, the parameters of degree 4 refuse
+/// claims over $\mathbb F_{q^8}$, and a proof under the parameters of one degree does not verify
+/// under the other's.
+#[test]
+fn degree_8_batches_prove_and_verify() {
+    const Q32: u64 = (1 << 32) - 99;
+    for (q, lambda) in [(Q32, 128), (Q53, 100)] {
+        let vars = [12, 9];
+        let p8 = TailParams::with_degree(q, &vars, 8, lambda, [14u8; 32], 8).unwrap();
+        let p4 = TailParams::new(q, &vars, 8, lambda, [14u8; 32]).unwrap();
+        assert_eq!((p8.degree(), p4.degree()), (8, 4));
+        let f8 = Fqk::<8>::new(q).unwrap();
+        let batch = Batch::new(&p8, &f8, &vars, 100);
+        let proof = batch.prove(&p8, &f8, &batch.digits).unwrap();
+        assert_eq!(proof.len(), p8.proof_words());
+        let claims = batch.claims();
+        p8.verify(&f8, &claims, &proof, &[9u8; 32]).unwrap();
+        let mut wrong = claims.clone();
+        wrong[1].value = f8.add(&wrong[1].value, &f8.one());
+        assert!(p8.verify(&f8, &wrong, &proof, &[9u8; 32]).is_err());
+        // Degree 4 refuses claims over F_{q^8}, on both sides.
+        let b4 = Batch::new(&p4, &f8, &vars, 100);
+        assert!(matches!(
+            b4.prove(&p4, &f8, &b4.digits),
+            Err(Error::Parameter(_))
+        ));
+        assert!(matches!(
+            p4.verify(&f8, &b4.claims(), &vec![0; p4.proof_words()], &[9u8; 32]),
+            Err(Error::Parameter(_))
+        ));
+        // Claims over F_{q^4} with the parameters of degree 8, and across the two degrees.
+        let f4 = Fqk::<4>::new(q).unwrap();
+        let batch = Batch::new(&p8, &f4, &vars, 101);
+        let proof = batch.prove(&p8, &f4, &batch.digits).unwrap();
+        p8.verify(&f4, &batch.claims(), &proof, &[9u8; 32]).unwrap();
+        let other = Batch::new(&p4, &f4, &vars, 101);
+        let proof4 = other.prove(&p4, &f4, &other.digits).unwrap();
+        p4.verify(&f4, &other.claims(), &proof4, &[9u8; 32])
+            .unwrap();
+        assert!(
+            p8.verify(&f4, &other.claims(), &proof4, &[9u8; 32])
+                .is_err()
+        );
+        assert!(p4.verify(&f4, &batch.claims(), &proof, &[9u8; 32]).is_err());
+    }
+}
+
+/// The degrees, 1, 2, 4 or 8, and the parameters of degrees 1, 2 and 4, which are those of
+/// [`TailParams::new`]: the same fields, and the pinned proof of [`proofs_are_pinned`].
+#[test]
+fn degrees_up_to_4_are_the_parameters_of_new() {
+    for degree in [0, 3, 5, 6, 7, 9, 16] {
+        assert!(matches!(
+            TailParams::with_degree(Q53, &[12, 9], 8, 100, [11u8; 32], degree),
+            Err(Error::Parameter(_))
+        ));
+    }
+    let new = TailParams::new(Q53, &[12, 9], 8, 100, [11u8; 32]).unwrap();
+    for degree in [1, 2, 4] {
+        let p = TailParams::with_degree(Q53, &[12, 9], 8, 100, [11u8; 32], degree).unwrap();
+        assert_eq!(format!("{p:?}"), format!("{new:?}"), "degree {degree}");
+        assert_eq!(p.proof_words(), new.proof_words());
+    }
+    let p2 = TailParams::with_degree(Q53, &[12, 9], 8, 100, [11u8; 32], 2).unwrap();
+    assert_eq!(
+        digest(&p2, &Fqk::<4>::new(Q53).unwrap(), &[12, 9], 90),
+        "c634fa6e9c78e50e8cd6175362c20fcd60a91e32c8dd79a40ce8f52aca624e1d"
+    );
+}
+
+/// The sizes from the rule alone are the parameters' own, at both degrees.
+#[test]
+fn sizes_are_those_of_the_parameters() {
+    for (q, vars, lambda, degree) in [
+        (Q53, vec![12, 9], 100, 4),
+        (Q53, vec![20], 128, 8),
+        (Q56, vec![16, 14, 10], 115, 2),
+        ((1 << 32) - 99, vec![18], 128, 8),
+    ] {
+        let p = TailParams::with_degree(q, &vars, 8, lambda, [15u8; 32], degree).unwrap();
+        let sizes = TailParams::sizes(q, &vars, 8, lambda, degree).unwrap();
+        let words: Vec<usize> = vars.iter().map(|v| p.commitment_words(*v)).collect();
+        assert_eq!(sizes.commitment_words, words);
+        assert_eq!(sizes.proof_words, p.proof_words());
+    }
+    assert!(TailParams::sizes(Q53, &[5], 8, 100, 4).is_err());
+    assert!(TailParams::sizes(Q53, &[12], 8, 100, 9).is_err());
 }

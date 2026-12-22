@@ -39,7 +39,11 @@ Part of the documentation of kafes-greyhound, whose
 * **The tail** (`src/tail/tests.rs`): the value against the evaluation by rows and columns with
   every eq factor from the product formula, single claims and batches at moduli of 48 to 61 bits
   with their rejections, restarts and the attempt number, degenerate tables, and decoders on
-  garbage.
+  garbage. Parameters of degree 8: batches over 𝔽<sub>*q*<sup>8</sup></sub> at moduli of 32 and 53
+  bits, claims over 𝔽<sub>*q*<sup>4</sup></sub> with them, their refusal by the parameters of
+  degree 4, and the degrees 1 to 4, which give the parameters of `TailParams::new`. The sizes of
+  `TailParams::sizes` are the parameters' own, and the SHA-256 of tail proofs at fixed inputs over
+  𝔽<sub>*q*<sup>*K*</sup></sub> for *K* = 1, 2 and 4 is pinned to the values of version 0.2.0.
 * **Encodings** (`tests/encodings.rs`, property tests with proptest, as jali's
   `codec_properties`), at three moduli of 32, 48 and 62 bits:
   * residues of every bit length from 17 to 62, parameters, commitments and front-end proofs
@@ -85,17 +89,17 @@ cargo install cargo-fuzz
 cargo +nightly fuzz run proof_mutation -- -max_total_time=600
 ```
 
-Each target ran for ten minutes on one core of an AMD EPYC Milan, with no crash, panic or
-sanitizer report:
+Each target ran for ten minutes on one core of an AMD EPYC Milan, and again for two minutes on
+the code of 0.2.1, with no crash, panic or sanitizer report:
 
-| target | inputs |
-|---|---|
-| `params` | 49,418,575 |
-| `commitment` | 843 |
-| `proof_bytes` | 647 |
-| `proof_mutation` | 102 |
-| `tail_words` | 852,646 |
-| `tail_mutation` | 730 |
+| target | inputs, ten minutes | inputs, two minutes on 0.2.1 |
+|---|---|---|
+| `params` | 49,418,575 | 22,827,490 |
+| `commitment` | 843 | 651 |
+| `proof_bytes` | 647 | 187 |
+| `proof_mutation` | 102 | 23 |
+| `tail_words` | 852,646 | 501,375 |
+| `tail_mutation` | 730 | 465 |
 
 The targets that run a verifier on most inputs managed 0.2 to 1.4 inputs a second under the
 sanitizer, at 128 bits and on a loaded machine, and libFuzzer reported some of their inputs as

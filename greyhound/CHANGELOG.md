@@ -3,6 +3,28 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Version 0.2.1 adds parameters of degree 8 to the tail. Parameters, commitments and proofs of
+degrees up to 4 are those of 0.2.0, byte for byte.
+
+### Added
+
+- `TailParams::with_degree`: the tail's parameters for claims over 𝔽<sub>*q*<sup>*K*</sup></sub>
+  with *K* up to a degree of 1, 2, 4 or 8. The witness *ŵ* of a claim has *K f*<sub>*u*</sub> *n* ring elements, so the
+  ranks, the width of *D* and jali's reserve are chosen for max(*K*, 4). For *K* ≤ 4 these are the
+  parameters of `TailParams::new`. Parameters of degree 8 absorb their degree in the transcript.
+  `TailParams::degree` returns it.
+- `TailParams::sizes` and `TailSizes`: the words of the commitments and of a proof from the rule
+  alone, without the matrices, for parameter rules such as kafes-hachi's.
+- A test that pins the SHA-256 of tail proofs at fixed inputs, taken from 0.2.0.
+
+### Changed
+
+- `tail::MAX_K` is 8, the largest degree of `TailParams::with_degree`. Parameters from
+  `TailParams::new` still refuse claims over 𝔽<sub>*q*<sup>8</sup></sub>, with
+  `Error::Parameter`.
+
 ## [0.2.0] - 2026-12-22
 
 Version 0.2.0 changes the parameters, the transcript and the proofs: commitments and proofs of

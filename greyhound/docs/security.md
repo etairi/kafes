@@ -194,8 +194,10 @@ size max(⌈λ/0.292⌉, 346) for its levels, and the level's challenges, which 
 of all claims. Its rule predicts the norm of digits whose second moment is at most the square of
 their bound, with the low digit of *z* uniform, and its prover restarts while the norm fails the
 ranks. Its prover may restart with up to 64 sets of amortization challenges, which costs up to 6
-bits of the amortization step's soundness. Its module documentation leaves its knowledge
-soundness out of scope. Not zero knowledge, variable time.
+bits of the amortization step's soundness. Its witness has *Kf*<sub>*u*</sub>*n* ring elements per
+claim for *w*, so its ranks are chosen for the largest *K* of the claims: 4 by `TailParams::new`,
+8 by `TailParams::with_degree`. Its module documentation leaves its knowledge soundness out of
+scope. Not zero knowledge, variable time.
 
 ## Reporting a vulnerability
 

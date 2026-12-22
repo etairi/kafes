@@ -59,6 +59,13 @@
 //! of the amortization step grows by at most a factor 64 (6 bits). [`TailParams::prove`] fails
 //! with [`Error::Parameter`] when all 64 attempts do.
 //!
+//! **Degree.** The witness $\hat w$ of a claim has $K f_u n$ ring elements, so the ranks, the width
+//! of $D$ and jali's reserve depend on the largest $K$ of the claims. [`TailParams::new`] chooses
+//! them for $K \le 4$ ([`PARAM_K`]), and [`TailParams::with_degree`] for a larger $K$, up to 8
+//! ([`MAX_K`]). Claims over a field of a smaller degree than the parameters' prove and verify with
+//! them. Parameters of degree 8 absorb it after the seed, and those of a degree up to 4 are the
+//! parameters of [`TailParams::new`], byte for byte.
+//!
 //! **Security** (not knowledge soundness, which is out of scope here): the level of $\lambda$
 //! bits of [`Security::bits`], that is Greyhound's rule of [`crate::params`] with jali's slack
 //! $\sqrt{337/30}$ and $\delta = \delta_0(b)$ for the BKZ block size $b = \lceil \lambda / 0.292
@@ -82,9 +89,10 @@ use std::sync::Arc;
 
 /// The domain of the tail's transcript, matrices and seeds.
 pub const TAIL_DOMAIN: &[u8] = b"kafes-greyhound/v1/tail";
-/// The largest extension degree $K$ (the width of $D$).
-pub const MAX_K: usize = 4;
-/// The degree $K$ the parameters are chosen for.
+/// The largest extension degree $K$ of [`TailParams::with_degree`], kafes-math's largest.
+pub const MAX_K: usize = 8;
+/// The degree $K$ that [`TailParams::new`] chooses its parameters for, and the least that
+/// [`TailParams::with_degree`] does: claims over $\mathbb F_{q^K}$ for $K \le$ `PARAM_K` share them.
 pub const PARAM_K: usize = 4;
 
 /// The parameters of one claim's commitment.
@@ -141,6 +149,9 @@ pub struct TailParams {
     policy: jali::labrador::Policy,
     shapes: Vec<ClaimShape>,
     keys: Vec<Arc<TailKey>>,
+    /// The degree the parameters were chosen for, at least [`PARAM_K`]: $D$ has $K f_u n$
+    /// columns for it.
+    degree: usize,
     /// The joint squared norm the ranks were chosen for.
     joint_norm_sq: f64,
     /// jali's prediction of its proof's bytes for that norm.
@@ -180,6 +191,7 @@ impl core::fmt::Debug for TailParams {
             .field("q", &self.q)
             .field("bound", &self.bound)
             .field("lambda", &self.lambda)
+            .field("degree", &self.degree)
             .field("shapes", &self.shapes)
             .field("cap_words", &self.cap_words)
             .finish_non_exhaustive()
@@ -290,7 +302,8 @@ fn eq_table<const K: usize>(field: &Fqk<K>, a: &[Ext<K>]) -> Vec<Ext<K>> {
 
 /// The predicted squared norm of one claim's witness for the inner rank $\kappa$: the rule of
 /// [`crate::params`] with $f = 1$ and digits of second moment at most $\mathrm{bound}^2$ (any
-/// table, not only uniform ones), for challenges of squared norm `challenge_norm_sq`.
+/// table, not only uniform ones), for challenges of squared norm `challenge_norm_sq` and claims
+/// over $\mathbb F_{q^K}$ for $K$ = `degree`.
 #[allow(clippy::too_many_arguments)]
 fn claim_norm_sq(
     logq: u32,
@@ -301,13 +314,14 @@ fn claim_norm_sq(
     bu: u32,
     kappa: usize,
     challenge_norm_sq: u64,
+    degree: usize,
 ) -> f64 {
     let var_d = (bound * bound) as f64;
     let varz = var_d * n as f64 * challenge_norm_sq as f64;
     let e2bu = 2f64.powi(2 * bu as i32);
     let top = 2f64.powi(2 * (logq as i32 - ((fu - 1) * bu as usize) as i32));
     let z = (e2bu / 12.0 + varz / e2bu) * m as f64;
-    let digits = (e2bu * (fu - 1) as f64 + top) / 12.0 * ((kappa + PARAM_K) * n) as f64;
+    let digits = (e2bu * (fu - 1) as f64 + top) / 12.0 * ((kappa + degree) * n) as f64;
     N as f64 * (z + digits)
 }
 
@@ -326,13 +340,14 @@ fn bases(logq: u32, bound: u64, n: usize, challenge_norm_sq: u64) -> (u32, usize
 
 /// The shape of a claim on $2^v$ digits whose ranks hold for the joint squared norm `joint`
 /// (its own predicted norm when `joint` is smaller): the $\mu$ of the fewest witness ring
-/// elements $2m + (\kappa + K) f_u n$, each with its least ranks.
+/// elements $2m + (\kappa + K) f_u n$ for $K$ = `degree`, each with its least ranks.
 fn shape_for(
     q: u64,
     vars: usize,
     bound: u64,
     security: Security,
     joint: f64,
+    degree: usize,
 ) -> Result<(ClaimShape, f64)> {
     let logq = bit_length(q);
     let total = vars - 6;
@@ -351,6 +366,7 @@ fn shape_for(
                 bu,
                 kappa,
                 security.challenges.norm_sq(),
+                degree,
             );
             let norm = own.max(joint).sqrt() * NORM_MARGIN;
             if sis_secure(
@@ -371,7 +387,7 @@ fn shape_for(
         else {
             continue;
         };
-        let cost = 2 * m + (kappa + PARAM_K) * fu * n;
+        let cost = 2 * m + (kappa + degree) * fu * n;
         let shape = ClaimShape {
             vars,
             mbits,
@@ -390,14 +406,32 @@ fn shape_for(
         .ok_or(Error::Parameter("no tail ranks up to 64 for this table"))
 }
 
-impl TailParams {
-    /// Parameters for claims on tables of $2^{v_i}$ digits (`vars`, in this order) with
-    /// $|d| \le$ `bound` over $\mathcal R_q$ ($q$ a prime $\equiv 5 \pmod 8$ below $2^{62}$),
-    /// at $\lambda$ bits (module documentation), and the matrices from `seed`.
-    ///
-    /// # Errors
-    /// [`Error::Parameter`] for an invalid input or no ranks; arithmetic errors.
-    pub fn new(q: u64, vars: &[usize], bound: u64, lambda: u32, seed: [u8; 32]) -> Result<Self> {
+/// The words of a tail's encodings ([`TailParams::sizes`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TailSizes {
+    /// The words of the commitment to each table, in the order of the claims.
+    pub commitment_words: Vec<usize>,
+    /// The words of a proof ([`TailParams::proof_words`]).
+    pub proof_words: usize,
+}
+
+/// What the rule of [`TailParams::with_degree`] chooses before the matrices.
+struct Plan {
+    degree: usize,
+    security: Security,
+    shapes: Vec<ClaimShape>,
+    joint: f64,
+    predicted_bytes: usize,
+    cap_words: usize,
+}
+
+impl Plan {
+    /// The inputs' checks, the shapes for the joint norm and jali's reserve.
+    fn new(q: u64, vars: &[usize], bound: u64, lambda: u32, degree: usize) -> Result<Self> {
+        if !matches!(degree, 1 | 2 | 4 | 8) {
+            return Err(Error::Parameter("the degree must be 1, 2, 4 or 8"));
+        }
+        let degree = degree.max(PARAM_K);
         if vars.is_empty() || vars.iter().any(|v| !(6..=40).contains(v)) {
             return Err(Error::Parameter("tables of 2^6 to 2^40 digits"));
         }
@@ -412,16 +446,14 @@ impl TailParams {
                 "the modulus must be 5 mod 8, above 2^16 and below 2^62",
             ));
         }
-        let ring = Ring::new(q, N)?;
         let security = Security::bits(lambda);
-        let policy = security.labrador;
         // Ranks for the joint norm: start from each claim alone, then twice with the sum.
         let mut joint = 0f64;
         let mut shapes = Vec::new();
         for _ in 0..3 {
             let results: Vec<(ClaimShape, f64)> = vars
                 .iter()
-                .map(|v| shape_for(q, *v, bound, security, joint))
+                .map(|v| shape_for(q, *v, bound, security, joint, degree))
                 .collect::<Result<_>>()?;
             joint = results.iter().map(|(_, own)| own).sum();
             shapes = results.into_iter().map(|(s, _)| s).collect();
@@ -431,8 +463,59 @@ impl TailParams {
                 "too many columns for the challenges at this level",
             ));
         }
+        // jali's planner predicts its proof from the statement's shape and bound alone.
+        let lengths: Vec<usize> = shapes.iter().flat_map(|s| s.lengths(degree)).collect();
+        let layout = Layout::choose(&lengths);
+        let jring = jali::labrador::Rq::new(q, N)?;
+        let predicted_bytes = jali::labrador::predicted_proof_bytes(
+            &jring,
+            layout.r,
+            layout.n,
+            joint as u128,
+            &security.labrador,
+        )?;
+        let cap_words = ((predicted_bytes as f64 * CAP_FACTOR) as usize + CAP_BYTES).div_ceil(8);
+        Ok(Self {
+            degree,
+            security,
+            shapes,
+            joint,
+            predicted_bytes,
+            cap_words,
+        })
+    }
+}
+
+impl TailParams {
+    /// Parameters for claims on tables of $2^{v_i}$ digits (`vars`, in this order) with
+    /// $|d| \le$ `bound` over $\mathcal R_q$ ($q$ a prime $\equiv 5 \pmod 8$ below $2^{62}$),
+    /// at $\lambda$ bits (module documentation), and the matrices from `seed`.
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] for an invalid input or no ranks, and arithmetic errors.
+    pub fn new(q: u64, vars: &[usize], bound: u64, lambda: u32, seed: [u8; 32]) -> Result<Self> {
+        Self::with_degree(q, vars, bound, lambda, seed, PARAM_K)
+    }
+
+    /// The parameters of [`TailParams::new`] for claims over $\mathbb F_{q^K}$ with $K$ up to
+    /// `degree`, one of kafes-math's degrees 1, 2, 4 and 8 ([`MAX_K`]): the ranks, the width of $D$
+    /// and jali's reserve are chosen for $\max(\text{degree}, 4)$ (module documentation, Degree).
+    /// For a degree up to 4 these are the parameters of [`TailParams::new`].
+    ///
+    /// # Errors
+    /// As [`TailParams::new`], and [`Error::Parameter`] for another degree.
+    pub fn with_degree(
+        q: u64,
+        vars: &[usize],
+        bound: u64,
+        lambda: u32,
+        seed: [u8; 32],
+        degree: usize,
+    ) -> Result<Self> {
+        let plan = Plan::new(q, vars, bound, lambda, degree)?;
+        let ring = Ring::new(q, N)?;
         let mut keys: Vec<Arc<TailKey>> = Vec::new();
-        for s in &shapes {
+        for s in &plan.shapes {
             if keys.iter().any(|k| k.vars == s.vars) {
                 continue;
             }
@@ -449,7 +532,7 @@ impl TailParams {
                 &seed,
                 domain("D").as_bytes(),
                 s.kappa1,
-                MAX_K * s.fu * s.n,
+                plan.degree * s.fu * s.n,
                 q,
             );
             let a_prepared = ring.prepare_short(&a, bound)?;
@@ -461,36 +544,55 @@ impl TailParams {
                 a_prepared,
             }));
         }
-        let mut params = Self {
+        Ok(Self {
             q,
             bound,
             lambda,
             seed,
             ring,
-            security,
-            policy,
-            shapes,
+            security: plan.security,
+            policy: plan.security.labrador,
+            shapes: plan.shapes,
             keys,
-            joint_norm_sq: joint,
-            predicted_bytes: 0,
-            cap_words: 0,
+            degree: plan.degree,
+            joint_norm_sq: plan.joint,
+            predicted_bytes: plan.predicted_bytes,
+            cap_words: plan.cap_words,
             #[cfg(test)]
             forced_restarts: 0,
-        };
-        // jali's planner predicts its proof from the statement's shape and bound alone.
-        let lengths = params.lengths(PARAM_K);
-        let layout = Layout::choose(&lengths);
-        let jring = jali::labrador::Rq::new(q, N)?;
-        params.predicted_bytes = jali::labrador::predicted_proof_bytes(
-            &jring,
-            layout.r,
-            layout.n,
-            joint as u128,
-            &params.policy,
-        )?;
-        params.cap_words =
-            ((params.predicted_bytes as f64 * CAP_FACTOR) as usize + CAP_BYTES).div_ceil(8);
-        Ok(params)
+        })
+    }
+
+    /// The words of the commitments and of a proof of [`TailParams::with_degree`] for these
+    /// inputs, from its rule alone, without its matrices: what a parameter rule needs.
+    ///
+    /// # Errors
+    /// As [`TailParams::with_degree`].
+    pub fn sizes(
+        q: u64,
+        vars: &[usize],
+        bound: u64,
+        lambda: u32,
+        degree: usize,
+    ) -> Result<TailSizes> {
+        let plan = Plan::new(q, vars, bound, lambda, degree)?;
+        let bits = bit_length(q - 1);
+        let commitment_words: Vec<usize> = plan
+            .shapes
+            .iter()
+            .map(|s| words_for(s.kappa1 * N, bits))
+            .collect();
+        let proof_words = commitment_words.iter().sum::<usize>() + 3 + plan.cap_words;
+        Ok(TailSizes {
+            commitment_words,
+            proof_words,
+        })
+    }
+
+    /// The degree $K$ the parameters were chosen for: claims over $\mathbb F_{q^K}$ up to it
+    /// prove and verify with them.
+    pub fn degree(&self) -> usize {
+        self.degree
     }
 
     /// jali's prediction of its proof's bytes (before [`CAP_FACTOR`] and [`CAP_BYTES`]).
@@ -665,6 +767,9 @@ impl TailParams {
         }
         t.append_message(b"params", &p);
         t.append_message(b"seed", &self.seed);
+        if self.degree != PARAM_K {
+            t.append_u64(b"degree", self.degree as u64);
+        }
         t
     }
 
@@ -686,9 +791,9 @@ impl TailParams {
         index: usize,
         claim: &Claim<'_, K>,
     ) -> Result<ClaimShape> {
-        if K == 0 || K > MAX_K || field.modulus() != self.q {
+        if K == 0 || K > self.degree || field.modulus() != self.q {
             return Err(Error::Parameter(
-                "the field must be F_{q^K} for this q and K <= 4",
+                "the field must be F_{q^K} for this q, K at most the degree of the parameters",
             ));
         }
         let s = *self

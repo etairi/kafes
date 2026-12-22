@@ -57,7 +57,7 @@ pub use eval::{FrontEnd, FrontProof, FrontWitness, evaluate, prove_front};
 pub use params::{Params, Security};
 pub use pcs::{Proof, ProverKey, PublicParams, prove, prove_labrador, verify};
 pub use relation::{Layout, Relation};
-pub use tail::{Claim, ProverClaim, TailOpening, TailParams};
+pub use tail::{Claim, ProverClaim, TailOpening, TailParams, TailSizes};
 
 // The README's examples, compiled and run as doctests, so that CI checks them.
 #[cfg(doctest)]

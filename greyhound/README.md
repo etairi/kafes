@@ -16,7 +16,7 @@ A polynomial over ℤ<sub>*q*</sub> of degree below 64ℓ is committed to as ℓ
 *f*(*x*) = *y* to LaBRADOR's principal relation, which jali proves. The modulus is a runtime
 parameter: any prime *q* ≡ 5 (mod 8) with 2<sup>16</sup> < *q* < 2<sup>62</sup>. The module `tail`
 commits to tables of small digits and proves several multilinear evaluation claims over
-𝔽<sub>*q*<sup>*K*</sup></sub> with one LaBRADOR proof, as a tail for Hachi's openings.
+𝔽<sub>*q*<sup>*K*</sup></sub>, *K* ≤ 8, with one LaBRADOR proof, as a tail for Hachi's openings.
 
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
 polynomial commitment schemes. Not audited. Not zero knowledge and variable time.
