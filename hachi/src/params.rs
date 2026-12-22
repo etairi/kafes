@@ -33,6 +33,7 @@
 //! $\hat{\mathbf t}_0$ and the folded randomness ([`IterParams`]). A masked witness needs at least
 //! one iteration, as the last witness is sent in the clear.
 
+use crate::security::{self, Security};
 use crate::{Error, Result};
 use kafes_math::decompose::{digit_range, num_digits, representable_range, tight_tau};
 use kafes_sampling::gauss::{MAX_WIDE_SIGMA, WIDE_BASE};
@@ -65,6 +66,9 @@ pub struct HachiChoices {
     pub seed: [u8; 32],
     /// Masking of the first iteration ([`Hiding`]), or `None` for the published scheme.
     pub hiding: Option<Hiding>,
+    /// The security level that every schedule must keep to ([`crate::security`]), or `None` for
+    /// choices that claim none, such as the test choices.
+    pub security: Option<Security>,
 }
 
 impl HachiChoices {
@@ -83,6 +87,7 @@ impl HachiChoices {
             fixed_iterations: None,
             seed: [7u8; 32],
             hiding: None,
+            security: None,
         }
     }
 
@@ -287,6 +292,30 @@ pub const MAX_ITERATIONS: usize = 64;
 /// $\mathbf A_1'$, far above any useful rank.
 pub const MAX_NU: usize = 4096;
 
+/// The largest table an iteration makes: $2^{48}$ entries, far above what any schedule needs. A
+/// schedule search may try iterations whose witness grows (the first one does, by its $\delta$
+/// digits, and with heavy choices later ones may too), and the bound ends such a search with an
+/// error ([`Schedule::candidates`]) before any size outgrows a word.
+pub const MAX_TABLE_VARS: usize = 48;
+
+/// The largest base $b$ that [`check`] accepts: the tables keep digits in an `i8`, and the
+/// balanced digits of base 256 are $[-128, 127]$.
+pub const MAX_BASE: u64 = 256;
+
+/// The largest matrix height that [`check`] accepts ($n_A$, $n_B$, $n_D$, and the height at level
+/// 0 of [`Hiding`]): a bound on the sizes of the matrices, far above any useful height.
+pub const MAX_HEIGHT: usize = 1024;
+
+/// The largest $\lambda$ of [`Hiding`] that [`check`] accepts.
+pub const MAX_LAMBDA: u32 = 256;
+
+/// The error of a witness or table beyond [`MAX_TABLE_VARS`].
+pub(crate) fn too_large() -> Error {
+    Error::Parameter(format!(
+        "the witness of an iteration exceeds 2^{MAX_TABLE_VARS} entries"
+    ))
+}
+
 /// The largest absolute value of a digit of base $b$: $\lfloor b/2 \rfloor$.
 pub fn max_digit(b: u64) -> u64 {
     let (lo, hi) = digit_range(b);
@@ -354,7 +383,9 @@ fn mask_widths(
         .checked_mul(u128::from(WIDE_BASE))
         .filter(|s| *s <= u128::from(MAX_WIDE_SIGMA))
         .ok_or_else(too_large)?;
-    let log = usize::BITS - (2 * coeffs - 1).leading_zeros();
+    // ceil(log2(2N)), the bit length of 2N - 1, is that of N - 1 plus one for every N >= 1, with
+    // no product that can overflow.
+    let log = usize::BITS - coeffs.saturating_sub(1).leading_zeros() + 1;
     let tail = (2.0 * core::f64::consts::LN_2 * f64::from(log + hiding.lambda)).sqrt();
     let beta = (sigma as f64 * tail).ceil();
     if beta >= 2f64.powi(62) {
@@ -370,24 +401,57 @@ fn witness_size(
     delta: usize,
     layout: &Layout,
 ) -> Result<(u64, usize, u64, usize)> {
+    if layout.r + layout.m > MAX_TABLE_VARS {
+        return Err(too_large());
+    }
     let chunks = layout.chunks();
-    let width = layout.width(delta);
+    // `Layout::width` in checked arithmetic: a schedule may be asked for on any layout.
+    let chunk_len = layout
+        .message_len()
+        .checked_add(layout.extra)
+        .and_then(|x| x.checked_add(usize::from(layout.masked)))
+        .ok_or_else(too_large)?;
+    // The whole witness, its extra and masking rows included, keeps within the bound too.
+    if chunks
+        .checked_mul(chunk_len)
+        .is_none_or(|total| total > 1 << MAX_TABLE_VARS)
+    {
+        return Err(too_large());
+    }
+    let width = if layout.decomposed {
+        chunk_len.checked_mul(delta).ok_or_else(too_large)?
+    } else {
+        chunk_len
+    };
+    // The sizes in checked arithmetic: a search may reach layouts whose sizes outgrow a word.
+    let sum = |terms: &[(usize, usize)]| {
+        terms.iter().try_fold(0usize, |acc, &(x, y)| {
+            x.checked_mul(y).and_then(|p| acc.checked_add(p))
+        })
+    };
     if layout.masked {
         let hiding = choices
             .hiding
             .ok_or_else(|| Error::Parameter("a masked layout without hiding choices".into()))?;
         let rand = hiding.nu + hiding.n_a;
-        let (sigma, beta) = mask_widths(choices, layout, &hiding, (width + rand) * choices.d)?;
+        let coeffs = (width + rand)
+            .checked_mul(choices.d)
+            .ok_or_else(too_large)?;
+        let (sigma, beta) = mask_widths(choices, layout, &hiding, coeffs)?;
         let tau = tight_tau(u128::from(beta), choices.b)?;
-        let mu =
-            chunks * delta * (1 + hiding.n_a) + delta * (1 + hiding.n_a) + (width + rand) * tau;
+        let mu = sum(&[
+            (chunks, delta * (1 + hiding.n_a)),
+            (delta, 1 + hiding.n_a),
+            (width + rand, tau),
+        ])
+        .ok_or_else(too_large)?;
         return Ok((beta, tau, sigma, mu));
     }
     let bound = fold_bound(choices, layout, layout.beta_s);
     let beta = u64::try_from(bound)
         .map_err(|_| Error::Parameter("the fold bound beta exceeds 64 bits".into()))?;
     let tau = tight_tau(bound.max(1), choices.b)?;
-    let mu = chunks * delta * (1 + choices.n_a) + width * tau;
+    let mu = sum(&[(chunks, delta * (1 + choices.n_a)), (width, tau)]).ok_or_else(too_large)?;
     Ok((beta, tau, 0, mu))
 }
 
@@ -414,8 +478,16 @@ fn iteration(choices: &HachiChoices, q: u64, k: usize, layout: Layout) -> Result
     }
     let n_a = height(choices, &layout)?;
     let rows = choices.n_d + choices.n_b + 2 + n_a;
-    let entries = (mu + rows * delta) * d;
-    let table_vars = entries.next_power_of_two().trailing_zeros() as usize;
+    let entries = rows
+        .checked_mul(delta)
+        .and_then(|x| x.checked_add(mu))
+        .and_then(|x| x.checked_mul(d))
+        .and_then(usize::checked_next_power_of_two)
+        .ok_or_else(too_large)?;
+    let table_vars = entries.trailing_zeros() as usize;
+    if table_vars > MAX_TABLE_VARS {
+        return Err(too_large());
+    }
     // Section 3.1: d/K digits per ring element, so L - alpha + kappa variables index the ring
     // elements, and each coefficient of one is a digit or 0.
     let per_element = (d / k).trailing_zeros() as usize;
@@ -423,7 +495,7 @@ fn iteration(choices: &HachiChoices, q: u64, k: usize, layout: Layout) -> Result
         Error::Parameter("the next witness is smaller than a ring element".into())
     })?;
     let next = best_layout(choices, q, elements, false, choices.b.div_ceil(2), false, 0)?;
-    Ok(IterParams {
+    let it = IterParams {
         layout,
         n_a,
         delta,
@@ -434,11 +506,18 @@ fn iteration(choices: &HachiChoices, q: u64, k: usize, layout: Layout) -> Result
         rows,
         table_vars,
         next,
-    })
+    };
+    security::check_iteration(choices, q, &it)?;
+    Ok(it)
 }
 
 /// The split $r + m = $ `vars` that minimises the next witness of an iteration on this witness
 /// (ties: the smaller $r$), with `extra` rows per chunk after the message ([`Layout::extra`]).
+/// With a level ([`HachiChoices::security`]) only the splits whose fold keeps to it count: the
+/// fold's knowledge error and Module-SIS of $\mathbf A$ ([`crate::security`]).
+///
+/// # Errors
+/// [`Error::Parameter`] if no split is admissible.
 pub fn best_layout(
     choices: &HachiChoices,
     q: u64,
@@ -448,7 +527,11 @@ pub fn best_layout(
     masked: bool,
     extra: usize,
 ) -> Result<Layout> {
+    if vars > MAX_TABLE_VARS {
+        return Err(too_large());
+    }
     let delta = num_digits(q, choices.b)?;
+    let ball = security::ball(choices);
     let mut best: Option<(usize, Layout)> = None;
     for r in 0..=vars {
         let layout = Layout {
@@ -467,12 +550,21 @@ pub fn best_layout(
         if masked && !digits_fit(choices.b, tau, q) {
             continue;
         }
+        if !security::split_keeps_level(choices, q, &layout, tau, ball.as_ref()) {
+            continue;
+        }
         if best.is_none_or(|(size, _)| mu < size) {
             best = Some((mu, layout));
         }
     }
-    best.map(|(_, l)| l)
-        .ok_or_else(|| Error::Parameter("no admissible split of the witness".into()))
+    best.map(|(_, l)| l).ok_or_else(|| match choices.security {
+        Some(level) => Error::Parameter(format!(
+            "no split of a witness of 2^{vars} ring elements keeps to {} bits (the fold's \
+             knowledge error or Module-SIS of A)",
+            level.lambda()
+        )),
+        None => Error::Parameter("no admissible split of the witness".into()),
+    })
 }
 
 impl Schedule {
@@ -481,8 +573,9 @@ impl Schedule {
     ///
     /// # Errors
     /// [`Error::Parameter`] if `n` exceeds [`HachiChoices::max_iterations`], if one of the
-    /// iterations cannot be parametrised, or if a masked witness has no iteration, which would
-    /// send it in the clear.
+    /// iterations cannot be parametrised or fails the choices' level
+    /// ([`crate::security::check_iteration`]), or if a masked witness has no iteration, which
+    /// would send it in the clear.
     pub fn fixed(
         choices: &HachiChoices,
         q: u64,
@@ -516,9 +609,11 @@ impl Schedule {
 
     /// The schedules the automatic rule chooses from: $0, 1, \dots$
     /// [`HachiChoices::max_iterations`] iterations on a first witness of layout `first`, for the
-    /// extension degree $K = $ `k`, each a prefix of the next. It contains the schedule without iterations unless `first` is masked.
-    /// The list ends early at the first iteration that cannot be parametrised (for example a fold
-    /// bound beyond 64 bits), or whose next witness has the layout of an earlier final witness:
+    /// extension degree $K = $ `k`, each a prefix of the next. It contains the schedule without
+    /// iterations unless `first` is masked. The list ends early at the first iteration that cannot
+    /// be parametrised (for example a fold bound beyond 64 bits) or fails the choices' level
+    /// ([`crate::security::check_iteration`]), or whose next witness has the layout of an earlier
+    /// final witness:
     /// the next layout depends only on the current one, so from there on every schedule has the
     /// final witness of an earlier one and strictly more words, and none can be the smallest.
     pub fn candidates(choices: &HachiChoices, q: u64, k: usize, first: Layout) -> Vec<Self> {
@@ -552,12 +647,16 @@ impl Schedule {
 /// Checks the choices against $q$ and $k$.
 ///
 /// # Errors
-/// [`Error::Parameter`] unless $d$ is a power of two with $2k \mid d$, $2 \le b \le q$ (so that
-/// the digits are distinct residues whose centred representatives are the digits themselves,
-/// which the encoding of the final witness relies on), $\omega \ge 1$, the heights are
-/// positive, `max_iterations` $\le$ [`MAX_ITERATIONS`], `fixed_iterations` $\le$
-/// `max_iterations`, $q \equiv 5 \pmod 8$, and, with [`Hiding`], $1 \le \nu \le$ [`MAX_NU`],
-/// $n_A \ge 1$, $\lambda, \phi \ge 1$, and $b \le \sqrt{q/2}$ and $\omega < \sqrt q / (2 \sqrt 2)$.
+/// [`Error::Parameter`] unless $d$ is a power of two with $2k \mid d$, $3 \le b \le \min(q,$
+/// [`MAX_BASE`]$)$ (so that the digits are distinct residues whose centred representatives are
+/// the digits themselves, which the encoding of the final witness relies on, and fit the tables'
+/// bytes, and that base 2's digits $\lbrace -1, 0 \rbrace$, which represent no positive value,
+/// are left out), $1 \le \omega \le (q - 1)/2$, the heights are from 1 to [`MAX_HEIGHT`],
+/// `max_iterations` $\le$ [`MAX_ITERATIONS`], `fixed_iterations` $\le$ `max_iterations`, $q
+/// \equiv 5 \pmod 8$, and, with [`Hiding`], $1 \le \nu \le$ [`MAX_NU`], $1 \le n_A \le$
+/// [`MAX_HEIGHT`], $1 \le \lambda \le$ [`MAX_LAMBDA`], $\phi \ge 1$, and $b \le \sqrt{q/2}$ and
+/// $\omega < \sqrt q / (2 \sqrt 2)$. These bounds keep every size of the layouts, schedules and
+/// encodings within a word.
 pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
     let d = choices.d;
     if !d.is_power_of_two() || k == 0 || !d.is_multiple_of(2 * k) {
@@ -566,9 +665,16 @@ pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
             2 * k
         )));
     }
-    if choices.b < 2 || choices.b > q || choices.omega == 0 {
+    if choices.b < 3 || choices.b > q.min(MAX_BASE) {
+        // Base 2's balanced digits are {-1, 0}, which represent no positive value.
+        return Err(Error::Parameter(format!(
+            "3 <= b <= min(q, {MAX_BASE}) is needed"
+        )));
+    }
+    if choices.omega == 0 || choices.omega > q.saturating_sub(1) / 2 {
+        // Up to (q - 1)/2 the coefficients of a challenge are its centred residues.
         return Err(Error::Parameter(
-            "2 <= b <= q and omega >= 1 are needed".into(),
+            "1 <= omega <= (q - 1) / 2 is needed".into(),
         ));
     }
     if choices.max_iterations > MAX_ITERATIONS
@@ -580,10 +686,11 @@ pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
             "fixed_iterations <= max_iterations <= {MAX_ITERATIONS} are needed"
         )));
     }
-    if choices.n_a == 0 || choices.n_b == 0 || choices.n_d == 0 {
-        return Err(Error::Parameter(
-            "the matrix heights must be positive".into(),
-        ));
+    let heights = [choices.n_a, choices.n_b, choices.n_d];
+    if heights.iter().any(|n| !(1..=MAX_HEIGHT).contains(n)) {
+        return Err(Error::Parameter(format!(
+            "the matrix heights must be from 1 to {MAX_HEIGHT}"
+        )));
     }
     if q % 8 != 5 {
         return Err(Error::Parameter(format!(
@@ -591,9 +698,14 @@ pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
         )));
     }
     if let Some(h) = choices.hiding {
-        if h.nu == 0 || h.nu > MAX_NU || h.n_a == 0 || h.lambda == 0 || h.phi == 0 {
+        if !(1..=MAX_NU).contains(&h.nu)
+            || !(1..=MAX_HEIGHT).contains(&h.n_a)
+            || !(1..=MAX_LAMBDA).contains(&h.lambda)
+            || h.phi == 0
+        {
             return Err(Error::Parameter(format!(
-                "hiding needs 1 <= nu <= {MAX_NU} and positive n_A, lambda and phi"
+                "hiding needs 1 <= nu <= {MAX_NU}, 1 <= n_A <= {MAX_HEIGHT}, \
+                 1 <= lambda <= {MAX_LAMBDA} and phi >= 1"
             )));
         }
         let (q, b, omega) = (
@@ -607,5 +719,5 @@ pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
             ));
         }
     }
-    Ok(())
+    security::check_choices(choices, q, k)
 }

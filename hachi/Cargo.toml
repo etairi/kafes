@@ -14,7 +14,9 @@ repository.workspace = true
 include = [
     "/src",
     "/tests",
+    "/benches",
     "/examples",
+    "/tools/*.py",
     "/docs/katex-header.html",
     "/docs/*.md",
     "/README.md",
@@ -31,15 +33,14 @@ rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
 default = ["greyhound"]
 # Greyhound with LaBRADOR as the tail of the openings (`greyhound_tail`), from kafes-greyhound.
 greyhound = ["dep:kafes-greyhound"]
-# The stub tail (`tail::StubTail`), for the tests of other crates: a SHAKE digest as the
-# commitment and the tables as the proof, neither succinct nor hiding.
-stub-tail = []
 
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
 kafes-transcript.workspace = true
 kafes-greyhound = { workspace = true, optional = true }
+# Exact comparisons of the security levels (the challenge sets' sizes, q^K, the Module-SIS table).
+num-bigint.workspace = true
 rand.workspace = true
 rayon.workspace = true
 thiserror.workspace = true
@@ -47,3 +48,16 @@ thiserror.workspace = true
 [dev-dependencies]
 # For the pinned outputs.
 sha2.workspace = true
+# The property tests of the encodings (`tests/encodings.rs`).
+proptest.workspace = true
+
+# The benchmarks (`benches/hachi.rs`, `docs/performance.md`) on the targets that CI builds them for:
+# criterion's `alloca` compiles C for the target.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"))'.dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "hachi"
+harness = false
+# It measures openings with the Greyhound tail too.
+required-features = ["greyhound"]

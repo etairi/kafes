@@ -2389,14 +2389,7 @@ mod tests {
         // of two and one that is not, the least number of digits and one more, challenges with
         // coefficients of both signs up to 3 in absolute value (one at X^(d-1)), and residues at
         // both ends of Z_q; degrees 16 (the sparse products' loops) and 64 (their blocks).
-        for (b, n) in [
-            (2u64, 16usize),
-            (3, 16),
-            (4, 16),
-            (8, 16),
-            (16, 16),
-            (16, 64),
-        ] {
+        for (b, n) in [(3u64, 16usize), (4, 16), (8, 16), (16, 16), (16, 64)] {
             let choices = HachiChoices {
                 b,
                 ..HachiChoices::toy(n)

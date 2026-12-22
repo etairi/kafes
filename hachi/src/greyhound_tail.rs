@@ -12,7 +12,7 @@
 //! [`SizingTail`] of the same `max_vars` gives them before the tail is made, as the
 //! [`IterParams::table_vars`](crate::params::IterParams::table_vars) of the last iteration of
 //! each schedule. The entries of the tables are digits of the scheme's base $b$, so the digit
-//! bound is [`max_digit`](crate::params::max_digit)$(b) = \lfloor b/2 \rfloor$.
+//! bound is [`max_digit`]$(b) = \lfloor b/2 \rfloor$.
 //!
 //! **Contexts.** Single mode proves under the opening's context, and batched mode under
 //! [`batch_context`](crate::tail::batch_context) of the claims' contexts in order (`tail`,
@@ -22,14 +22,35 @@
 //! [`DIGEST_DOMAIN`], of $q$, $K$, the sizes, the digit bound, $\lambda$, `max_vars` and the seed
 //! of Greyhound's matrices.
 
-use crate::tail::{TailClaim, TailOpening, TailProverClaim};
+use crate::params::{HachiChoices, max_digit};
+use crate::pcs::HachiPcs;
+use crate::security::{Security, Shape};
+use crate::tail::{TailClaim, TailMode, TailOpening, TailProverClaim};
 use crate::{Error, Result, Tail};
-use kafes_greyhound::{Claim, ProverClaim, TailParams};
+use kafes_greyhound::{Claim, ProverClaim, TailParams, TailSizes};
 use kafes_math::Fqk;
 use kafes_transcript::Transcript;
+use rayon::prelude::*;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The transcript domain of the digest of a [`GreyhoundTail`] ([`Tail::params_digest`]).
 pub const DIGEST_DOMAIN: &[u8] = b"kafes-hachi/v1/tail/greyhound";
+
+/// The least table of Greyhound's tail: $2^6$ digits.
+const GREYHOUND_MIN_VARS: usize = 6;
+/// The largest table that [`GreyhoundTail::for_opening`] and [`GreyhoundTail::derive`] try for
+/// the tail: $2^{24}$ digits.
+const MAX_TAIL_VARS: usize = 24;
+
+/// The proof's words with the tail of the largest table of $2^{\mathtt{max\_vars}}$ digits, and
+/// the opening's last table, of $2^{\mathtt{table}}$ digits.
+#[derive(Clone, Copy, Debug)]
+struct Smallest {
+    words: usize,
+    max_vars: usize,
+    table: usize,
+}
 
 /// A tail that only names its largest table, of $2^{\mathtt{max\_vars}}$ digits. A scheme with it
 /// derives its schedules under the tail's rule, and with them the sizes of the last tables,
@@ -107,9 +128,11 @@ impl<const K: usize> GreyhoundTail<K> {
     /// documentation, "Parameters").
     ///
     /// # Errors
-    /// [`Error::Parameter`] if a size exceeds `max_vars`, [`Error::Math`] if $q$ does not give
-    /// the field, and [`Error::Protocol`] if Greyhound refuses the parameters (among them an
-    /// empty list, tables of fewer than $2^6$ digits, or $\lambda$ outside $[64, 256]$).
+    /// [`Error::Parameter`] if a size exceeds `max_vars` or $K$ exceeds Greyhound's
+    /// `kafes_greyhound::tail::MAX_K` (8), [`Error::Math`] if $q$ does not give the field, and
+    /// [`Error::Protocol`] if
+    /// Greyhound refuses the parameters (among them an empty list, tables of fewer than $2^6$
+    /// digits, or $\lambda$ outside $[64, 256]$).
     pub fn new(
         q: u64,
         sizes: &[usize],
@@ -118,12 +141,20 @@ impl<const K: usize> GreyhoundTail<K> {
         max_vars: usize,
         seed: [u8; 32],
     ) -> Result<Self> {
+        if K == 0 || K > kafes_greyhound::tail::MAX_K {
+            return Err(Error::Parameter(format!(
+                "Greyhound's tail proves claims over F_(q^K) for K <= {} only",
+                kafes_greyhound::tail::MAX_K
+            )));
+        }
         if let Some(v) = sizes.iter().find(|v| **v > max_vars) {
             return Err(Error::Parameter(format!(
                 "a table of 2^{v} digits is larger than the tail's 2^{max_vars}"
             )));
         }
-        let params = TailParams::new(q, sizes, bound, lambda, seed).map_err(greyhound_error)?;
+        // For K <= 4 these are the parameters of TailParams::new.
+        let params =
+            TailParams::with_degree(q, sizes, bound, lambda, seed, K).map_err(greyhound_error)?;
         let field = Fqk::new(q)?;
         let mut t = Transcript::new(DIGEST_DOMAIN);
         t.append_u64(b"q", q);
@@ -143,6 +174,170 @@ impl<const K: usize> GreyhoundTail<K> {
             sizes: sizes.to_vec(),
             max_vars,
             digest,
+        })
+    }
+
+    /// The tail of the smallest proof for one opening of `shape` in single mode, with `choices`
+    /// at their level ([`HachiChoices::security`]), which the tail takes too, and Greyhound's
+    /// matrices from `seed`. Among the tails whose largest table has $2^v$ digits for $v$ = 16,
+    /// 18, ..., 24, the scheme takes the fewest iterations whose last table fits (module
+    /// documentation of `pcs`, "Tail"), and this returns the tail whose proof is then the
+    /// smallest. Use it with [`HachiPcs::with_tail`] and [`TailMode::Single`].
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] for choices without a level, and the last error met if no size gives a
+    /// schedule that keeps to the level and a tail that Greyhound accepts.
+    pub fn for_opening(
+        q: u64,
+        choices: &HachiChoices,
+        shape: Shape,
+        seed: [u8; 32],
+    ) -> Result<Self> {
+        let level = choices.security.ok_or_else(|| {
+            Error::Parameter(
+                "for_opening takes choices with a level, whose lambda the tail takes".into(),
+            )
+        })?;
+        let best = Self::smallest(q, choices, shape, level, &HashMap::new())?;
+        Self::new(
+            q,
+            &[best.table],
+            max_digit(choices.b),
+            level.lambda(),
+            best.max_vars,
+            seed,
+        )
+    }
+
+    /// The choices and the tail of the smallest proof for one opening of `shape` with the tail
+    /// in single mode at the level `security`, and Greyhound's matrices from `seed`: the rule of
+    /// [`HachiChoices::derive`] over the same candidates, with each one's proof counted with the
+    /// tail of [`GreyhoundTail::for_opening`] (its commitment and proof included), the
+    /// commitment's size and then the smaller ring degree breaking ties. Greyhound's sizes come
+    /// from its rule alone (`kafes_greyhound::TailParams::sizes`), and the tail's matrices are
+    /// made once, for the choices taken.
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] if no candidate keeps to the level with a tail that Greyhound accepts.
+    pub fn derive(
+        q: u64,
+        shape: Shape,
+        security: Security,
+        seed: [u8; 32],
+    ) -> Result<(HachiChoices, Self)> {
+        let candidates = HachiChoices::candidates::<K>(q, security);
+        // Greyhound's sizes for every table the tails can end with and every digit bound, then
+        // the candidates in parallel, taken in their order: the result is the sequential rule's.
+        let mut bounds: Vec<u64> = candidates.iter().map(|c| max_digit(c.b)).collect();
+        bounds.sort_unstable();
+        bounds.dedup();
+        let pairs: Vec<(usize, u64)> = (GREYHOUND_MIN_VARS..=MAX_TAIL_VARS)
+            .flat_map(|v| bounds.iter().map(move |b| (v, *b)))
+            .collect();
+        let sizes: HashMap<(usize, u64), core::result::Result<TailSizes, String>> = pairs
+            .par_iter()
+            .map(|&(v, bound)| {
+                let found = TailParams::sizes(q, &[v], bound, security.lambda(), K)
+                    .map_err(|e| e.to_string());
+                ((v, bound), found)
+            })
+            .collect();
+        let found: Vec<Result<Smallest>> = candidates
+            .par_iter()
+            .map(|c| Self::smallest(q, c, shape, security, &sizes))
+            .collect();
+        let mut best: Option<((usize, usize, usize), HachiChoices, Smallest)> = None;
+        let mut last_error = None;
+        for (choices, found) in candidates.into_iter().zip(found) {
+            match found {
+                Ok(found) => {
+                    let commitment = HachiPcs::<K>::new(q, choices.clone())?.commitment_words();
+                    let key = (found.words, commitment, choices.d);
+                    if best.as_ref().is_none_or(|(k, _, _)| key < *k) {
+                        best = Some((key, choices, found));
+                    }
+                }
+                Err(e) => last_error = Some(e),
+            }
+        }
+        let (_, choices, found) = best.ok_or_else(|| {
+            last_error.unwrap_or_else(|| HachiChoices::unreachable::<K>(security))
+        })?;
+        let tail = Self::new(
+            q,
+            &[found.table],
+            max_digit(choices.b),
+            security.lambda(),
+            found.max_vars,
+            seed,
+        )?;
+        Ok((choices, tail))
+    }
+
+    /// The tail size of the smallest proof for one opening of `shape` with `choices` and a
+    /// Greyhound tail in single mode at `level`, over the largest tables of $2^v$ digits for
+    /// $v$ = 16, 18, ..., 24, with Greyhound's sizes from `sizes` by table and digit bound, or
+    /// from its rule when they are not there.
+    fn smallest(
+        q: u64,
+        choices: &HachiChoices,
+        shape: Shape,
+        level: Security,
+        sizes: &HashMap<(usize, u64), core::result::Result<TailSizes, String>>,
+    ) -> Result<Smallest> {
+        let scheme = HachiPcs::<K>::new(q, choices.clone())?;
+        let bound = max_digit(choices.b);
+        let mut best: Option<Smallest> = None;
+        let mut last_error = None;
+        for max_vars in (16..=MAX_TAIL_VARS).step_by(2) {
+            let sizing = scheme
+                .clone()
+                .with_tail(Arc::new(SizingTail { max_vars }), TailMode::Single)?;
+            let found = match shape {
+                Shape::MultilinearExt(vars) => sizing
+                    .multilinear_ext_schedule(vars)
+                    .and_then(|s| Ok((s, sizing.multilinear_ext_proof_words(vars)?))),
+                Shape::Multilinear(vars) => sizing
+                    .multilinear_schedule(vars)
+                    .and_then(|s| Ok((s, sizing.multilinear_proof_words(vars)?))),
+                Shape::Vector(len) => sizing
+                    .vector_schedule(len)
+                    .and_then(|s| Ok((s, sizing.vector_proof_words(len)?))),
+            };
+            let (schedule, words) = match found {
+                Ok(found) => found,
+                Err(e) => {
+                    last_error = Some(e);
+                    continue;
+                }
+            };
+            let Some(table) = schedule.iterations.last().map(|it| it.table_vars) else {
+                continue;
+            };
+            let tail = match sizes.get(&(table, bound)) {
+                Some(found) => found.clone(),
+                None => TailParams::sizes(q, &[table], bound, level.lambda(), K)
+                    .map_err(|e| e.to_string()),
+            };
+            let tail = match tail {
+                Ok(tail) => tail,
+                Err(e) => {
+                    last_error = Some(greyhound_error(e));
+                    continue;
+                }
+            };
+            // The sizing tail counts no words for the tail's commitment and proof.
+            let words = words + tail.commitment_words[0] + tail.proof_words;
+            if best.as_ref().is_none_or(|b| words < b.words) {
+                best = Some(Smallest {
+                    words,
+                    max_vars,
+                    table,
+                });
+            }
+        }
+        best.ok_or_else(|| {
+            last_error.unwrap_or_else(|| Error::Parameter("no tail fits the opening".into()))
         })
     }
 
@@ -308,6 +503,111 @@ mod tests {
 
     fn greyhound(sizes: &[usize]) -> GreyhoundTail<K> {
         GreyhoundTail::new(Q, sizes, max_digit(B), LAMBDA, MAX_VARS, [1u8; 32]).unwrap()
+    }
+
+    #[test]
+    fn the_tail_refuses_choices_without_a_level() {
+        let toy = scheme().ctx().choices.clone();
+        assert!(
+            GreyhoundTail::<K>::for_opening(Q, &toy, crate::Shape::MultilinearExt(VARS), [1u8; 32])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_tail_for_an_opening_verifies_at_its_level() {
+        let shape = crate::Shape::MultilinearExt(16);
+        let level = crate::Security::bits100();
+        let choices = HachiChoices::derive::<K>(Q, shape, level).unwrap();
+        let tail = GreyhoundTail::<K>::for_opening(Q, &choices, shape, [1u8; 32]).unwrap();
+        let pcs = HachiPcs::<K>::new(Q, choices)
+            .unwrap()
+            .with_tail(Arc::new(tail), TailMode::Single)
+            .unwrap();
+        let coeffs = exts("coefficients", 1 << 16);
+        let point = exts("point", 16);
+        let (com, state) = pcs.commit_multilinear_ext(&coeffs, &[2u8; 32]).unwrap();
+        let (y, proof) = pcs
+            .prove_multilinear_ext(&state, &point, &CONTEXT, &[3u8; 32])
+            .unwrap();
+        pcs.verify_multilinear_ext(&com, 16, &point, &y, &proof, &CONTEXT)
+            .unwrap();
+    }
+
+    /// 128 bits at a 32-bit modulus need $K = 8$ (`security`), which Greyhound's tail takes
+    /// from kafes-greyhound 0.2.1.
+    #[test]
+    fn the_tail_for_an_opening_over_f_q8_verifies_at_128_bits() {
+        const Q32: u64 = (1 << 32) - 99;
+        let shape = crate::Shape::MultilinearExt(16);
+        let level = crate::Security::bits128();
+        let choices = HachiChoices::derive::<8>(Q32, shape, level).unwrap();
+        let tail = GreyhoundTail::<8>::for_opening(Q32, &choices, shape, [1u8; 32]).unwrap();
+        let pcs = HachiPcs::<8>::new(Q32, choices)
+            .unwrap()
+            .with_tail(Arc::new(tail), TailMode::Single)
+            .unwrap();
+        let coeffs: Vec<Ext<8>> = uniform_mod_q(
+            &mut ShakePrg::new(&[5u8; 32], b"coefficients", 0),
+            Q32,
+            8 << 16,
+        )
+        .unwrap()
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| Ext(*c))
+        .collect();
+        let point = coeffs[..16].to_vec();
+        let (com, state) = pcs.commit_multilinear_ext(&coeffs, &[2u8; 32]).unwrap();
+        let (y, proof) = pcs
+            .prove_multilinear_ext(&state, &point, &CONTEXT, &[3u8; 32])
+            .unwrap();
+        pcs.verify_multilinear_ext(&com, 16, &point, &y, &proof, &CONTEXT)
+            .unwrap();
+        let mut wrong = y;
+        wrong.0[0] = (wrong.0[0] + 1) % Q32;
+        assert!(
+            pcs.verify_multilinear_ext(&com, 16, &point, &wrong, &proof, &CONTEXT)
+                .is_err()
+        );
+    }
+
+    /// The rule with the tail: its proof with its tail is no larger than the proof of the rule
+    /// without a tail with the best tail for its choices, and its openings verify, at the size
+    /// that the rule counted.
+    #[test]
+    fn the_rule_with_the_tail_takes_smaller_proofs() {
+        let shape = crate::Shape::MultilinearExt(16);
+        let level = crate::Security::bits100();
+        let scheme = |choices: HachiChoices, tail: GreyhoundTail<K>| {
+            HachiPcs::<K>::new(Q, choices)
+                .unwrap()
+                .with_tail(Arc::new(tail), TailMode::Single)
+                .unwrap()
+        };
+        let plain = HachiChoices::derive::<K>(Q, shape, level).unwrap();
+        let plain_tail = GreyhoundTail::<K>::for_opening(Q, &plain, shape, [1u8; 32]).unwrap();
+        let plain = scheme(plain, plain_tail)
+            .multilinear_ext_proof_words(16)
+            .unwrap();
+        let (choices, tail) = GreyhoundTail::<K>::derive(Q, shape, level, [1u8; 32]).unwrap();
+        assert_eq!(choices.security, Some(level));
+        let pcs = scheme(choices, tail);
+        let words = pcs.multilinear_ext_proof_words(16).unwrap();
+        assert!(
+            words <= plain,
+            "{words} words with the tail's rule, {plain} without"
+        );
+        let coeffs = exts("coefficients", 1 << 16);
+        let point = exts("point", 16);
+        let (com, state) = pcs.commit_multilinear_ext(&coeffs, &[2u8; 32]).unwrap();
+        let (y, proof) = pcs
+            .prove_multilinear_ext(&state, &point, &CONTEXT, &[3u8; 32])
+            .unwrap();
+        assert_eq!(pcs.proof_to_words(&proof).len(), words);
+        pcs.verify_multilinear_ext(&com, 16, &point, &y, &proof, &CONTEXT)
+            .unwrap();
     }
 
     #[test]

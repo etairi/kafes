@@ -147,8 +147,11 @@ use crate::iteration::{
     Witness, check_exts, check_jobs, check_polys, commitment_randomness, evaluate_claim,
     table_eval,
 };
-use crate::params::{HachiChoices, Layout, Schedule, best_layout, max_digit};
+use crate::params::{
+    HachiChoices, Layout, MAX_TABLE_VARS, Schedule, best_layout, max_digit, too_large,
+};
 use crate::partials::{self, RoundValues};
+use crate::security;
 use crate::sumcheck::RoundMessage;
 use crate::table::{DigitTable, ResidueTable};
 use crate::tail::{Deferred, DeferredClaim, Tail, TailClaim, TailFinal, TailMode, check_words};
@@ -438,6 +441,9 @@ struct TailSlot<const K: usize> {
 /// ASCII.
 const STATEMENT_TAIL: u64 = 0x4c49_4154;
 
+/// The first word of the level's words in a statement: `LEVEL` in ASCII.
+const STATEMENT_LEVEL: u64 = 0x004c_4556_454c;
+
 /// Transcript labels.
 const LABEL_STATEMENT: &[u8] = b"kafes-hachi/v1/statement";
 const LABEL_COMMITMENT: &[u8] = b"kafes-hachi/v1/commitment";
@@ -533,15 +539,20 @@ impl<const K: usize> HachiPcs<K> {
     /// [`HachiChoices::hiding`] its masking row (module documentation, "Hiding").
     ///
     /// # Errors
-    /// [`Error::Shape`] for an empty vector.
+    /// [`Error::Shape`] for an empty vector, and [`Error::Parameter`] for a vector of more than
+    /// $2^{48}$ ring elements ([`crate::params::MAX_TABLE_VARS`]).
     pub fn vector_layout(&self, len: usize) -> Result<Layout> {
         if len == 0 {
             return Err(Error::Shape("an empty vector cannot be committed".into()));
         }
         let blocks = len.div_ceil(self.ctx.d_over_k());
+        let m = blocks.next_power_of_two().trailing_zeros() as usize;
+        if m > MAX_TABLE_VARS {
+            return Err(too_large());
+        }
         Ok(Layout {
             r: 0,
-            m: blocks.next_power_of_two().trailing_zeros() as usize,
+            m,
             decomposed: true,
             beta_s: max_digit(self.ctx.choices.b),
             masked: self.ctx.hiding().is_some(),
@@ -630,24 +641,40 @@ impl<const K: usize> HachiPcs<K> {
     /// The schedule of an opening of a first witness of layout `first` whose proof carries
     /// `reduction` ahead of its iterations: [`HachiChoices::fixed_iterations`] iterations if
     /// set, otherwise the candidate of [`Schedule::candidates`] whose proof has the fewest
-    /// words, the one with fewer iterations on a tie.
+    /// words, the one with fewer iterations on a tie. With a level ([`HachiChoices::security`])
+    /// the commitment of the witness that the final step sends in the clear must bind
+    /// ([`security::check_commitment`]): a candidate whose commitment does not is left out.
     fn schedule(&self, first: Layout, reduction: Reduction) -> Result<Schedule> {
         let (c, q) = (&self.ctx.choices, self.ctx.q);
         if let Some(slot) = &self.tail {
-            return self.tail_schedule(first, slot.tail.max_vars());
+            return self.tail_schedule(first, slot.tail.max_vars(), reduction);
         }
         if let Some(n) = c.fixed_iterations {
-            return Schedule::fixed(c, q, K, first, n);
+            let schedule = Schedule::fixed(c, q, K, first, n)?;
+            security::check_commitment(c, q, &schedule.final_layout)?;
+            security::check_schedule(c, q, K, &schedule, reduction.rounds())?;
+            return Ok(schedule);
         }
         let mut best: Option<(usize, Schedule)> = None;
         for schedule in Schedule::candidates(c, q, K, first) {
+            if security::check_commitment(c, q, &schedule.final_layout).is_err()
+                || security::check_schedule(c, q, K, &schedule, reduction.rounds()).is_err()
+            {
+                continue;
+            }
             let words = self.proof_words(&schedule, reduction)?;
             if best.as_ref().is_none_or(|(least, _)| words < *least) {
                 best = Some((words, schedule));
             }
         }
-        best.map(|(_, s)| s)
-            .ok_or_else(|| Error::Parameter("no schedule to choose from".into()))
+        best.map(|(_, s)| s).ok_or_else(|| match c.security {
+            Some(level) => Error::Parameter(format!(
+                "no schedule of at most {} iterations keeps to {} bits",
+                c.max_iterations,
+                level.lambda()
+            )),
+            None => Error::Parameter("no schedule to choose from".into()),
+        })
     }
 
     /// The schedule with a tail that takes tables of at most $2^{\mathtt{max\_vars}}$ digits
@@ -658,13 +685,20 @@ impl<const K: usize> HachiPcs<K> {
     /// # Errors
     /// [`Error::Parameter`] if no candidate fits, or the fixed number of iterations is 0, cannot
     /// be parametrised or ends with a table that does not fit.
-    fn tail_schedule(&self, first: Layout, max_vars: usize) -> Result<Schedule> {
+    fn tail_schedule(
+        &self,
+        first: Layout,
+        max_vars: usize,
+        reduction: Reduction,
+    ) -> Result<Schedule> {
         let (c, q) = (&self.ctx.choices, self.ctx.q);
         let fits = |s: &Schedule| {
             s.iterations
                 .last()
                 .is_some_and(|it| it.table_vars <= max_vars)
         };
+        // With a level, Hachi's rounds keep to it, and the tail is made at its own level.
+        let keeps = |s: &Schedule| security::check_schedule(c, q, K, s, reduction.rounds());
         if let Some(n) = c.fixed_iterations {
             let schedule = Schedule::fixed(c, q, K, first, n)?;
             if !fits(&schedule) {
@@ -673,11 +707,12 @@ impl<const K: usize> HachiPcs<K> {
                      tail needs"
                 )));
             }
+            keeps(&schedule)?;
             return Ok(schedule);
         }
         Schedule::candidates(c, q, K, first)
             .into_iter()
-            .find(fits)
+            .find(|s| fits(s) && keeps(s).is_ok())
             .ok_or_else(|| {
                 Error::Parameter(format!(
                     "no schedule of at most {} iterations ends with a table of at most \
@@ -755,11 +790,16 @@ impl<const K: usize> HachiPcs<K> {
     /// [`Error::Parameter`] if the count of the reduction's residues overflows, or for a schedule
     /// without iterations with a tail.
     fn proof_words(&self, schedule: &Schedule, reduction: Reduction) -> Result<usize> {
-        let (d, c) = (self.ctx.d(), &self.ctx.choices);
-        let round = K * (c.b as usize + 2 + 3);
-        let mut residues = reduction
-            .residues(K, d)
-            .ok_or_else(|| Error::Parameter("the size of the proof overflows".into()))?;
+        // In u128, whose sums of products of layout sizes (at most 2^48 ring elements) by
+        // degrees, digits and bits cannot overflow, then a word count that must fit a usize.
+        let wide = |x: usize| x as u128;
+        let (d, c) = (wide(self.ctx.d()), &self.ctx.choices);
+        let round = wide(K) * (u128::from(c.b) + 2 + 3);
+        let mut residues = wide(
+            reduction
+                .residues(K, self.ctx.d())
+                .ok_or_else(|| Error::Parameter("the size of the proof overflows".into()))?,
+        );
         let count = schedule.iterations.len();
         let tail = self.tail.as_ref();
         for (index, it) in schedule.iterations.iter().enumerate() {
@@ -767,7 +807,7 @@ impl<const K: usize> HachiPcs<K> {
             // and y', then p' except after the last.
             let last = index + 1 == count;
             let u_next = if last && tail.is_some() { 0 } else { c.n_b };
-            residues += (c.n_d + u_next) * d + it.table_vars * round + K;
+            residues += wide(c.n_d + u_next) * d + wide(it.table_vars) * round + wide(K);
             if !last {
                 residues += d;
             }
@@ -782,7 +822,7 @@ impl<const K: usize> HachiPcs<K> {
                 (
                     0,
                     0,
-                    slot.tail.commitment_words(it.table_vars) + final_words,
+                    wide(slot.tail.commitment_words(it.table_vars)) + wide(final_words),
                 )
             }
             (Some(_), None) => {
@@ -790,21 +830,24 @@ impl<const K: usize> HachiPcs<K> {
                     "an opening with a tail has at least one iteration".into(),
                 ));
             }
-            (None, _) if count == 0 => {
-                (last.chunks() * last.chunk_len() * d, self.residue_bits(), 0)
-            }
+            (None, _) if count == 0 => (
+                wide(last.chunks()) * wide(last.chunk_len()) * d,
+                wide(self.residue_bits()),
+                0,
+            ),
             (None, _) => (
-                last.chunks() * last.chunk_len() * self.ctx.d_over_k(),
-                self.digit_bits(),
+                wide(last.chunks()) * wide(last.chunk_len()) * wide(self.ctx.d_over_k()),
+                wide(self.digit_bits()),
                 0,
             ),
         };
-        let bits = residues * self.residue_bits() + entries * entry_bits + 64 * tail_words;
+        let bits = residues * wide(self.residue_bits()) + entries * entry_bits + 64 * tail_words;
         let header = 5
             + schedule.iterations.len()
             + usize::from(self.ctx.hiding().is_some())
             + usize::from(tail.is_some());
-        Ok(header + bits.div_ceil(64))
+        usize::try_from(wide(header) + bits.div_ceil(64))
+            .map_err(|_| Error::Parameter("the size of the proof overflows a word".into()))
     }
 
     /// Commits to the multilinear polynomial with monomial coefficients `coeffs` ($2^\ell$
@@ -1340,6 +1383,12 @@ impl<const K: usize> HachiPcs<K> {
         // Only with hiding, after the other words: a non-hiding statement is unchanged.
         if let Some(h) = c.hiding {
             words.extend(h.words());
+        }
+        // Only with a level, after the other words: a statement without one is unchanged. A level
+        // excludes hiding, and the marker is far above the first word of hiding's words (at most
+        // `MAX_NU`), so the two cannot be confused.
+        if let Some(level) = c.security {
+            words.extend([STATEMENT_LEVEL, u64::from(level.lambda())]);
         }
         // Only with a tail, after the others: a statement without a tail is unchanged.
         if let Some(slot) = &self.tail {
@@ -2069,6 +2118,26 @@ impl<const K: usize> HachiPcs<K> {
         ))
     }
 
+    /// The check of the proof's number of iterations against the schedule, which every verifier
+    /// makes right after the layout: the weights of the statement that come next take $2^r +
+    /// 2^m$ ring elements, so a proof of another size is refused before the verifier forms them.
+    fn expect_iterations(
+        &self,
+        layout: Layout,
+        reduction: Reduction,
+        proof: &Proof<K>,
+    ) -> core::result::Result<(), VerifyError> {
+        let schedule = self.schedule(layout, reduction)?;
+        if proof.iterations.len() != schedule.iterations.len() {
+            return Err(VerifyError::Malformed(format!(
+                "{} iterations, {} expected",
+                proof.iterations.len(),
+                schedule.iterations.len()
+            )));
+        }
+        Ok(())
+    }
+
     /// Runs the iterations' verifiers and the final step; `reduction` as for
     /// [`HachiPcs::prove_rest_with`]. With a tail in batched mode it returns the last claim for
     /// the caller (module documentation, "Tail"), and `None` otherwise.
@@ -2341,6 +2410,7 @@ impl<const K: usize> HachiPcs<K> {
         }
         // The layout exists only for vars >= alpha > kappa.
         let layout = self.multilinear_layout(vars)?;
+        self.expect_iterations(layout, self.multilinear_reduction(vars), proof)?;
         let x = &point[ctx.kappa()..];
         if proof.batch_rounds.len() != x.len() {
             return Err(VerifyError::Malformed(format!(
@@ -2487,6 +2557,7 @@ impl<const K: usize> HachiPcs<K> {
             1,
         )?;
         let layout = self.multilinear_ext_layout(vars)?;
+        self.expect_iterations(layout, self.masks_or_direct(), proof)?;
         let (b, a, v) = self.ring_weights(&layout, point)?;
         let mut fs = self.statement(context, 3, vars, &commitment.u, point, value);
         let claim = if layout.masked {
@@ -2596,6 +2667,7 @@ impl<const K: usize> HachiPcs<K> {
             1,
         )?;
         let layout = self.vector_layout(len)?;
+        self.expect_iterations(layout, self.masks_or_direct(), proof)?;
         let one = ctx.ring.monomial(0);
         let a = self.vector_weights(&layout, weights)?;
         let mut fs = self.statement(context, 2, len, &commitment.u, weights, value);
@@ -2637,13 +2709,22 @@ impl<const K: usize> HachiPcs<K> {
     /// ([`Layout::extra`]), before the chunk's own masking row.
     ///
     /// # Errors
-    /// [`Error::Parameter`] without hiding (a merged commitment exists only with masks) or with
-    /// fewer than $\alpha - \kappa$ variables, [`Error::Shape`] for an empty vector.
+    /// [`Error::Parameter`] without hiding (a merged commitment exists only with masks), at a
+    /// level ([`HachiChoices::security`]: no proof of soundness covers merged commitments), or
+    /// with fewer than $\alpha - \kappa$ variables or with vectors of more than $2^{48}$ rows in
+    /// all ([`crate::params::MAX_TABLE_VARS`]), [`Error::Shape`] for an empty vector.
     pub fn merged_layout(&self, vars: usize, lens: [usize; 2]) -> Result<Layout> {
         if self.ctx.hiding().is_none() {
             return Err(Error::Parameter(
                 "a merged commitment needs hiding choices".into(),
             ));
+        }
+        if let Some(level) = self.ctx.choices.security {
+            return Err(Error::Parameter(format!(
+                "merged commitments have no proof of soundness, so the level of {} bits refuses \
+                 them",
+                level.lambda()
+            )));
         }
         let n = (vars + self.ctx.kappa())
             .checked_sub(self.ctx.alpha())
@@ -2653,12 +2734,15 @@ impl<const K: usize> HachiPcs<K> {
                     self.ctx.alpha() - self.ctx.kappa()
                 ))
             })?;
-        let mut extra = 0;
+        let mut extra = 0usize;
         for len in lens {
             if len == 0 {
                 return Err(Error::Shape("an empty vector cannot be committed".into()));
             }
-            extra += len.div_ceil(self.ctx.d_over_k()) + 1;
+            extra = extra
+                .checked_add(len.div_ceil(self.ctx.d_over_k()) + 1)
+                .filter(|rows| *rows <= 1 << MAX_TABLE_VARS)
+                .ok_or_else(too_large)?;
         }
         best_layout(
             &self.ctx.choices,
@@ -3085,6 +3169,7 @@ impl<const K: usize> HachiPcs<K> {
         let targets = [proof.ring_value.clone(), r0.clone(), r1.clone()];
         check_polys(ctx, "ring values", &targets, 3)?;
         let layout = self.merged_layout(vars, [weights[0].len(), weights[1].len()])?;
+        self.expect_iterations(layout, Reduction::Merged, proof)?;
         let (b, a, v) = self.ring_weights(&layout, point)?;
         let one = ctx.ring.monomial(0);
         let vector_weights = [

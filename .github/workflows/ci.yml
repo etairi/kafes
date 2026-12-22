@@ -28,8 +28,9 @@ jobs:
           toolchain: stable
           components: rustfmt
       - run: cargo fmt --all --check
-      # The fuzz targets are a workspace of their own (greyhound/fuzz).
+      # The fuzz targets are workspaces of their own (greyhound/fuzz and hachi/fuzz).
       - run: cargo fmt --all --check --manifest-path greyhound/fuzz/Cargo.toml
+      - run: cargo fmt --all --check --manifest-path hachi/fuzz/Cargo.toml
 
   clippy:
     strategy:
@@ -105,8 +106,9 @@ jobs:
           toolchain: stable
       - run: cargo bench --locked --workspace --no-run
 
-  # The fuzz targets of kafes-greyhound's decoders and verifiers (greyhound/fuzz), built with
-  # AddressSanitizer, debug assertions and overflow checks, and run for a minute each.
+  # The fuzz targets of kafes-greyhound's and kafes-hachi's decoders, verifiers and parameters
+  # (greyhound/fuzz and hachi/fuzz), built with AddressSanitizer, debug assertions and overflow
+  # checks, and run for a minute each.
   fuzz:
     runs-on: ubuntu-latest
     steps:
@@ -115,8 +117,14 @@ jobs:
         with:
           toolchain: nightly
       - run: cargo install cargo-fuzz --locked
-      - name: Each target for a minute
+      - name: Each target of kafes-greyhound for a minute
         working-directory: greyhound
+        run: |
+          for t in $(cargo +nightly fuzz list); do
+            cargo +nightly fuzz run "$t" -- -max_total_time=60 -timeout=120 -rss_limit_mb=4096
+          done
+      - name: Each target of kafes-hachi for a minute
+        working-directory: hachi
         run: |
           for t in $(cargo +nightly fuzz list); do
             cargo +nightly fuzz run "$t" -- -max_total_time=60 -timeout=120 -rss_limit_mb=4096

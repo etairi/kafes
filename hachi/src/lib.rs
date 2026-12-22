@@ -30,7 +30,9 @@
 //!     commits a polynomial over $\mathbb F_{q^K}$ ($d/K$ digits per ring element, without
 //!     re-decomposition), and reduces its claim exactly by Theorem 2, without partial evaluations
 //!     ([`iteration`]). **Deviation:** the paper's Section 4.5 sends partial evaluations of the
-//!     next witness and checks them by two linear combinations, as its Section 3.2 does,
+//!     next witness and checks them by the same two linear combinations as its Section 3.2 (its
+//!     Eq. (24) and (26)), which do not bind them: Akita's argument for Section 3.2 (Appendix
+//!     J.1) applies to them unchanged, our reading,
 //!   - the last witness is sent in the clear.
 //! - **Fiat-Shamir** on a framed transcript that absorbs the parameters, the commitment, the
 //!   point and the value, starting from a caller-supplied context.
@@ -49,13 +51,22 @@
 //!   in the clear, one opening at a time or several claims in one proof (`pcs`, "Tail").
 //!   `greyhound_tail` (feature `greyhound`, on by default) puts kafes-greyhound's tail behind it.
 //!
-//! **Not implemented:**
-//! - **Secure parameters.** [`HachiChoices::toy`] and [`HachiChoices::toy_hiding`] are test
-//!   parameters.
+//! - **Security levels** ([`security`]): 128 bits ([`Security::bits128`], the default) and 100
+//!   bits ([`Security::bits100`]). Choices with a level ([`HachiChoices::security`]) keep every
+//!   schedule to it: Module-SIS of every matrix by the Lattice Estimator, a knowledge error of at
+//!   most $2^{-\lambda}$ for a whole opening, and with masks Module-LWE of their rank by the
+//!   Lattice Estimator and their statistical errors. The rules pick the choices with the smallest
+//!   proof at a level: [`HachiChoices::derive`] without a tail, `greyhound_tail::GreyhoundTail::derive`
+//!   with the Greyhound tail (choices and tail together, proofs of 66 to 136 KB), and
+//!   [`HachiChoices::derive_hiding`] with masks (`docs/parameters.md`).
+//!   `greyhound_tail::GreyhoundTail::for_opening` gives the Greyhound tail of the smallest proof for
+//!   given choices. [`HachiChoices::toy`] and [`HachiChoices::toy_hiding`] are test parameters with
+//!   no level.
 //!
 //! ## Modules
 //!
 //! - [`params`]: the choices, layouts and the schedule of iterations.
+//! - [`security`]: the security levels and the rule that derives choices at a level.
 //! - [`commit`]: the context and the inner-outer commitment.
 //! - [`relation`]: the linear relation of an iteration and its ring switching.
 //! - [`sumcheck`]: the range and linear sumchecks.
@@ -80,6 +91,7 @@ pub mod params;
 pub mod partials;
 pub mod pcs;
 pub mod relation;
+pub mod security;
 pub mod sumcheck;
 pub mod table;
 pub mod tail;
@@ -87,6 +99,7 @@ pub mod tail;
 pub use error::{Error, Result, VerifyError};
 pub use params::{HachiChoices, Hiding, Layout, Schedule};
 pub use pcs::{BatchOpening, Commitment, FinalWitness, HachiPcs, Proof, State, VERSION};
+pub use security::{Security, Shape};
 pub use tail::{Tail, TailMode};
 
 // The README's example, compiled and run as a doctest, so that CI checks it.

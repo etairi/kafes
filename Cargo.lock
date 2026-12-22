@@ -610,10 +610,13 @@ dependencies = [
 name = "kafes-hachi"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "kafes-greyhound",
  "kafes-math",
  "kafes-sampling",
  "kafes-transcript",
+ "num-bigint",
+ "proptest",
  "rand",
  "rayon",
  "sha2",

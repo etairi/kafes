@@ -915,10 +915,18 @@ fn unusable_parameters_are_refused() {
             ..toy.clone()
         }
     ));
-    assert!(!refused(
+    // The tables keep digits in bytes: bases up to 256 (`params::MAX_BASE`).
+    assert!(refused(
         Q,
         HachiChoices {
             b: Q,
+            ..toy.clone()
+        }
+    ));
+    assert!(!refused(
+        Q,
+        HachiChoices {
+            b: kafes_hachi::params::MAX_BASE,
             ..toy.clone()
         }
     ));

@@ -1,0 +1,54 @@
+# Fuzz targets of kafes-hachi's decoders, verifier and parameters, for cargo-fuzz on a nightly
+# compiler (docs/testing.md):
+#
+#   cd hachi && cargo +nightly fuzz run proof_mutation -- -max_total_time=600
+#
+# Not part of the package (its include list) nor of the workspace: its own workspace, its own
+# lockfile, started from the workspace's so that it builds the same versions.
+[package]
+name = "kafes-hachi-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kafes-hachi = { path = ".." }
+kafes-math = { path = "../../math" }
+
+[[bin]]
+name = "commitment_words"
+path = "fuzz_targets/commitment_words.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proof_words"
+path = "fuzz_targets/proof_words.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proof_mutation"
+path = "fuzz_targets/proof_mutation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "choices"
+path = "fuzz_targets/choices.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1

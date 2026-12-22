@@ -25,7 +25,7 @@
 //! proof to the whole opening. Single mode proves under it, and batched mode under
 //! [`batch_context`] of the claims' contexts in order.
 //!
-//! **The stub** (`StubTail`, with the feature `stub-tail` or in this crate's tests) commits by a
+//! **The stub** (`StubTail`, in this crate's tests only) commits by a
 //! SHAKE digest and proves by sending the tables: a stand-in that tests the plumbing, neither
 //! succinct nor hiding.
 
@@ -284,11 +284,11 @@ pub(crate) fn check_words(what: &str, count: usize, expected: usize) -> Result<(
     Ok(())
 }
 
-#[cfg(any(test, feature = "stub-tail"))]
+#[cfg(test)]
 pub use stub::StubTail;
 
 /// The stub tail of the tests (module documentation, "The stub").
-#[cfg(any(test, feature = "stub-tail"))]
+#[cfg(test)]
 mod stub {
     use super::{Tail, TailClaim, TailOpening, TailProverClaim};
     use crate::iteration::table_eval;

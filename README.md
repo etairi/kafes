@@ -11,7 +11,7 @@ Fiat-Shamir transcript:
 | Crate | Contents | Release |
 |---|---|---|
 | [`kafes-greyhound`](greyhound) | Greyhound (Nguyen and Seiler, CRYPTO 2024, ePrint 2024/1293): commitments to polynomials over ℤ<sub>*q*</sub>, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by [jali](https://github.com/etairi/jali) | [![crates.io](https://img.shields.io/crates/v/kafes-greyhound.svg)](https://crates.io/crates/kafes-greyhound) [![docs.rs](https://docs.rs/kafes-greyhound/badge.svg)](https://docs.rs/kafes-greyhound) |
-| [`kafes-hachi`](hachi) | Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156): commitments to multilinear polynomials and vectors over 𝔽<sub>*q*<sup>*K*</sup></sub> and to multilinear polynomials over ℤ<sub>*q*</sub>, recursive evaluation proofs, optional masks, and Greyhound as an optional tail. Test parameters only | [![crates.io](https://img.shields.io/crates/v/kafes-hachi.svg)](https://crates.io/crates/kafes-hachi) [![docs.rs](https://docs.rs/kafes-hachi/badge.svg)](https://docs.rs/kafes-hachi) |
+| [`kafes-hachi`](hachi) | Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156): commitments to multilinear polynomials and vectors over 𝔽<sub>*q*<sup>*K*</sup></sub> and to multilinear polynomials over ℤ<sub>*q*</sub>, recursive evaluation proofs, optional masks, and Greyhound as an optional tail, at security levels of 128 and 100 bits with rules that derive the parameters | [![crates.io](https://img.shields.io/crates/v/kafes-hachi.svg)](https://crates.io/crates/kafes-hachi) [![docs.rs](https://docs.rs/kafes-hachi/badge.svg)](https://docs.rs/kafes-hachi) |
 | [`kafes-math`](math) | modulus-generic arithmetic: ℤ<sub>*q*</sub> for a runtime prime *q*, exact products in *R*<sub>*q*</sub> = ℤ<sub>*q*</sub>\[*X*\]/(*X*<sup>*d*</sup> + 1), gadget decompositions, 𝔽<sub>*q*<sup>*k*</sup></sub> in Hachi's subfield basis, *R*<sub>*q*</sub><sup>*H*</sup> and the maps between field and ring | [![crates.io](https://img.shields.io/crates/v/kafes-math.svg)](https://crates.io/crates/kafes-math) [![docs.rs](https://docs.rs/kafes-math/badge.svg)](https://docs.rs/kafes-math) |
 | [`kafes-sampling`](sampling) | a SHAKE128 PRG, exact uniform and short samplers, ℓ<sub>1</sub>-ball challenges, matrices expanded from a seed, uniform rejection sampling and discrete Gaussians | [![crates.io](https://img.shields.io/crates/v/kafes-sampling.svg)](https://crates.io/crates/kafes-sampling) [![docs.rs](https://docs.rs/kafes-sampling/badge.svg)](https://docs.rs/kafes-sampling) |
 | [`kafes-transcript`](transcript) | a framed, domain-separated Fiat-Shamir transcript on SHAKE128 | [![crates.io](https://img.shields.io/crates/v/kafes-transcript.svg)](https://crates.io/crates/kafes-transcript) [![docs.rs](https://docs.rs/kafes-transcript/badge.svg)](https://docs.rs/kafes-transcript) |
@@ -31,8 +31,8 @@ Every crate follows the same rules:
   The other crates forbid it.
 - CI checks the formatting, Clippy, the documentation, the packages, the benchmarks' build and
   the tests on Linux (x86-64 and arm64), macOS and Windows, with Rust 1.95 and the latest stable
-  Rust, and runs the fuzz targets of the decoders and verifiers (`greyhound/fuzz`), on every push
-  and weekly.
+  Rust, and runs the fuzz targets of the decoders, verifiers and parameters (`greyhound/fuzz` and
+  `hachi/fuzz`), on every push and weekly.
 
 Not audited. Vulnerabilities are reported as [`SECURITY.md`](SECURITY.md) describes. Interfaces
 and proof formats may change before 1.0.
