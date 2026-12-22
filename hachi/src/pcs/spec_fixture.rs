@@ -359,7 +359,10 @@ fn the_masked_spec_fixture_is_current() {
     if std::env::var_os("KAFES_HACHI_WRITE_FIXTURES").is_some() {
         std::fs::write(&path, &text).unwrap();
     }
-    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    // A checkout on Windows can turn the file's line ends into CRLF, which the comparison ignores.
+    let committed = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     assert!(
         committed == text,
         "{} differs from what the code computes: rerun with KAFES_HACHI_WRITE_FIXTURES=1, then the Sage check",
