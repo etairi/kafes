@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-        crate: [kafes-greyhound, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
+        crate: [kafes-greyhound, kafes-hachi, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -54,7 +54,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
         toolchain: ["1.95", stable]
-        crate: [kafes-greyhound, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
+        crate: [kafes-greyhound, kafes-hachi, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -76,6 +76,7 @@ jobs:
       - run: cargo doc --locked --no-deps
       # With the KaTeX header, as on docs.rs.
       - run: cargo docs-greyhound
+      - run: cargo docs-hachi
       - run: cargo docs-math
       - run: cargo docs-sampling
       - run: cargo docs-simd

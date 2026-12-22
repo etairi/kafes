@@ -1,0 +1,49 @@
+[package]
+name = "kafes-hachi"
+version = "0.1.0"
+description = "Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156): commitments to multilinear polynomials and vectors over extension fields of a prime field, recursive evaluation proofs, optional masks, and Greyhound as an optional tail"
+documentation = "https://docs.rs/kafes-hachi"
+readme = "README.md"
+keywords = ["lattice", "pcs", "hachi", "commitment", "post-quantum"]
+categories = ["cryptography"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+include = [
+    "/src",
+    "/tests",
+    "/examples",
+    "/docs/katex-header.html",
+    "/docs/*.md",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/NOTICE",
+]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
+
+[features]
+default = ["greyhound"]
+# Greyhound with LaBRADOR as the tail of the openings (`greyhound_tail`), from kafes-greyhound.
+greyhound = ["dep:kafes-greyhound"]
+# The stub tail (`tail::StubTail`), for the tests of other crates: a SHAKE digest as the
+# commitment and the tables as the proof, neither succinct nor hiding.
+stub-tail = []
+
+[dependencies]
+kafes-math.workspace = true
+kafes-sampling.workspace = true
+kafes-transcript.workspace = true
+kafes-greyhound = { workspace = true, optional = true }
+rand.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# For the pinned outputs.
+sha2.workspace = true

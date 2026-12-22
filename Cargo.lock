@@ -607,6 +607,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kafes-hachi"
+version = "0.1.0"
+dependencies = [
+ "kafes-greyhound",
+ "kafes-math",
+ "kafes-sampling",
+ "kafes-transcript",
+ "rand",
+ "rayon",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "kafes-math"
 version = "0.1.1"
 dependencies = [

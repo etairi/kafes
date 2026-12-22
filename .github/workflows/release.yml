@@ -1,14 +1,15 @@
 # Publishes a release of one crate to crates.io when its tag is pushed, through crates.io's trusted
 # publishing, with no token stored in the repository: crates.io trusts this workflow of this
-# repository in the environment `crates-io`, for each of the five crates, and hands the job a token
+# repository in the environment `crates-io`, for each of the six crates, and hands the job a token
 # that the job revokes when it ends. The tag `kafes-<crate>-vX.Y.Z` publishes kafes-<crate>
 # at version X.Y.Z, and only if the crate's Cargo.toml has that version, its CHANGELOG.md has an
 # entry for it dated the day of publication (UTC, the date crates.io shows), the commit is on
 # `main` with CI passed on it, and no version of the crate went out earlier the same day in
 # Pacific time (one release of a crate a day).
 #
-# The crates depend on one another (kafes-greyhound on kafes-math, kafes-sampling and
-# kafes-transcript, and the latter two on kafes-simd), and `cargo publish` builds a crate
+# The crates depend on one another (kafes-hachi on kafes-greyhound, kafes-math, kafes-sampling
+# and kafes-transcript, kafes-greyhound on the last three, and kafes-sampling and
+# kafes-transcript on kafes-simd), and `cargo publish` builds a crate
 # against crates.io: a crate whose new version needs a new version of another is released after
 # that one, with its Cargo.toml asking for it.
 #

@@ -3,6 +3,7 @@
 # vector kernels.
 #
 # greyhound    Greyhound (Nguyen and Seiler, CRYPTO 2024) with the LaBRADOR proof by jali
+# hachi        Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156), with optional masks and tail
 # math         modulus-generic arithmetic: Z_q for a runtime prime q, exact R_q products,
 #              gadget decompositions, F_{q^k} in Hachi's subfield basis, R_q^H, Tr_H, psi, E
 # sampling     PRG, uniform and short samplers, l1-ball challenges, seeded matrices, rejection
@@ -11,7 +12,7 @@
 # simd         the only unsafe code: vector kernels chosen at run time (Keccak on several states)
 [workspace]
 resolver = "3"
-members = ["greyhound", "math", "sampling", "simd", "transcript"]
+members = ["greyhound", "hachi", "math", "sampling", "simd", "transcript"]
 
 # Each crate has its own version, CHANGELOG.md and release tag kafes-<crate>-vX.Y.Z.
 [workspace.package]
@@ -38,6 +39,7 @@ serde_json = "1"
 sha2 = "0.10"
 shake = "0.1"
 thiserror = "2"
+kafes-greyhound = { path = "greyhound", version = "0.2.0" }
 kafes-math = { path = "math", version = "0.1.0" }
 kafes-sampling = { path = "sampling", version = "0.1.0" }
 kafes-simd = { path = "simd", version = "0.1.0" }

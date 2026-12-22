@@ -1,0 +1,21 @@
+kafes-hachi
+Copyright 2026 Erkan Tairi
+
+This crate implements Hachi (Ngoc Khanh Nguyen, George O'Rourke and Jiapeng Zhang, "Hachi:
+Efficient Lattice-Based Multilinear Polynomial Commitments over Extension Fields", Cryptology
+ePrint Archive 2026/156). It started from the authors' public prototype in Rust, which the paper
+links in its Section 5: https://github.com/georgeorourke/hachi-pcs. The prototype, built on
+arkworks and tfhe-ntt, commits to multilinear polynomials over Z_q and proves one evaluation,
+with one iteration over q = 2^32 - 99 and points in the base field. This crate, on the
+arithmetic of the kafes crates, generalises and completes it, and contains none of the
+prototype's source code. The crate documentation (src/lib.rs, and the modules it names) states
+what it implements and where it deviates from the paper.
+
+The prototype states no license: its repository has no license file, and neither its Cargo.toml
+nor its README names one. As this crate contains none of its code, no license is inherited from
+it. The MIT license of this crate covers the work of this repository.
+
+The arithmetic, the samplers and the transcript are those of the kafes crates kafes-math,
+kafes-sampling and kafes-transcript (MIT), dependencies, whose NOTICE files list the works they
+are ported from. The tail of the module greyhound_tail is that of kafes-greyhound, a dependency
+of the feature greyhound.
