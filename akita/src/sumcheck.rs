@@ -123,16 +123,19 @@ impl<const K: usize> Summand<K> {
     }
 
     /// The tables $f_i$.
+    #[cfg(test)]
     pub(crate) fn tables(&self) -> &[Vec<Ext<K>>] {
         &self.tables
     }
 
     /// The terms.
+    #[cfg(test)]
     pub(crate) fn terms(&self) -> &[Term<K>] {
         &self.terms
     }
 
     /// $p(\mathbf x)$ at the Boolean point of address `x`.
+    #[cfg(test)]
     pub(crate) fn value(&self, field: &Fqk<K>, x: usize) -> Ext<K> {
         let values: Vec<Ext<K>> = self.tables.iter().map(|t| t[x]).collect();
         combine(field, &self.terms, &values).expect("the factors name tables (checked by new)")
@@ -424,6 +427,34 @@ pub(crate) fn prove<const K: usize, H: Hooks<K>>(
     claim: &Ext<K>,
     summand: Summand<K>,
 ) -> Result<(Proof<K>, Opening<K>)> {
+    prove_with(field, hooks, shape, claim, summand, true)
+}
+
+/// [`prove`] without the checks of the claim: the round messages are those of the tables, whatever
+/// the claim. This is what a prover of a false claim sends when it plays the rounds honestly,
+/// which the tests of the protocol use to show that the verifier rejects it.
+///
+/// # Errors
+/// As [`prove`], except [`Error::Protocol`].
+pub(crate) fn prove_relaxed<const K: usize, H: Hooks<K>>(
+    field: &Fqk<K>,
+    hooks: &mut H,
+    shape: &Shape<K>,
+    claim: &Ext<K>,
+    summand: Summand<K>,
+) -> Result<(Proof<K>, Opening<K>)> {
+    prove_with(field, hooks, shape, claim, summand, false)
+}
+
+/// [`prove`], with the checks of the claim if `strict`.
+fn prove_with<const K: usize, H: Hooks<K>>(
+    field: &Fqk<K>,
+    hooks: &mut H,
+    shape: &Shape<K>,
+    claim: &Ext<K>,
+    summand: Summand<K>,
+    strict: bool,
+) -> Result<(Proof<K>, Opening<K>)> {
     shape.check(field)?;
     if summand.variables() != shape.rounds {
         return Err(Error::Shape(format!(
@@ -468,7 +499,7 @@ pub(crate) fn prove<const K: usize, H: Hooks<K>>(
                 )
             }
         };
-        if total != running {
+        if strict && total != running {
             return Err(Error::Protocol(format!(
                 "round {j}: the round polynomial does not give the running claim (a false claim)"
             )));
@@ -498,7 +529,7 @@ pub(crate) fn prove<const K: usize, H: Hooks<K>>(
         rounds.push(message);
     }
     let evaluations: Vec<Ext<K>> = tables.iter().map(|t| t[0]).collect();
-    if combine(field, &terms, &evaluations)? != running {
+    if strict && combine(field, &terms, &evaluations)? != running {
         return Err(Error::Protocol(
             "the summand at the point is not the reduced claim (a false claim)".into(),
         ));

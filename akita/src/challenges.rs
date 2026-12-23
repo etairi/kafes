@@ -128,9 +128,9 @@ impl<R: Rng + ?Sized> Draw for FromRng<'_, R> {
 }
 
 /// A family of sparse signed challenges in $\mathcal R_d$: exactly $n_1$ coefficients $\pm 1$ and
-/// $n_2$ coefficients $\pm 2$ (module documentation).
+/// $n_2$ coefficients $\pm 2$, the rest zero, drawn uniformly (paper, Section 3.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Family {
+pub struct Family {
     d: usize,
     ones: usize,
     twos: usize,
@@ -138,7 +138,7 @@ pub(crate) struct Family {
 
 /// $d = 64$, $(n_1, n_2) = (31, 10)$: the subring family of the packing folds (paper, Section 13.2),
 /// $|C| \approx 2^{128.088}$.
-pub(crate) const D64: Family = Family {
+pub const D64: Family = Family {
     d: 64,
     ones: 31,
     twos: 10,
@@ -146,7 +146,7 @@ pub(crate) const D64: Family = Family {
 
 /// $d = 64$, $(n_1, n_2) = (31, 11)$: the base family of the filter of Table 12 at $\Gamma = 18$,
 /// $|C_0| \approx 2^{130.152}$.
-pub(crate) const D64_L2: Family = Family {
+pub const D64_L2: Family = Family {
     d: 64,
     ones: 31,
     twos: 11,
@@ -154,35 +154,35 @@ pub(crate) const D64_L2: Family = Family {
 
 /// $d = 128$, $(n_1, n_2) = (31, 0)$: the 128-dimensional family (Section 13.2) and the base family
 /// of the filter of Table 12 at $\Gamma = 13$, $|C| \approx 2^{129.621}$.
-pub(crate) const D128: Family = Family {
+pub const D128: Family = Family {
     d: 128,
     ones: 31,
     twos: 0,
 };
 
 /// $d = 256$, $(n_1, n_2) = (23, 0)$, $|C| \approx 2^{131.078}$ (the reference's ladder).
-pub(crate) const D256: Family = Family {
+pub const D256: Family = Family {
     d: 256,
     ones: 23,
     twos: 0,
 };
 
 /// $d = 512$, $(n_1, n_2) = (19, 0)$, $|C| \approx 2^{132.757}$ (the reference's ladder).
-pub(crate) const D512: Family = Family {
+pub const D512: Family = Family {
     d: 512,
     ones: 19,
     twos: 0,
 };
 
 /// $d = 1024$, $(n_1, n_2) = (16, 0)$, $|C| \approx 2^{131.580}$ (the reference's ladder).
-pub(crate) const D1024: Family = Family {
+pub const D1024: Family = Family {
     d: 1024,
     ones: 16,
     twos: 0,
 };
 
 /// $d = 2048$, $(n_1, n_2) = (14, 0)$, $|C| \approx 2^{131.593}$ (the reference's ladder).
-pub(crate) const D2048: Family = Family {
+pub const D2048: Family = Family {
     d: 2048,
     ones: 14,
     twos: 0,
@@ -200,7 +200,7 @@ impl Family {
     ///
     /// # Errors
     /// [`Error::Parameter`] unless $d$ is a power of two in $\[4, 4096\]$ and $1 \le n_1 + n_2 \le d$.
-    pub(crate) fn new(d: usize, ones: usize, twos: usize) -> Result<Self> {
+    pub fn new(d: usize, ones: usize, twos: usize) -> Result<Self> {
         if !d.is_power_of_two() || !(4..=MAX_RING_DEGREE).contains(&d) {
             return Err(Error::Parameter(format!(
                 "a challenge ring degree of {d} is not a power of two in [4, {MAX_RING_DEGREE}]"
@@ -215,32 +215,32 @@ impl Family {
     }
 
     /// The ring degree $d$.
-    pub(crate) fn degree(&self) -> usize {
+    pub fn degree(&self) -> usize {
         self.d
     }
 
     /// $n_1$, the coefficients $\pm 1$.
-    pub(crate) fn ones(&self) -> usize {
+    pub fn ones(&self) -> usize {
         self.ones
     }
 
     /// $n_2$, the coefficients $\pm 2$.
-    pub(crate) fn twos(&self) -> usize {
+    pub fn twos(&self) -> usize {
         self.twos
     }
 
     /// $s = n_1 + n_2$, the nonzero coefficients.
-    pub(crate) fn weight(&self) -> usize {
+    pub fn weight(&self) -> usize {
         self.ones + self.twos
     }
 
     /// $\omega = \lVert c \rVert_1 = n_1 + 2 n_2$, the same for every member.
-    pub(crate) fn l1(&self) -> u64 {
+    pub fn l1(&self) -> u64 {
         (self.ones + 2 * self.twos) as u64
     }
 
     /// $\lVert c \rVert_\infty$, the same for every member: 2 if $n_2 > 0$, else 1.
-    pub(crate) fn linf(&self) -> u64 {
+    pub fn linf(&self) -> u64 {
         if self.twos > 0 { 2 } else { 1 }
     }
 

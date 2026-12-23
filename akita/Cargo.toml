@@ -1,7 +1,7 @@
 [package]
 name = "kafes-akita"
 version = "0.1.0"
-description = "Akita (Dao et al., ePrint 2026/1983), first parts: the opening field over the 32-bit prime 2^32 - 99, a sum-check engine with the paper's two message formats, and the sparse fold challenges with their operator-norm filter"
+description = "Akita (Dao et al., ePrint 2026/1983) over the 32-bit prime 2^32 - 99: commitments, folds and the terminal of the polynomial commitment, proved and verified end to end, without a parameter rule yet"
 documentation = "https://docs.rs/kafes-akita"
 keywords = ["lattice", "pcs", "akita", "sumcheck", "post-quantum"]
 categories = ["cryptography"]
@@ -13,8 +13,8 @@ repository.workspace = true
 
 [features]
 default = ["parallel"]
-# Rayon's threads for the sum-check rounds, the multilinear tables and the fold challenges.
-# Without it everything runs on the calling thread, with the same results.
+# Rayon's threads for the sum-check rounds, the multilinear tables, the commitments and the fold
+# challenges. Without it everything runs on the calling thread, with the same results.
 parallel = ["kafes-math/parallel"]
 
 [dependencies]

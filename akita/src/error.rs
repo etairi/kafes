@@ -45,6 +45,17 @@ pub enum VerifyError {
     Error(#[from] Error),
 }
 
+impl VerifyError {
+    /// The error with `place` (a fold, the terminal) before its message.
+    pub(crate) fn at(self, place: &str) -> Self {
+        match self {
+            Self::Malformed(m) => Self::Malformed(format!("{place}: {m}")),
+            Self::Check(m) => Self::Check(format!("{place}: {m}")),
+            other => other,
+        }
+    }
+}
+
 impl From<kafes_math::Error> for VerifyError {
     fn from(e: kafes_math::Error) -> Self {
         Self::Error(Error::Math(e))

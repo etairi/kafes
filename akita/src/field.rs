@@ -92,6 +92,11 @@ pub(crate) fn decode<const K: usize>(field: &Fqk<K>, bytes: &[u8]) -> Option<Ext
     Some(Ext(out))
 }
 
+/// The base-field element with the signed value `x`, in $E$.
+pub(crate) fn from_i64<const K: usize>(field: &Fqk<K>, x: i64) -> Ext<K> {
+    field.from_base(field.zq().from_i64(x))
+}
+
 /// Whether every coordinate of `x` is below $q$, the form that [`decode`] returns.
 pub(crate) fn is_canonical<const K: usize>(field: &Fqk<K>, x: &Ext<K>) -> bool {
     x.0.iter().all(|c| *c < field.modulus())

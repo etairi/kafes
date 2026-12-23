@@ -57,6 +57,17 @@ impl Fs {
             .append_message(label, &field::encode(field, xs));
     }
 
+    /// Absorbs residues modulo `q` under `label`, each in [`field::coordinate_bytes`] bytes
+    /// little-endian (the canonical encoding of the base field).
+    pub(crate) fn absorb_residues(&mut self, label: &[u8], q: u64, xs: &[u64]) {
+        let width = field::coordinate_bytes(q);
+        let mut bytes = Vec::with_capacity(xs.len() * width);
+        for x in xs {
+            bytes.extend_from_slice(&(x % q).to_le_bytes()[..width]);
+        }
+        self.transcript.append_message(label, &bytes);
+    }
+
     /// `count` elements uniform in $E$, drawn under `label` (module documentation).
     ///
     /// # Errors
