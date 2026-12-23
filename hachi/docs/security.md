@@ -120,6 +120,36 @@ Against these levels, the paper's parameters (Section 5.1: *q* = 2<sup>32</sup> 
 *d* = 1024, *b* = 16, ω = 16, heights 1) are a 100-bit set: the ring switching alone loses
 2<sup>−117</sup> in 𝔽<sub>*q*<sup>4</sup></sub>, which has 2<sup>128</sup> elements.
 
+## Known issue: the shape of the reduced basis
+
+The Module-SIS table behind the levels (`tools/sis_bounds.py`) costs the lattice attack with the
+Lattice Estimator's default model of a reduced basis, the geometric series assumption (GSA), and
+takes the least cost over at most 8*N* columns for *N* rows. Under the GSA a wider attack costs
+more, so the table holds for a matrix of any width. The same estimator (commit 6876cd0) has a
+second model, the LGSA (`red_shape_model="lgsa"`), for the L-shaped profile of reduced q-ary bases,
+under which a wider attack can cost less, since the unit vectors at the end of the basis stay
+short. Costed with it (ADPS16 classical, `SIS.lattice.cost_zeta` with no ignored columns, the
+least over the number of columns up to the matrix's own width, the real modulus), the binding of
+**A** in some of the choices of the benchmarks falls below the level:
+
+| choices (`docs/performance.md`) | **A**: rows, bound, columns | GSA | LGSA | level |
+|---|---|---|---|---|
+| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 20 variables, first iteration | 768, 1,572,768, 524,288 | 104.5 | 72.1 | 100 |
+| the same, second iteration | 768, 1,572,768, 262,144 | 104.5 | 75.9 | 100 |
+| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 16 variables, with the tail | 768, 480,480, 262,144 | 127.3 | 92.0 | 100 |
+| 128 bits, 2<sup>32</sup> − 99, *K* = 8, 20 variables, with the tail | 1,024, 3,595,008, 720,896 | 134.9 | 96.1 | 128 |
+| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, first iteration | 768, 8,668,096, 786,432 | 138.7 | 100.5 | 128 |
+| the same, second iteration | 768, 8,668,096, 262,144 | 138.7 | 107.2 | 128 |
+| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, with the tail | 768, 4,643,552, 1,048,576 | 152.1 | 107.5 | 128 |
+
+The costs are log<sub>2</sub> of the core-SVP cost. Every **B** and **D** of these choices stays
+above its level under the LGSA at its own width, and so does every other **A** of the twelve
+choices, one of them barely (128 bits, 2<sup>48</sup> − 59, *K* = 4, 16 variables: 128.8). Both
+models are heuristics about reduced bases, and the LGSA, which follows the profile that wide q-ary
+lattices have, is the more conservative one here. Choices for other sizes may fall below their
+level too. The next minor release derives the levels under the LGSA with each matrix's width, and
+until then the 128 and 100-bit levels of large polynomials are not established.
+
 ## Deviations from the paper that bear on security
 
 The crate documentation (`src/lib.rs`) lists every deviation. Those that bear on security:

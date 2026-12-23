@@ -87,6 +87,15 @@ The crate documentation states each deviation where it is made:
 
 ## Security
 
+**Security note.** The levels of this version rate Module-SIS in the infinity norm with the Lattice
+Estimator's default model of a reduced basis (GSA), over at most 8 times as many columns as rows.
+Under the estimator's LGSA model, whose cost falls as a matrix gets wider, the binding of **A** in
+some of the rules' choices costs less than their level at the matrices' real widths: down to 72
+bits at the 100-bit level and 96 bits at the 128-bit level for polynomials in 20 variables
+([docs/security.md](https://github.com/etairi/kafes/blob/main/hachi/docs/security.md#known-issue-the-shape-of-the-reduced-basis)
+lists them). Until the next minor release, which derives the levels under LGSA with the matrices'
+widths, treat the 128 and 100-bit levels of large polynomials as unverified.
+
 Three rules pick the choices with the smallest proof at a level of 128 bits
 (`Security::bits128()`) or 100 bits (`Security::bits100()`): `HachiChoices::derive` without a
 tail, `GreyhoundTail::derive` with Greyhound as the tail (the choices and the tail together), and

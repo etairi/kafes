@@ -3,10 +3,18 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [0.2.1] - 2026-12-24
+## [Unreleased]
 
 Choices, commitments, proofs and statements are those of 0.2.0, byte for byte. It needs
 kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.2 and kafes-simd 0.2.
+
+### Security
+
+- The levels of 0.2.0 rate Module-SIS with the Lattice Estimator's default model of a reduced
+  basis (GSA). Under its LGSA model, at the matrices' real widths, the binding of **A** in some
+  choices for polynomials in 20 variables costs less than the level, down to 72 bits at 100 bits
+  and 96 bits at 128 bits (`docs/security.md`). A minor release will derive the levels under the
+  LGSA with each matrix's width.
 
 ### Added
 
