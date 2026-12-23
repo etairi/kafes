@@ -139,3 +139,8 @@ pub use schedule::{Level, Schedule, Terminal};
 
 /// The modulus $q = p_{32} = 2^{32} - 99$ of the base field.
 pub const MODULUS: u64 = field::P32;
+
+// The README's example, compiled and run as a doctest, so that CI checks it.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

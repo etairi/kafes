@@ -10,10 +10,10 @@
 //!
 //! The construction is ported from the reference implementation of Akita
 //! (github.com/LayerZero-Labs/akita at commit c0cb822f28b7b9efe85b1924b029d36e13cdf516, file
-//! crates/akita-challenges/src/sampler/op_norm.rs, `build_tables` and the functions it calls,
-//! lines 414 to 623), which is licensed under Apache-2.0 OR MIT and used here under the MIT
-//! License, Copyright (c) 2025 a16z. The tests pin the digest of the tables that the reference's
-//! own code gives.
+//! crates/akita-challenges/src/sampler/op_norm.rs, `build_tables` and the functions it calls at
+//! lines 412 to 623, and the constants at lines 47 to 56), which is licensed under Apache-2.0 OR
+//! MIT and used here under the MIT License, Copyright (c) 2025 a16z. The tests pin the digest of
+//! the tables that the reference's own code gives.
 
 use crate::{Error, Result};
 

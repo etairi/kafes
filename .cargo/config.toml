@@ -1,4 +1,6 @@
 [alias]
+# The API documentation of kafes-akita with KaTeX formulas, as on docs.rs.
+docs-akita = ["rustdoc", "-p", "kafes-akita", "--lib", "--", "--html-in-header", "akita/docs/katex-header.html"]
 # The API documentation of kafes-greyhound with KaTeX formulas, as on docs.rs.
 docs-greyhound = ["rustdoc", "-p", "kafes-greyhound", "--lib", "--", "--html-in-header", "greyhound/docs/katex-header.html"]
 # The API documentation of kafes-hachi with KaTeX formulas, as on docs.rs.

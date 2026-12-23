@@ -76,6 +76,7 @@ jobs:
           targets: aarch64-unknown-linux-gnu, aarch64-apple-darwin
       - run: cargo doc --locked --no-deps
       # With the KaTeX header, as on docs.rs.
+      - run: cargo docs-akita
       - run: cargo docs-greyhound
       - run: cargo docs-hachi
       - run: cargo docs-jindo

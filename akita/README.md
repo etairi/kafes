@@ -1,0 +1,139 @@
+# kafes-akita
+
+[![crates.io](https://img.shields.io/crates/v/kafes-akita.svg)](https://crates.io/crates/kafes-akita)
+[![docs.rs](https://docs.rs/kafes-akita/badge.svg)](https://docs.rs/kafes-akita)
+[![CI](https://github.com/etairi/kafes/actions/workflows/ci.yml/badge.svg)](https://github.com/etairi/kafes/actions/workflows/ci.yml)
+![MSRV 1.95](https://img.shields.io/badge/rustc-1.95+-blue.svg)
+![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+
+The lattice-based multilinear polynomial commitment scheme Akita of Dao, Bodaghi, Khajehpour,
+Vitto, Badakhshan, Georghiades, Liu, Zhang and Thaler (Cryptology ePrint Archive 2026/1983) in
+Rust, on the kafes crates. It commits to multilinear polynomials over 𝔽<sub>*q*</sub> through
+their evaluations on the Boolean hypercube and opens them at points of *E* =
+𝔽<sub>*q*<sup>4</sup></sub>, for *q* = 2<sup>32</sup> − 99, the 32-bit profile of the paper's
+evaluation: folds after Hachi's, with a range check by a product tree and one fused sum-check
+each, run down to a terminal that reveals the last response. Compressed levels shrink a
+commitment to 128 bytes. The crate follows the paper with kafes' own Fiat-Shamir transcript and
+SHAKE128 streams, and is not byte-compatible with the paper's reference implementation
+([LayerZero-Labs/akita](https://github.com/LayerZero-Labs/akita)).
+
+Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
+polynomial commitment schemes. Not audited. **No parameter rule yet: no schedule carries a
+security claim**, and the schedules of the examples and tests are chosen for speed
+([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
+Not implemented yet: the paper's direct coefficient packing at levels 0 and 1, the quotient-free
+check, the exact ℓ<sub>2</sub> route, setup offloading, batches of several claims, the terminal's
+last-block variant, and the structured evaluation of the verifier's weights.
+[docs/security.md](https://github.com/etairi/kafes/blob/main/akita/docs/security.md) states what
+the paper proves, what the crate assumes and what it leaves for later.
+
+```toml
+[dependencies]
+kafes-akita = "0.1"
+```
+
+## Usage
+
+```rust
+use kafes_akita::{Akita, D64, Ext, Level, MODULUS, Schedule, Terminal};
+
+// One compressed fold and the terminal on a polynomial in 12 variables, with parameters chosen
+// for speed, which carry no security claim: 2^12 evaluations in 8 blocks of 8 ring elements of
+// degree 64.
+let level = Level {
+    d_a: 64,
+    n_a: 1,
+    block: 8,
+    b_open: 16,
+    d_b: 32,
+    n_b: 1,
+    slices: 2,
+    family: D64,
+    b_fold: 16,
+    fold_digits: 4,
+    d_d: 32,
+    n_d: 1,
+    b_quot: 16,
+    b_range: 16,
+    nonces: 16,
+    compressed: true,
+};
+// The fold's witness of 2^16 entries, in 32 blocks: a response of at most 32 * 51 * 16.
+let terminal = Terminal { d_a: 64, n_a: 1, block: 32, family: D64, bound: 32 * 51 * 16, nonces: 16 };
+let schedule = Schedule { variables: 12, base: 16, levels: vec![level], terminal };
+let akita = Akita::new(&schedule, &[0u8; 32])?; // the public seed of the matrices
+
+let f: Vec<u64> = (0..1u64 << 12).map(|x| x * x % MODULUS).collect();
+let point: Vec<Ext<4>> = (0..12u64).map(|j| Ext([j + 1, 2 * j, 3, j * j])).collect();
+let value = akita.evaluate(&f, &point)?;
+let (commitment, opening) = akita.commit(&f)?;
+let context = [1u8; 32]; // binds the proof to the caller's transcript
+let proof = akita.prove(&context, &commitment, &opening, &point, &value)?;
+akita.verify(&context, &commitment, &point, &value, &proof)?;
+
+// A compressed commitment takes 128 bytes, and encodings decode only from themselves.
+let bytes = akita.commitment_to_bytes(&commitment);
+assert_eq!(bytes.len(), 128);
+let commitment = akita.commitment_from_bytes(&bytes)?;
+let proof = akita.proof_from_bytes(&akita.proof_to_bytes(&proof))?;
+akita.verify(&context, &commitment, &point, &value, &proof)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A `Schedule` holds the parameters of every fold and of the terminal, from which prover and
+verifier derive the same geometry. `Schedule::check` refuses schedules that this version cannot
+run, and its checks are structural, not a security level. Every opening starts from a 32-byte
+context.
+[docs/encodings.md](https://github.com/etairi/kafes/blob/main/akita/docs/encodings.md) gives the
+formats of commitments and proofs, the transcript and the expansion of the public matrices.
+
+## Features
+
+- `parallel` (on by default): Rayon's threads for the sum-check rounds, the multilinear tables,
+  the commitments and the fold challenges. Without it everything runs on the calling thread, with
+  the same results.
+
+## Side channels
+
+The crate makes no claim of constant time. The prover's running time and memory accesses depend
+on the polynomial and on the witnesses, and the verifier's on the proof. Commitments are
+deterministic and not hiding, and openings are not zero knowledge: the crate draws no masks, and
+the messages of an opening, the partial evaluations among them, reveal information about the
+polynomial. Do not let an attacker time or observe the prover of a polynomial that must stay
+secret.
+[docs/security.md](https://github.com/etairi/kafes/blob/main/akita/docs/security.md) gives the
+details.
+
+## Performance
+
+Not measured yet: the crate has no benchmarks. The verifier evaluates the public weights of every
+fold's relation by brute force, in time linear in the witness, where the paper evaluates them by
+a structured evaluator (its Appendices B and C). The products in the rings are kafes-math's,
+whose transforms take vector instructions chosen at run time, and the crate has no vector
+kernels of its own yet.
+
+## Testing
+
+Openings on schedules of one and two folds, with and without compression, verify, and are
+rejected when a message, the value, the point, the context, the commitment, the setup or the
+schedule changes. Cheating provers are caught where the paper's checks catch them: an
+out-of-range digit by the range check, a wrong quotient by the relation, a false value by the
+scalar row, and compression digits that are not binary by the binariness term alone. The field
+is checked against the reference's quartic product, the paper's definition and its minimal
+polynomial, the challenge sampler for exact uniformity, the operator-norm tables against the
+reference's own, and the sum-check, the tensor reduction, the range check and the witness's
+layout against direct computations. Property tests check that encodings round-trip and decode
+only from themselves.
+[docs/testing.md](https://github.com/etairi/kafes/blob/main/akita/docs/testing.md) lists what
+is tested.
+
+## Minimum Rust version
+
+Rust 1.95 (`rust-version`), which CI tests next to the latest stable compiler.
+
+## License
+
+MIT ([LICENSE](https://github.com/etairi/kafes/blob/main/akita/LICENSE)). The crate contains
+code ported from the paper's reference implementation, which is licensed under Apache-2.0 or MIT
+and used here under the MIT License, and test data from jolt-field:
+see [NOTICE](https://github.com/etairi/kafes/blob/main/akita/NOTICE).

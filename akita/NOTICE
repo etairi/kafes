@@ -1,0 +1,94 @@
+kafes-akita
+Copyright 2026 Erkan Tairi
+
+This crate implements Akita (Quang Dao, Omid Bodaghi, Amirhossein Khajehpour, Giuseppe Vitto,
+Mohammadtaghi Badakhshan, Markos Georghiades, Fengrun Liu, Jiapeng Zhang and Justin Thaler,
+"Akita: A High-Performance Lattice-Based Polynomial Commitment Scheme", Cryptology ePrint
+Archive 2026/1983) on the arithmetic of the kafes crates. It follows the paper, with kafes' own
+Fiat-Shamir transcript and SHAKE128 streams, and is not byte-compatible with the paper's
+reference implementation (https://github.com/LayerZero-Labs/akita). The crate documentation
+(src/lib.rs, and the modules it names) states where it follows the reference and where it
+deviates from the paper.
+
+
+Code ported from the reference implementation
+
+The construction of the fixed-point tables of the integer operator-norm filter, in
+src/challenges/norm.rs, is ported from the reference implementation at commit
+c0cb822f28b7b9efe85b1924b029d36e13cdf516: the function build_tables and the functions it
+calls, in crates/akita-challenges/src/sampler/op_norm.rs at lines 412 to 623, and the constants
+of its interval arithmetic at lines 47 to 56 of the same file. The tests pin the digest of the
+tables that the reference's code gives.
+
+Other parts follow the reference's design and data at the same commit without copying its code:
+the shape of the range check's product tree, its leaf polynomials and the batching of its stages
+by powers of one challenge (crates/akita-types/src/proof/stage1.rs, followed in src/range.rs),
+the families of the fold challenges (crates/akita-challenges/src/config.rs) and the certified
+data of the two filtered families (scripts/operator_norm/d64/cert_d64_a31_b11_gamma18.json and
+scripts/operator_norm/d128/cert_d128_w31_gamma13.json), used in src/challenges.rs, the page size
+of the setup stream (crates/akita-types/src/proof/setup.rs, in src/setup.rs), and the encodings
+of the field fixtures/jolt-field-cutover/fields.txt, which the tests of src/field/tests.rs
+compare with. The order of the compression digits, from the paper's App. L.1, is checked against
+the reference's convention in crates/akita-types/src/compression.rs.
+
+The reference implementation is licensed under "Apache-2.0 OR MIT". This crate uses it under
+the MIT License, whose text, from its file LICENSE-MIT, follows.
+
+MIT License
+
+Copyright (c) 2025 a16z
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Test data from jolt-field
+
+The tests of src/field/tests.rs contain the function ext4_mul_coeffs of jolt-field, the field
+crate of Jolt (https://github.com/a16z/jolt) that the reference implementation takes its fields
+from, copied unchanged from crates/jolt-field/src/schedules.rs at lines 20 to 35 of commit
+72dc6451628d8b1dd794147a1f1cc40be0d77963, and the encodings FIX_EXT4_P32 of its
+tests/golden_bytes.rs at the same commit. jolt-field is licensed under "MIT OR Apache-2.0".
+This crate uses it under the MIT License, whose text, from Jolt's file LICENSE-MIT, follows.
+
+MIT License
+
+Copyright (c) a16z. Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE
+
+
+The arithmetic, the samplers and the transcript are those of the kafes crates kafes-math,
+kafes-sampling and kafes-transcript (MIT), dependencies, whose NOTICE files list the works they
+are ported from.
