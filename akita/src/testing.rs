@@ -32,6 +32,7 @@ pub(crate) fn root_level(ranks: (usize, usize, usize)) -> Level {
         b_quot: 16,
         b_range: 16,
         nonces: 16,
+        compressed: false,
     }
 }
 
@@ -85,10 +86,32 @@ pub(crate) fn three_levels() -> Schedule {
                 b_quot: 8,
                 b_range: 8,
                 nonces: 16,
+                compressed: false,
             },
         ],
         terminal: terminal(1, 32, 8),
     }
+}
+
+/// [`two_levels`] with the root's payloads compressed: the chains add $4096 + 2048$ digits for
+/// the outer image of 128 residues, $2048 + 2048$ for the opening image of 64, and the quotients
+/// of their four rows, so that the successor witness has $2^{16}$ entries in 32 terminal blocks.
+pub(crate) fn two_levels_compressed() -> Schedule {
+    let mut s = two_levels();
+    s.levels[0].compressed = true;
+    s.terminal = terminal(2, 32, 16);
+    s
+}
+
+/// [`three_levels`] with the root's payloads compressed and the second level's compressed or
+/// not: the first witness has $2^{16}$ entries in 64 blocks of the second fold, the second
+/// $2^{17}$ in 64 terminal blocks.
+pub(crate) fn three_levels_compressed(second: bool) -> Schedule {
+    let mut s = three_levels();
+    s.levels[0].compressed = true;
+    s.levels[1].compressed = second;
+    s.terminal = terminal(1, 64, 8);
+    s
 }
 
 /// `n` residues of a test stream.

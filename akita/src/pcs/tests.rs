@@ -1,6 +1,11 @@
 use super::*;
+use crate::challenges::D256;
 use crate::field::P32;
-use crate::testing::{SEED, points, residues, three_levels, two_levels};
+use crate::schedule::{Level, Path, Terminal};
+use crate::testing::{
+    SEED, points, residues, terminal, three_levels, three_levels_compressed, two_levels,
+    two_levels_compressed,
+};
 
 const CONTEXT: [u8; 32] = [7; 32];
 
@@ -14,11 +19,16 @@ struct Instance {
 }
 
 fn instance(schedule: &Schedule, seed: u8) -> Instance {
+    instance_with(schedule, seed, Cheat::None)
+}
+
+/// [`instance`] with a commitment made with `cheat` ([`Akita::commit_with`]).
+fn instance_with(schedule: &Schedule, seed: u8, cheat: Cheat) -> Instance {
     let akita = Akita::new(schedule, &SEED).unwrap();
     let f = residues(seed, 1 << schedule.variables);
     let point = points(seed + 100, schedule.variables);
     let value = akita.evaluate(&f, &point).unwrap();
-    let (commitment, opening) = akita.commit(&f).unwrap();
+    let (commitment, opening) = akita.commit_with(&f, cheat).unwrap();
     Instance {
         akita,
         commitment,
@@ -81,6 +91,27 @@ fn the_test_schedules_have_the_documented_shapes() {
     assert_eq!(plan.folds[1].layout.len, 6144 + 2 * 22528 + 4224);
     assert_eq!(plan.terminal.input.variables, 16);
     assert_eq!(plan.terminal.input.blocks, 32);
+    // The chains of the compressed root: 64 + 64 elements of digits for the outer image of 128
+    // residues, 32 + 64 for the opening image of 64, and four rows with quotients of 8 digits.
+    let plan = two_levels_compressed().plan().unwrap();
+    let fold = &plan.folds[0];
+    let [outer, opening] = fold.chains().unwrap();
+    assert_eq!((outer.stages[0].width, outer.stages[1].width), (64, 64));
+    assert_eq!((opening.stages[0].width, opening.stages[1].width), (32, 64));
+    assert_eq!(
+        fold.layout.len,
+        31744 + 4096 + 2048 + 2048 + 2048 + 8 * (2 * 64 + 2 * 32)
+    );
+    assert_eq!(fold.layout.variables, 16);
+    assert_eq!(fold.layout.relation_rows, 14);
+    assert_eq!(plan.terminal.input.blocks, 32);
+    for second in [true, false] {
+        let plan = three_levels_compressed(second).plan().unwrap();
+        assert_eq!(plan.folds[0].layout.variables, 16);
+        assert_eq!(plan.folds[1].input.blocks, 64);
+        assert_eq!(plan.folds[1].chains().is_some(), second);
+        assert_eq!(plan.terminal.input.blocks, 64);
+    }
 }
 
 #[test]
@@ -393,6 +424,11 @@ fn schedules_that_cannot_run_are_refused() {
     with(&|s| s.base = 1);
     with(&|s| s.terminal.block = 1024);
     with(&|s| s.terminal.bound = P32);
+    // A compressed outer image of 2 slices of 33 rows of degree 32: 2112 residues.
+    with(&|s| {
+        s.levels[0].compressed = true;
+        s.levels[0].n_b = 33;
+    });
     for (k, s) in bad.iter().enumerate() {
         assert!(s.plan().is_err(), "case {k}");
         assert!(Akita::new(s, &SEED).is_err(), "case {k}");
@@ -419,4 +455,192 @@ fn the_schedule_is_bound() {
             .verify(&CONTEXT, &i.commitment, &i.point, &i.value, &proof)
             .is_err()
     );
+}
+
+/// Openings at compressed levels: the root's commitment and every compressed payload take 32
+/// residues, 128 bytes, and the proofs verify, with the compression stopping after the root or
+/// not.
+#[test]
+fn compressed_levels_prove_and_verify() {
+    for (schedule, seed) in [
+        (two_levels_compressed(), 21),
+        (three_levels_compressed(true), 22),
+        (three_levels_compressed(false), 23),
+    ] {
+        let i = instance(&schedule, seed);
+        assert_eq!(i.commitment.payload().len() * 4, 128);
+        let proof = i.prove(Cheat::None).unwrap();
+        i.akita
+            .verify(&CONTEXT, &i.commitment, &i.point, &i.value, &proof)
+            .unwrap();
+        for (h, (level, fold)) in schedule.levels.iter().zip(&proof.folds).enumerate() {
+            let opening = if level.compressed {
+                32
+            } else {
+                level.n_d * level.d_d
+            };
+            assert_eq!(fold.opening.len(), opening, "fold {h}");
+            match schedule.levels.get(h + 1) {
+                Some(next) if next.compressed => assert_eq!(fold.next.len(), 32, "fold {h}"),
+                Some(next) => assert_eq!(fold.next.len(), next.slices * next.n_b * next.d_b),
+                None => {}
+            }
+        }
+        // Another value or a commitment to another polynomial is rejected.
+        let field = &i.akita.ctx.field;
+        let other = field.add(&i.value, &field.one());
+        assert!(
+            i.akita
+                .verify(&CONTEXT, &i.commitment, &i.point, &other, &proof)
+                .is_err()
+        );
+        let (commitment, _) = i.akita.commit(&residues(seed + 1, 1 << 12)).unwrap();
+        assert!(
+            i.akita
+                .verify(&CONTEXT, &commitment, &i.point, &i.value, &proof)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn every_message_is_bound_on_compressed_levels() {
+    let i = instance(&two_levels_compressed(), 24);
+    let proof = i.prove(Cheat::None).unwrap();
+    assert!(i.accepts(&proof));
+    tamper_folds(&i, &proof);
+    tamper_terminal(&i, &proof);
+    let i = instance(&three_levels_compressed(true), 25);
+    let proof = i.prove(Cheat::None).unwrap();
+    assert!(i.accepts(&proof));
+    tamper_folds(&i, &proof);
+}
+
+/// A changed coordinate of a compressed commitment is rejected, and so is a compressed payload
+/// of another length.
+#[test]
+fn every_coordinate_of_a_compressed_commitment_is_bound() {
+    let i = instance(&two_levels_compressed(), 26);
+    let proof = i.prove(Cheat::None).unwrap();
+    for at in [0, 13, 31] {
+        let mut payload = i.commitment.payload.clone();
+        bump_residue(&mut payload[at]);
+        let commitment = Commitment { payload };
+        assert!(
+            i.akita
+                .verify(&CONTEXT, &commitment, &i.point, &i.value, &proof)
+                .is_err(),
+            "coordinate {at}"
+        );
+    }
+    let mut payload = i.commitment.payload.clone();
+    payload.push(0);
+    let verdict = i.akita.verify(
+        &CONTEXT,
+        &Commitment { payload },
+        &i.point,
+        &i.value,
+        &proof,
+    );
+    assert!(matches!(verdict, Err(VerifyError::Malformed(_))));
+}
+
+/// The cheats of the earlier tests at compressed levels: an out-of-range response digit, a wrong
+/// quotient and a false value are rejected where they are made.
+#[test]
+fn the_checks_hold_at_compressed_levels() {
+    for (schedule, levels) in [
+        (two_levels_compressed(), 1),
+        (three_levels_compressed(true), 2),
+    ] {
+        let i = instance(&schedule, 27);
+        for h in 0..levels {
+            let verdict = i.verdict(&i.prove(Cheat::Digit(h)).unwrap());
+            assert!(
+                fails_at(verdict.clone(), &format!("fold {h}: a range stage"))
+                    || fails_at(verdict.clone(), &format!("fold {h}: the last range stage")),
+                "fold {h} of {levels}: {verdict:?}"
+            );
+            let verdict = i.verdict(&i.prove(Cheat::Quotient(h)).unwrap());
+            assert!(
+                fails_at(verdict.clone(), &format!("fold {h}: the fused sum-check")),
+                "fold {h} of {levels}: {verdict:?}"
+            );
+        }
+        let mut i = i;
+        let field = &i.akita.ctx.field;
+        i.value = field.add(&i.value, &field.one());
+        let verdict = i.verdict(&i.prove(Cheat::Value(0)).unwrap());
+        assert!(
+            fails_at(verdict.clone(), "fold 0: the fused sum-check"),
+            "{verdict:?}"
+        );
+    }
+}
+
+/// A chain whose first digits are not binary but recompose its image (`Cheat::Binary`), with
+/// every relation row holding and every digit in the range: the binariness term of the fused
+/// sum-check rejects it, for the root's commitment, a successor's commitment and the opening
+/// chains.
+#[test]
+fn the_binariness_check_rejects_chain_digits_that_are_not_binary() {
+    for (schedule, h, path) in [
+        (two_levels_compressed(), 0, Path::Outer),
+        (two_levels_compressed(), 0, Path::Opening),
+        (three_levels_compressed(true), 1, Path::Outer),
+        (three_levels_compressed(true), 1, Path::Opening),
+    ] {
+        let cheat = Cheat::Binary(h, path);
+        let i = instance_with(&schedule, 28, cheat);
+        let proof = i.prove(cheat).unwrap();
+        let verdict = i.verdict(&proof);
+        assert!(
+            fails_at(verdict.clone(), &format!("fold {h}: the fused sum-check")),
+            "fold {h}, {path:?}: {verdict:?}"
+        );
+    }
+}
+
+/// The root at the largest image of Table 10: the outer image has $S_B n_B d_B = 8 \cdot 256 =
+/// 2048$ residues, 8 KiB, the first map of its chain takes $m_1 = 1024$ elements of degree 64, as
+/// in the paper's estimate, and the commitment is 128 bytes. The opening verifies.
+#[test]
+fn a_commitment_takes_128_bytes_at_the_largest_image() {
+    let level = Level {
+        d_a: 256,
+        n_a: 1,
+        block: 1,
+        b_open: 16,
+        d_b: 256,
+        n_b: 1,
+        slices: 8,
+        family: D256,
+        b_fold: 16,
+        fold_digits: 3,
+        d_d: 256,
+        n_d: 1,
+        b_quot: 16,
+        b_range: 16,
+        nonces: 16,
+        compressed: true,
+    };
+    // The successor witness has 2^18 entries, in 64 terminal blocks of 64 elements.
+    let schedule = Schedule {
+        variables: 11,
+        base: 16,
+        levels: vec![level],
+        terminal: Terminal {
+            block: 64,
+            ..terminal(1, 64, 16)
+        },
+    };
+    let plan = schedule.plan().unwrap();
+    let [outer, _] = plan.folds[0].chains().unwrap();
+    assert_eq!(outer.source(), 2048);
+    assert_eq!(outer.stages[0].width, 1024);
+    assert_eq!(plan.terminal.input.blocks, 64);
+    let i = instance(&schedule, 29);
+    assert_eq!(i.commitment.payload().len() * 4, 128);
+    let proof = i.prove(Cheat::None).unwrap();
+    assert!(i.accepts(&proof));
 }

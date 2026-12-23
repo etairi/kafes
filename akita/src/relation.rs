@@ -13,7 +13,13 @@
 //!    \mathbf x_{B,s} = \mathbf u_s$, the input $\mathbf x_{B,s}$ read from $\hat{\mathbf t}$.
 //! 4. Opening consistency, $n_D$ rows in $\mathcal R_{q,d_D}$ (Eq. (106)): $\mathbf D \hat{\mathbf
 //!    e} = \mathbf v$.
-//! 5. The scalar row, over $E$ (Eq. (101) with one claim): $\theta \sum_{i,\ell,\nu}
+//! 5. At a compressed level, the chains (Eq. (47), `crate::compress`): the targets $\mathbf u_s$
+//!    of the outer rows and $\mathbf v$ of the opening rows become the recompositions $\sum_u 2^u
+//!    \xi_{v + s_0 u}$ of the first digits of their chains, and each chain adds the rows of
+//!    $\mathbf K_1 \hat{\boldsymbol\xi}_1 = \mathbf G \hat{\boldsymbol\xi}_2$ in $\mathcal
+//!    R_{q,d_1}$ and of $\mathbf K_2 \hat{\boldsymbol\xi}_2 = \mathbf p$ in $\mathcal R_{q,d_2}$,
+//!    with the payload $\mathbf p$ as the only public target of its path.
+//! 6. The scalar row, over $E$ (Eq. (101) with one claim): $\theta \sum_{i,\ell,\nu}
 //!    \chi_{blk}(i) b_1^\ell T_{\rho_{pack}}(X^\nu) \hat e_{i,\ell,\nu} = T$, the value that the
 //!    tensor reduction left.
 //!
@@ -23,9 +29,10 @@
 //! $A = b_1^\ell c_i$ and $W$ the digit plane $\ell$ of $e_i$ across its native blocks, and
 //! $(x, u, v)$ with $A = -b^u b_z^v a_x$ and $W = \hat z_{x\delta_{com} + u, v}$. In row 2 they
 //! are $(j, v)$ with $A = b_z^v \mathbf A\[a\]\[j\]$, and $(i, u)$ with $A = -b_1^u c_i$ and $W$
-//! the digit plane $u$ of $t_{i,a}$. Rows 3 and 4 have one occurrence per column. Summed over the
-//! digits,
-//! the unreduced products are those of the recomposed elements, so the prover computes
+//! the digit plane $u$ of $t_{i,a}$. Rows 3 and 4 and the rows of the chains have one occurrence
+//! per column, and the recompositions of the chains' digits enter as $Y$ does, with the weights
+//! $-2^u$. Summed over the digits, the unreduced products are those of the recomposed elements,
+//! and the recompositions are of degree below $d_r$, so the prover computes
 //! $P = \sum_c A_c W_c$ in $\mathbb Z_q\[X\]$ by exact products in the ring of degree $2 d_r$, and
 //! the quotient of Eq. (111), $P - Y = (X^{d_r} + 1) Q$, is the upper half of $P$ (the lower half
 //! minus $Y$ equals it when the row holds). At $\alpha$ the row becomes the field identity of
@@ -38,10 +45,12 @@
 //! and in the matrices, the brute-force evaluation that the paper's App. B and C replace by a
 //! structured one.
 
+use crate::commit;
+use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
 use crate::mle;
-use crate::schedule::{FoldGeometry, Row};
+use crate::schedule::{FoldGeometry, Path, Row};
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::prelude::*;
@@ -68,13 +77,19 @@ pub(crate) struct Public<'a> {
     pub(crate) trace: &'a [E],
     /// $\theta$.
     pub(crate) theta: E,
-    /// The payload $\mathbf u$ of the commitment that the fold opens.
+    /// The payload of the commitment that the fold opens: $\mathbf u$, or its chain's.
     pub(crate) commitment: &'a [u64],
-    /// The payload $\mathbf v = \mathbf D \hat{\mathbf e}$.
+    /// The opening payload: $\mathbf v = \mathbf D \hat{\mathbf e}$, or its chain's.
     pub(crate) opening: &'a [u64],
     /// The target $T$ of the scalar row.
     pub(crate) target: E,
+    /// At a compressed level, the maps $\mathbf K_j$ of both chains (`ChainMaps`).
+    pub(crate) chains: Option<&'a ChainMaps>,
 }
+
+/// The maps of the two chains of a compressed fold, by path (`crate::schedule::Path::ALL`) and
+/// stage: $(\mathbf F_1, \mathbf F_2)$ and $(\mathbf H_1, \mathbf H_2)$.
+pub(crate) type ChainMaps = [[Vec<Vec<Poly>>; 2]; 2];
 
 /// $1, x, \dots, x^{n-1}$.
 pub(crate) fn powers(field: &Fqk<DEGREE>, x: &E, n: usize) -> Vec<E> {
@@ -147,8 +162,35 @@ impl Public<'_> {
                 )))
             }
         };
-        shape("a commitment payload", self.commitment.len(), o.image_len())?;
-        shape("an opening payload", self.opening.len(), f.opening_len())?;
+        shape(
+            "a commitment payload",
+            self.commitment.len(),
+            o.payload_len(),
+        )?;
+        shape(
+            "an opening payload",
+            self.opening.len(),
+            f.opening_payload_len(),
+        )?;
+        match (f.chains(), self.chains) {
+            (None, None) => {}
+            (Some(chains), Some(maps)) => {
+                for (chain, maps) in chains.iter().zip(maps) {
+                    for (stage, m) in chain.stages.iter().zip(maps) {
+                        shape("the rows of a chain's map", m.len(), stage.rank)?;
+                        for row in m {
+                            shape("a row of a chain's map", row.len(), stage.width)?;
+                        }
+                    }
+                }
+            }
+            _ => {
+                return Err(Error::Shape(
+                    "the relation's weights: chain maps that do not match the level's compression"
+                        .into(),
+                ));
+            }
+        }
         shape("challenges", self.challenges.len(), g.blocks)?;
         for c in self.challenges {
             shape("a challenge", c.len(), g.d_a)?;
@@ -193,7 +235,8 @@ impl Public<'_> {
         let omega = mle::eq_table(field, tau1);
         let row = |r: Row| omega[f.row_index(r)];
         let scalar_row = lay.rows.len();
-        let apow = powers(field, alpha, d_a + 1);
+        let top = lay.rows.iter().map(|(_, d_r, _)| *d_r).max().unwrap_or(d_a);
+        let apow = powers(field, alpha, top.max(d_a) + 1);
         let c_at: Vec<E> = self
             .challenges
             .iter()
@@ -322,20 +365,111 @@ impl Public<'_> {
             }
         }
 
-        // The targets: the outer payload, the opening payload and T.
+        // The targets: T, and the payloads, as the outer and opening rows' targets or, at a
+        // compressed level, as the targets of the chains' last rows.
         let mut target = field.mul(&omega[scalar_row], &self.target);
-        for s in 0..o.slices {
-            for r in 0..o.n_b {
-                let at = o.image_element(s, r) * d_b;
-                let y = at_residues(field, &apow, &self.commitment[at..at + d_b]);
-                target = field.add(&target, &field.mul(&row(Row::Outer(s, r)), &y));
+        match (f.chains(), self.chains) {
+            (Some(chains), Some(maps)) => {
+                let chained = self.chain_weights(field, &apow, &omega, &mut m, chains, maps);
+                target = field.add(&target, &chained);
+            }
+            _ => {
+                for s in 0..o.slices {
+                    for r in 0..o.n_b {
+                        let at = o.image_element(s, r) * d_b;
+                        let y = at_residues(field, &apow, &self.commitment[at..at + d_b]);
+                        target = field.add(&target, &field.mul(&row(Row::Outer(s, r)), &y));
+                    }
+                }
+                for (r, w) in opening.iter().enumerate() {
+                    let y = at_residues(field, &apow, &self.opening[r * d_d..(r + 1) * d_d]);
+                    target = field.add(&target, &field.mul(w, &y));
+                }
             }
         }
-        for (r, w) in opening.iter().enumerate() {
-            let y = at_residues(field, &apow, &self.opening[r * d_d..(r + 1) * d_d]);
-            target = field.add(&target, &field.mul(w, &y));
-        }
         Ok((m, target))
+    }
+
+    /// The weights of the chains of a compressed fold (module documentation, row 5), added to
+    /// `m`, and the targets of their last rows, for the row weights `omega` and the payloads
+    /// `payloads` by path: the recomposition of the first digits in the outer and opening rows,
+    /// the maps of both stages, and the recomposition of the second digits in the first stage's
+    /// rows.
+    fn chain_weights(
+        &self,
+        field: &Fqk<DEGREE>,
+        apow: &[E],
+        omega: &[E],
+        m: &mut [E],
+        chains: [&compress::Chain; 2],
+        maps: &ChainMaps,
+    ) -> E {
+        let f = self.fold;
+        let o = f.outer();
+        let row = |r: Row| omega[f.row_index(r)];
+        let two = base_powers(field, 2, compress::BITS);
+        let add = |m: &mut [E], at: usize, w: &E| m[at] = field.add(&m[at], w);
+        // The rows whose targets the first digits recompose, by path: (element of the image, its
+        // degree, the row's weight).
+        let mut targets: [Vec<(usize, usize, E)>; 2] = [Vec::new(), Vec::new()];
+        for s in 0..o.slices {
+            for r in 0..o.n_b {
+                targets[0].push((o.image_element(s, r), o.d_b, row(Row::Outer(s, r))));
+            }
+        }
+        for r in 0..f.n_d {
+            targets[1].push((r, f.d_d, row(Row::Opening(r))));
+        }
+        for ((path, chain), rows) in Path::ALL.into_iter().zip(chains).zip(&targets) {
+            let first = &chain.stages[0];
+            for (element, d, w) in rows {
+                let w = field.neg(w);
+                for (k, power) in apow[..*d].iter().enumerate() {
+                    let wk = field.mul(&w, power);
+                    for (u, two_u) in two.iter().enumerate() {
+                        let at = f.chain_at(path, 0, first.digit(element * d + k, u));
+                        add(m, at, &field.mul(&wk, two_u));
+                    }
+                }
+            }
+        }
+        let payloads = [self.commitment, self.opening];
+        let mut target = field.zero();
+        for ((path, chain), (maps, payload)) in Path::ALL
+            .into_iter()
+            .zip(chains)
+            .zip(maps.iter().zip(payloads))
+        {
+            for (j, (stage, map)) in chain.stages.iter().zip(maps).enumerate() {
+                let d_j = stage.degree;
+                for (r, map_row) in matrix_at(field, apow, map).iter().enumerate() {
+                    let w = row(Row::Chain(path, j, r));
+                    // K_j xi_j: coefficient k of the digits' ring element c.
+                    for (c, entry) in map_row.iter().enumerate() {
+                        let wc = field.mul(&w, entry);
+                        for (k, power) in apow[..d_j].iter().enumerate() {
+                            add(m, f.chain_at(path, j, c * d_j + k), &field.mul(&wc, power));
+                        }
+                    }
+                    if j == 0 {
+                        // - G xi_2: coefficient r d_1 + k of the first image.
+                        let next = &chain.stages[1];
+                        let w = field.neg(&w);
+                        for (k, power) in apow[..d_j].iter().enumerate() {
+                            let wk = field.mul(&w, power);
+                            for (u, two_u) in two.iter().enumerate() {
+                                let at = f.chain_at(path, 1, next.digit(r * d_j + k, u));
+                                add(m, at, &field.mul(&wk, two_u));
+                            }
+                        }
+                    } else {
+                        let y = at_residues(field, apow, &payload[r * d_j..(r + 1) * d_j]);
+                        target = field.add(&target, &field.mul(&w, &y));
+                    }
+                }
+            }
+        }
+        target
     }
 }
 
@@ -352,6 +486,8 @@ pub(crate) struct Private<'a> {
     pub(crate) images: &'a [Vec<Poly>],
     /// $\hat{\mathbf t}$ in the witness order.
     pub(crate) image_digits: &'a [i64],
+    /// At a compressed level, the chains of both paths (`crate::schedule::Path::ALL`).
+    pub(crate) chains: Option<[&'a ChainWitness; 2]>,
 }
 
 /// The unreduced $\sum_t a_t b_t$ in $\mathbb Z_q\[X\]$ for factors of degree below $d$, by exact
@@ -378,7 +514,7 @@ pub(crate) fn quotients(
     let sub = ctx.subfield(d_a)?;
     let zq = ctx.zq();
     let high = |p: Poly, d: usize| p.0[d..2 * d].to_vec();
-    let z = crate::commit::polys(ring, private.response)?;
+    let z = commit::polys(ring, private.response)?;
     let challenges: Vec<Poly> = public
         .challenges
         .iter()
@@ -419,7 +555,7 @@ pub(crate) fn quotients(
     let ring_b2 = ctx.ring(2 * d_b)?;
     for s in 0..o.slices {
         let start = o.slice_start(s) * d_b;
-        let x = crate::commit::polys(ring_b, &private.image_digits[start..start + o.width * d_b])?;
+        let x = commit::polys(ring_b, &private.image_digits[start..start + o.width * d_b])?;
         for row in public.b {
             out.push(high(unreduced(ring_b2, row, &x)?, d_b));
         }
@@ -428,9 +564,32 @@ pub(crate) fn quotients(
     // The opening rows: D e-hat.
     let ring_d = ctx.ring(d_d)?;
     let ring_d2 = ctx.ring(2 * d_d)?;
-    let e = crate::commit::polys(ring_d, private.partial_digits)?;
+    let e = commit::polys(ring_d, private.partial_digits)?;
     for row in public.d {
         out.push(high(unreduced(ring_d2, row, &e)?, d_d));
+    }
+
+    // The chains: K_j xi_j, by stage, the outer path first.
+    match (f.chains(), public.chains, private.chains) {
+        (None, None, None) => {}
+        (Some(chains), Some(maps), Some(witnesses)) => {
+            for j in 0..2 {
+                for ((chain, maps), witness) in chains.iter().zip(maps).zip(witnesses) {
+                    let d_j = chain.stages[j].degree;
+                    let ring_j = ctx.ring(d_j)?;
+                    let ring_j2 = ctx.ring(2 * d_j)?;
+                    let xi = commit::polys(ring_j, &witness.digits[j])?;
+                    for row in &maps[j] {
+                        out.push(high(unreduced(ring_j2, row, &xi)?, d_j));
+                    }
+                }
+            }
+        }
+        _ => {
+            return Err(Error::Shape(
+                "the quotients: chains that do not match the level's compression".into(),
+            ));
+        }
     }
     Ok(out)
 }

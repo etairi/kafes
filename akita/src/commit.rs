@@ -1,5 +1,5 @@
-//! The two-tier commitment (paper, Section 4.5 and Fig. 3), without compression: the payload is
-//! the outer image itself ($L_F = 0$, Eq. (46)).
+//! The two-tier commitment (paper, Section 4.5 and Fig. 3), with its outer image sent as it is
+//! ($L_F = 0$) or compressed by the chain of `crate::compress` ($L_F = 2$, Eq. (46)).
 //!
 //! **Packing** (evaluation trace, Sections 2.5 and 3.7). A vector $f$ of $2^\ell$ residues is read
 //! as $\bar f \in E^{2^{\ell - 2}}$, $\bar f\[u\] = \sum_{y < 4} f\[4u + y\] \beta_y$ in the
@@ -15,9 +15,12 @@
 //!
 //! **Images.** $\mathbf t_i = \mathbf A \mathbf s_i$, $\hat{\mathbf t}_i = \mathbf
 //! G_{b_1,n_A}^{-1}(\mathbf t_i)$ in the order of the outer input ([`Outer::element`]), slice $s$ of the
-//! blocks gives $\mathbf u_s = \mathbf B \mathbf x_{B,s}$, and the payload is $\mathbf u = (\mathbf
-//! u_0 \Vert \dots \Vert \mathbf u_{S_B - 1})$ by slice, row and coefficient (Eq. (45)).
+//! blocks gives $\mathbf u_s = \mathbf B \mathbf x_{B,s}$, and the outer image is $\mathbf u =
+//! (\mathbf u_0 \Vert \dots \Vert \mathbf u_{S_B - 1})$ by slice, row and coefficient (Eq. (45),
+//! [`Outer::image_element`]). The payload is $\mathbf u$, or for a compressed commitment the
+//! payload of the chain $\mathbf F_1, \mathbf F_2$ on $\mathbf u$, 32 residues.
 
+use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
 use crate::schedule::{Geometry, Outer};
@@ -41,8 +44,10 @@ pub(crate) struct Committed {
     /// $\hat{\mathbf t}$, element by element in the order of [`Outer::element`], empty at the
     /// terminal.
     pub(crate) digits: Vec<i64>,
-    /// The payload $\mathbf u$, empty at the terminal.
+    /// The payload: $\mathbf u$, or the payload of its chain, empty at the terminal.
     pub(crate) payload: Vec<u64>,
+    /// The chain $\mathbf F_1, \mathbf F_2$ on $\mathbf u$ of a compressed commitment.
+    pub(crate) chain: Option<ChainWitness>,
 }
 
 /// The elements of $\bar f$: entry $u$ has the coordinates $f\[4u\], \dots, f\[4u + 3\]$.
@@ -119,11 +124,26 @@ pub(crate) fn inf_norm(x: &[i64]) -> u64 {
 }
 
 /// Commits to `vector` under `g` (module documentation): the packed elements, the source blocks,
-/// the inner images and, when `g` has an outer commitment, the digits and the payload.
+/// the inner images and, when `g` has an outer commitment, the digits, the payload and, for a
+/// compressed one, the chain.
 ///
 /// # Errors
 /// [`Error::Shape`] unless the vector has $2^\ell$ entries, and arithmetic errors.
 pub(crate) fn commit(ctx: &Ctx, g: &Geometry, vector: Vec<u64>) -> Result<Committed> {
+    commit_with(ctx, g, vector, false)
+}
+
+/// [`commit`], and with `cheat` a chain whose first digits are not binary
+/// ([`compress::compress_with`], for the tests).
+///
+/// # Errors
+/// As [`commit`].
+pub(crate) fn commit_with(
+    ctx: &Ctx,
+    g: &Geometry,
+    vector: Vec<u64>,
+    cheat: bool,
+) -> Result<Committed> {
     if vector.len() != 1 << g.variables {
         return Err(Error::Shape(format!(
             "a commitment to 2^{} entries, not {}",
@@ -142,21 +162,33 @@ pub(crate) fn commit(ctx: &Ctx, g: &Geometry, vector: Vec<u64>) -> Result<Commit
         .par_iter()
         .map(|s| Ok(ring.mat_vec_short(&a, &polys(ring, s)?, inf_norm(s))?))
         .collect::<Result<Vec<_>>>()?;
-    let (digits, payload) = match &g.outer {
-        None => (Vec::new(), Vec::new()),
+    let (digits, payload, chain) = match &g.outer {
+        None => (Vec::new(), Vec::new(), None),
         Some(o) => {
             let digits = outer_digits(ring, o, &images)?;
             let ring_b = ctx.ring(o.d_b)?;
             let b = ctx.setup.matrix(ring_b, o.n_b, o.width)?;
-            let slice_len = o.width * o.d_b;
-            let mut payload = Vec::with_capacity(o.slices * o.n_b * o.d_b);
-            for slice in digits.chunks_exact(slice_len) {
+            let mut image = vec![0u64; o.image_len()];
+            for s in 0..o.slices {
+                let start = o.slice_start(s) * o.d_b;
+                let slice = &digits[start..start + o.width * o.d_b];
                 let x = polys(ring_b, slice)?;
-                for row in ring_b.mat_vec_short(&b, &x, inf_norm(slice))? {
-                    payload.extend(row.0);
+                for (r, row) in ring_b
+                    .mat_vec_short(&b, &x, inf_norm(slice))?
+                    .into_iter()
+                    .enumerate()
+                {
+                    let at = o.image_element(s, r) * o.d_b;
+                    image[at..at + o.d_b].copy_from_slice(&row.0);
                 }
             }
-            (digits, payload)
+            match &o.chain {
+                None => (digits, image, None),
+                Some(c) => {
+                    let chain = compress::compress_with(ctx, c, &image, cheat)?;
+                    (digits, chain.payload().to_vec(), Some(chain))
+                }
+            }
         }
     };
     Ok(Committed {
@@ -166,6 +198,7 @@ pub(crate) fn commit(ctx: &Ctx, g: &Geometry, vector: Vec<u64>) -> Result<Commit
         images,
         digits,
         payload,
+        chain,
     })
 }
 

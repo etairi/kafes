@@ -6,7 +6,8 @@
 //!
 //! **Commitment** ([`Akita::commit`]). The root polynomial's $2^{\ell_0}$ evaluations over
 //! $\mathbb F_q$, at little-endian addresses (variable $j$ is bit $j$), are committed under the
-//! root's shape (`crate::commit`). The [`Commitment`] is the payload $\mathbf u$, the
+//! root's shape (`crate::commit`). The [`Commitment`] is the payload, the outer image $\mathbf u$
+//! or at a compressed root the 32 residues of its chain (`crate::compress`), the
 //! [`Opening`] the prover's state.
 //!
 //! **Opening** ([`Akita::prove`], [`Akita::verify`]). Both sides start a transcript from the
@@ -40,8 +41,9 @@ pub struct Akita {
     ctx: Ctx,
 }
 
-/// A commitment: the payload $\mathbf u$, $S_B n_B d_B$ residues by slice, row and coefficient
-/// (paper, App. L.1), under the root's shape.
+/// A commitment under the root's shape: the outer image $\mathbf u$, $S_B n_B d_B$ residues by
+/// slice, row and coefficient (paper, App. L.1), or at a compressed root the payload of its
+/// chain, 32 residues (128 bytes).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Commitment {
     payload: Vec<u64>,
@@ -99,6 +101,27 @@ impl Akita {
         let zq = self.ctx.zq();
         let vector: Vec<u64> = evaluations.iter().map(|x| zq.reduce(*x)).collect();
         let committed = commit::commit(&self.ctx, &self.plan.folds[0].input, vector)?;
+        Ok((
+            Commitment {
+                payload: committed.payload.clone(),
+            },
+            Opening { committed },
+        ))
+    }
+
+    /// [`Akita::commit`] with a deviation for the tests ([`Cheat::Binary`] at fold 0 and the
+    /// outer path gives the commitment a chain whose first digits are not binary).
+    #[cfg(test)]
+    pub(crate) fn commit_with(
+        &self,
+        evaluations: &[u64],
+        cheat: Cheat,
+    ) -> Result<(Commitment, Opening)> {
+        let zq = self.ctx.zq();
+        let vector: Vec<u64> = evaluations.iter().map(|x| zq.reduce(*x)).collect();
+        let cheating = cheat == Cheat::Binary(0, crate::schedule::Path::Outer);
+        let committed =
+            commit::commit_with(&self.ctx, &self.plan.folds[0].input, vector, cheating)?;
         Ok((
             Commitment {
                 payload: committed.payload.clone(),

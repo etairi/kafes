@@ -17,7 +17,12 @@
 //! - **Setup**: the public matrices are prefix views of one flat stream of uniform residues,
 //!   expanded from a 32-byte seed by kafes-sampling's SHAKE128 streams (Section 4.3).
 //! - **Commitment**: the two-tier Ajtai commitment with a ring degree per matrix and a sliced
-//!   outer commitment (Section 4.5), the payload sent as it is.
+//!   outer commitment (Section 4.5), its outer image sent as it is or compressed.
+//! - **Compression** (Sections 2.7 and 4.5, App. G, Table 10, [`Level::compressed`]): at a
+//!   compressed level the outer image of the commitment that the fold opens and the fold's opening
+//!   image each go through two binary maps of rank one, at ring degrees 64 and 32, so that a
+//!   commitment and an opening payload take 32 residues, 128 bytes. The fold's relation checks
+//!   both chains, and the fused sum-check restricts their digits to $\lbrace -1, 0 \rbrace$.
 //! - **Folds** (Section 5, Fig. 4): the tensor reduction (Section 5.2), the evaluation-trace
 //!   partial evaluations bound by one $\mathbf D$ commitment, the sparse fold challenges, the
 //!   successor witness committed, the digit range check by a product tree on $s = w(w + 1)$
@@ -31,10 +36,9 @@
 //! both of the paper's round formats, Fiat-Shamir on kafes-transcript, and the fold challenges
 //! with the operator-norm filter of App. H.1 and the exact sizes of their families.
 //!
-//! **Not yet**: direct coefficient packing at levels 0 and 1, compression to short commitments
-//! (Section 4.5, App. G), the quotient-free check, the exact $\ell_2$ route, setup offloading,
-//! batches of several claims or groups, the terminal's last-block variant, encodings of proofs,
-//! and above all a parameter rule with security levels. **No schedule carries a security
+//! **Not yet**: direct coefficient packing at levels 0 and 1, the quotient-free check, the exact
+//! $\ell_2$ route, setup offloading, batches of several claims or groups, the terminal's
+//! last-block variant, encodings of proofs, and above all a parameter rule with security levels. **No schedule carries a security
 //! claim.** The verifier evaluates the relation's public weights by brute force, in time linear in
 //! the witness and the matrices.
 //!
@@ -64,6 +68,7 @@
 //!     b_quot: 16,
 //!     b_range: 16,
 //!     nonces: 16,
+//!     compressed: false,
 //! };
 //! // The terminal's response is at most 16 blocks times |c|_1 = 51 times 16.
 //! let terminal = Terminal { d_a: 64, n_a: 1, block: 32, family: D64, bound: 16 * 51 * 16, nonces: 16 };
@@ -96,6 +101,7 @@ pub mod error;
 
 mod challenges;
 mod commit;
+mod compress;
 mod ctx;
 mod field;
 mod fold;

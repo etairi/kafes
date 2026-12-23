@@ -13,9 +13,11 @@
 //!
 //! **What this version supports.** One opening group with one claim, the evaluation-trace
 //! opening at every level (with the tensor reduction, as $k = 4$), the quotient lift at every
-//! level, the coefficient route, and payloads sent without compression ($L_F = L_H = 0$). The
-//! paper's analysed policy (its Eq. (127)) puts direct coefficient packing at levels 0 and 1 and
-//! compresses the root, which are not implemented yet. Every count of ring elements is a power
+//! level, the coefficient route, and at each level either compression ($L_F = L_H = 2$, the
+//! chains of `crate::compress`) or payloads sent as they are ($L_F = L_H = 0$). The paper's
+//! analysed policy (its Eq. (127)) puts direct coefficient packing at levels 0 and 1, which is
+//! not implemented yet, and its family (F2) compresses the root and stops compressing at most
+//! once, which this version allows but does not require. Every count of ring elements is a power
 //! of two, so that blocks and slices are never partial.
 //!
 //! **Geometry** ([`Geometry`], [`FoldGeometry`]). With $k = 4$, a vector of $2^\ell$ entries packs
@@ -26,7 +28,9 @@
 //! later level) is used as it is, $m_A = M$. One block contributes $g_B = n_A (d_A/d_B) \delta_{open}$
 //! elements of $\mathcal R_{q,d_B}$ to the outer commitment, and $\mathbf B$ has $m_B = (B/S_B)
 //! g_B$ columns. The partial evaluations take $m_D = B (d_A/d_D) \delta_{open}$ columns of
-//! $\mathbf D$. The successor witness is laid out by [`Layout`].
+//! $\mathbf D$. A compressed level adds the chains of the outer image of its commitment, of $S_B
+//! n_B d_B$ residues, and of the fold's opening image, of $n_D d_D$ residues, each at most 2048
+//! (8 KiB). The successor witness is laid out by [`Layout`].
 //!
 //! **Bounds** ([`Schedule::check`]). Every size is computed with checked arithmetic, and a
 //! schedule whose sizes do not fit `usize` is refused. Two bounds keep the integers of the
@@ -41,6 +45,7 @@
 //! computes them.
 
 use crate::challenges::Family;
+use crate::compress::{self, Chain};
 use crate::field::{DEGREE, P32};
 use crate::{Error, Result};
 use kafes_math::decompose::num_digits;
@@ -98,6 +103,12 @@ pub struct Level {
     pub b_range: u64,
     /// $N_{try}$, the nonces from which the prover may pick the fold challenges (at least one).
     pub nonces: u32,
+    /// $L_F = L_H = 2$ (paper, Section 4.5): the outer image of the commitment that this fold
+    /// opens and the fold's opening image are each compressed by two binary maps into a payload
+    /// of 32 residues, 128 bytes, the shapes of the paper's Table 10, and the fold's relation
+    /// checks both chains. Each image must then have at most 2048 residues (8 KiB). Without it
+    /// ($L_F = L_H = 0$) both images are sent as they are.
+    pub compressed: bool,
 }
 
 /// The parameters of the terminal (paper, Section 8.2): the inner commitment $\mathbf A_{term}$
@@ -168,6 +179,8 @@ pub(crate) struct Outer {
     pub(crate) slice_blocks: usize,
     /// $m_B = (B/S_B) g_B$, the columns of $\mathbf B$.
     pub(crate) width: usize,
+    /// The chain $\mathbf F_1, \mathbf F_2$ of a compressed commitment, on the outer image.
+    pub(crate) chain: Option<Chain>,
 }
 
 impl Outer {
@@ -204,6 +217,11 @@ impl Outer {
     /// The residues of the outer image, $S_B n_B d_B$.
     pub(crate) fn image_len(&self) -> usize {
         self.slices * self.n_b * self.d_b
+    }
+
+    /// The residues of the payload: the outer image, or the payload of its chain (32).
+    pub(crate) fn payload_len(&self) -> usize {
+        self.chain.as_ref().map_or(self.image_len(), Chain::payload)
     }
 }
 
@@ -250,9 +268,35 @@ impl Geometry {
     }
 }
 
+/// The two paths of a fold that compression shortens (Section 4.5): the outer image of the
+/// commitment that the fold opens, by $\mathbf F_1, \mathbf F_2$, and the fold's opening image,
+/// by $\mathbf H_1, \mathbf H_2$.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Path {
+    /// The outer image $\mathbf u$.
+    Outer,
+    /// The opening image $\mathbf v$.
+    Opening,
+}
+
+impl Path {
+    /// Both paths, the outer one first, as the relation orders them (Fig. 5).
+    pub(crate) const ALL: [Path; 2] = [Path::Outer, Path::Opening];
+
+    /// The place of the path in [`Path::ALL`].
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Path::Outer => 0,
+            Path::Opening => 1,
+        }
+    }
+}
+
 /// The kinds of ring rows of one fold's relation, in the paper's order (Fig. 5): the fold
 /// evaluation, the $n_A$ inner rows, the $S_B n_B$ outer rows (by slice, then row), the $n_D$
-/// opening rows. The scalar row follows them and has no quotient.
+/// opening rows and, at a compressed level, the rows of the chains by stage (Eq. (47)): the
+/// first stage's rows of the outer chain, then of the opening chain, then the second stage's
+/// rows in the same order. The scalar row follows them and has no quotient.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Row {
     /// $\sum_i c_i e_i = \mathbf a^\top \mathbf G \mathbf z$ in $\mathcal R_{q,d_A}$ (Eq. (103)).
@@ -264,20 +308,29 @@ pub(crate) enum Row {
     Outer(usize, usize),
     /// Row $\rho$ of $\mathbf D \hat{\mathbf e} = \mathbf v$ in $\mathcal R_{q,d_D}$ (Eq. (106)).
     Opening(usize),
+    /// Row $\rho$ of stage $j \in \lbrace 0, 1 \rbrace$ of a path's chain in $\mathcal R_{q,d_{j+1}}$:
+    /// $\mathbf K_1 \hat{\boldsymbol\xi}_1 = \mathbf G \hat{\boldsymbol\xi}_2$ for $j = 0$ and
+    /// $\mathbf K_2 \hat{\boldsymbol\xi}_2 = \mathbf p$ for $j = 1$ (Eq. (47)).
+    Chain(Path, usize, usize),
 }
 
-/// The successor witness $w^{(h+1)} = \hat{\mathbf z} \Vert \hat{\mathbf e} \Vert \hat{\mathbf t}
-/// \Vert \hat{\mathbf Q}$ of one fold (paper, Eq. (76) without compression, App. L.2), padded with
-/// zeros to $2^{\mu'}$ entries. Every segment is a run of ring elements, the coefficients of each
-/// element consecutive, so that coefficient $k$ of an element is at the element's first address
-/// plus $k$. The first addresses are [`FoldGeometry::z_at`] ($\hat{\mathbf z}$, from 0, elements
-/// of degree $d_A$), [`FoldGeometry::e_at`] ($\hat{\mathbf e}$, from [`Layout::e`], degree $d_D$),
-/// [`FoldGeometry::t_at`] ($\hat{\mathbf t}$, from [`Layout::t`], degree $d_B$) and
+/// The successor witness of one fold (paper, Eq. (76), App. L.2): without compression
+/// $w^{(h+1)} = \hat{\mathbf z} \Vert \hat{\mathbf e} \Vert \hat{\mathbf t} \Vert \hat{\mathbf
+/// Q}_{main}$, and at a compressed level followed by, for each stage $j$ of the chains, the
+/// digits $\hat{\boldsymbol\xi}_j$ of the outer chain, those of the opening chain and the
+/// quotient digits of the stage's rows, padded with zeros to $2^{\mu'}$ entries. Every segment is
+/// a run of ring elements, the coefficients of each element consecutive, so that coefficient $k$
+/// of an element is at the element's first address plus $k$. The first addresses are
+/// [`FoldGeometry::z_at`] ($\hat{\mathbf z}$, from 0, elements of degree $d_A$),
+/// [`FoldGeometry::e_at`] ($\hat{\mathbf e}$, from [`Layout::e`], degree $d_D$),
+/// [`FoldGeometry::t_at`] ($\hat{\mathbf t}$, from [`Layout::t`], degree $d_B$),
 /// [`FoldGeometry::quotient_at`] (the quotient digits of the rows in the order of [`Row`], each
-/// row's digits of its own degree $d_r$). The formulas of the element indices are written once,
-/// in [`FoldGeometry::response_element`], [`FoldGeometry::partial_element`] and
-/// [`Outer::element`], which the prover's decompositions, the relation's weights and the tests
-/// all call.
+/// row's digits of its own degree $d_r$) and [`FoldGeometry::chain_at`] (the digits of a stage,
+/// as `crate::compress::Stage::digit` orders them, of degree $d_j$). The formulas of the element
+/// indices are written once, in [`FoldGeometry::response_element`],
+/// [`FoldGeometry::partial_element`], [`Outer::element`] and `Stage::digit`, which the prover's
+/// decompositions, the relation's weights and the tests all call. The scheduled zero alignment of
+/// App. L.2, which only a structured verifier needs, is left out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
     /// The offset of $\hat{\mathbf e}$.
@@ -286,6 +339,9 @@ pub(crate) struct Layout {
     pub(crate) t: usize,
     /// The ring rows with their degrees and the offsets of their quotient digits.
     pub(crate) rows: Vec<(Row, usize, usize)>,
+    /// At a compressed level, the offsets of the digits of stage $j$ of each path's chain, by
+    /// path ([`Path::index`]) and stage.
+    pub(crate) chains: Option<[[usize; 2]; 2]>,
     /// The entries before the zero padding.
     pub(crate) len: usize,
     /// $\mu' = \lceil \log_2 \mathit{len} \rceil$.
@@ -321,6 +377,8 @@ pub(crate) struct FoldGeometry {
     pub(crate) b_range: u64,
     /// $N_{try}$.
     pub(crate) nonces: u32,
+    /// The chain $\mathbf H_1, \mathbf H_2$ of a compressed level, on the opening image.
+    pub(crate) opening_chain: Option<Chain>,
     /// The successor witness.
     pub(crate) layout: Layout,
 }
@@ -377,9 +435,37 @@ impl FoldGeometry {
         offset + u * d_r
     }
 
-    /// The residues of the opening payload $\mathbf v$, $n_D d_D$.
+    /// The residues of the opening image $\mathbf v$, $n_D d_D$.
     pub(crate) fn opening_len(&self) -> usize {
         self.n_d * self.d_d
+    }
+
+    /// The residues of the opening payload: the opening image, or the payload of its chain (32).
+    pub(crate) fn opening_payload_len(&self) -> usize {
+        self.opening_chain
+            .as_ref()
+            .map_or(self.opening_len(), Chain::payload)
+    }
+
+    /// The chains of a compressed level, by path ([`Path::ALL`]), or `None`.
+    pub(crate) fn chains(&self) -> Option<[&Chain; 2]> {
+        match (&self.outer().chain, &self.opening_chain) {
+            (Some(outer), Some(opening)) => Some([outer, opening]),
+            _ => None,
+        }
+    }
+
+    /// The witness address of position `position` among the digits of stage $j$ of the chain of
+    /// `path` (`crate::compress::Stage::digit`, and the padding after the digits).
+    ///
+    /// # Panics
+    /// At a level without compression.
+    pub(crate) fn chain_at(&self, path: Path, j: usize, position: usize) -> usize {
+        let chains = self
+            .layout
+            .chains
+            .expect("the chains of a compressed level");
+        chains[path.index()][j] + position
     }
 
     /// The index of a ring row in the order of the relation (Fig. 5, [`Row`]), its place in
@@ -392,6 +478,17 @@ impl FoldGeometry {
             Row::Inner(a) => 1 + a,
             Row::Outer(s, r) => 1 + self.input.n_a + o.image_element(s, r),
             Row::Opening(r) => 1 + self.input.n_a + o.slices * o.n_b + r,
+            Row::Chain(path, j, r) => {
+                let chains = self.chains().expect("a chain row at a compressed level");
+                let mut index = 1 + self.input.n_a + o.slices * o.n_b + self.n_d;
+                for stage in 0..j {
+                    index += chains.iter().map(|c| c.stages[stage].rank).sum::<usize>();
+                }
+                if path == Path::Opening {
+                    index += chains[0].stages[j].rank;
+                }
+                index + r
+            }
         }
     }
 }
@@ -431,6 +528,9 @@ impl Plan {
         for f in &self.folds {
             let outer = f.outer();
             out.extend([f.input.d_a, outer.d_b, f.d_d]);
+            if f.chains().is_some() {
+                out.extend(compress::DEGREES);
+            }
         }
         out.push(self.terminal.input.d_a);
         out.sort_unstable();
@@ -523,6 +623,7 @@ impl Schedule {
                 l.b_quot,
                 l.b_range,
                 u64::from(l.nonces),
+                u64::from(l.compressed),
             ]);
         }
         let t = &self.terminal;
@@ -541,8 +642,8 @@ impl Schedule {
     /// not a power of two at most $b^\star$ (or, for the root's $b$, at most $2^{32}$), a
     /// $b^\star$ outside $\lbrace 4, \dots, 64 \rbrace$, a zero rank or count, response digits
     /// outside $\[1, 32\]$, a certified response envelope or a terminal bound not below $q/2$, a
-    /// response whose sums could leave `i64`, more than $2^{16}$ relation rows, or a size that
-    /// does not fit `usize` (module documentation).
+    /// response whose sums could leave `i64`, a compressed image of more than 2048 residues, more
+    /// than $2^{16}$ relation rows, or a size that does not fit `usize` (module documentation).
     pub fn check(&self) -> Result<()> {
         self.plan().map(|_| ())
     }
@@ -637,6 +738,20 @@ impl Schedule {
                 per_block,
                 slice_blocks,
                 width: product("m_B", &[slice_blocks, per_block]).map_err(fail)?,
+                chain: None,
+            };
+            let opening_len = product("the opening image", &[l.n_d, l.d_d]).map_err(fail)?;
+            let chains = if l.compressed {
+                Some([
+                    Chain::new(outer.image_len()).map_err(fail)?,
+                    Chain::new(opening_len).map_err(fail)?,
+                ])
+            } else {
+                None
+            };
+            let outer = Outer {
+                chain: chains.as_ref().map(|[f, _]| f.clone()),
+                ..outer
             };
             let input = Geometry {
                 outer: Some(outer.clone()),
@@ -650,8 +765,16 @@ impl Schedule {
             let e_len = product("e", &[input.blocks, l.d_a, delta_open]).map_err(fail)?;
             let t_len = product("t", &[input.blocks, l.n_a, l.d_a, delta_open]).map_err(fail)?;
             let outer_rows = product("the outer rows", &[l.slices, l.n_b]).map_err(fail)?;
-            let ring_rows =
-                sum("the relation rows", &[1, l.n_a, outer_rows, l.n_d]).map_err(fail)?;
+            let chain_rows: usize = chains
+                .iter()
+                .flatten()
+                .flat_map(|c| c.stages.iter().map(|s| s.rank))
+                .sum();
+            let ring_rows = sum(
+                "the relation rows",
+                &[1, l.n_a, outer_rows, l.n_d, chain_rows],
+            )
+            .map_err(fail)?;
             if ring_rows >= MAX_RELATION_ROWS {
                 return err(what("the relation has more than 2^16 rows"));
             }
@@ -662,16 +785,38 @@ impl Schedule {
             }
             rows.extend((0..l.n_d).map(|r| (Row::Opening(r), l.d_d)));
             let mut offset = sum("the witness", &[z_len, e_len, t_len]).map_err(fail)?;
-            let mut placed = Vec::with_capacity(rows.len());
+            let mut placed = Vec::with_capacity(ring_rows);
             for (row, d) in rows {
                 placed.push((row, d, offset));
                 offset = sum("the witness", &[offset, delta_quot * d]).map_err(fail)?;
+            }
+            // The chains by stage: both paths' digits, then the stage's rows with their quotients.
+            let mut chain_offsets = None;
+            if let Some(chains) = &chains {
+                let mut offsets = [[0usize; 2]; 2];
+                for j in 0..2 {
+                    for (p, chain) in chains.iter().enumerate() {
+                        offsets[p][j] = offset;
+                        offset = sum("the witness", &[offset, chain.stages[j].digits()])
+                            .map_err(fail)?;
+                    }
+                    for (path, chain) in Path::ALL.into_iter().zip(chains) {
+                        let stage = &chain.stages[j];
+                        for r in 0..stage.rank {
+                            placed.push((Row::Chain(path, j, r), stage.degree, offset));
+                            offset = sum("the witness", &[offset, delta_quot * stage.degree])
+                                .map_err(fail)?;
+                        }
+                    }
+                }
+                chain_offsets = Some(offsets);
             }
             let relation_rows = placed.len() + 1;
             let layout = Layout {
                 e: z_len,
                 t: z_len + e_len,
                 rows: placed,
+                chains: chain_offsets,
                 len: offset,
                 variables: ceil_log2(offset)
                     .ok_or_else(|| fail("the witness is longer than 2^63".into()))?,
@@ -684,6 +829,9 @@ impl Schedule {
                 ("the view of D", [l.n_d, d_width, l.d_d]),
             ] {
                 setup = setup.max(product(name, &factors).map_err(fail)?);
+            }
+            for chain in chains.iter().flatten() {
+                setup = setup.max(chain.view());
             }
             variables = layout.variables;
             source = l.b_range;
@@ -699,6 +847,7 @@ impl Schedule {
                 delta_quot,
                 b_range: l.b_range,
                 nonces: l.nonces,
+                opening_chain: chains.map(|[_, h]| h),
                 layout,
             });
         }
@@ -781,16 +930,25 @@ fn geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{three_levels, two_levels};
+    use crate::testing::{
+        three_levels, three_levels_compressed, two_levels, two_levels_compressed,
+    };
 
     /// The segments of every successor witness tile it: every element of every segment, from the
     /// address of the formulas over its ring degree, covers each entry before the padding exactly
     /// once. The rows are in the order of [`FoldGeometry::row_index`], slice $s$ of $\mathbf B$
-    /// reads the elements $\[s m_B, (s + 1) m_B)$ of $\hat{\mathbf t}$, and $\mathbf D$ one column
-    /// per element of $\hat{\mathbf e}$.
+    /// reads the elements $\[s m_B, (s + 1) m_B)$ of $\hat{\mathbf t}$, $\mathbf D$ one column
+    /// per element of $\hat{\mathbf e}$, and every digit of a chain is at a position below its
+    /// stage's digits.
     #[test]
     fn the_layout_tiles_the_witness() {
-        for schedule in [two_levels(), three_levels()] {
+        for schedule in [
+            two_levels(),
+            three_levels(),
+            two_levels_compressed(),
+            three_levels_compressed(true),
+            three_levels_compressed(false),
+        ] {
             let plan = schedule.plan().unwrap();
             for (h, fold) in plan.folds.iter().enumerate() {
                 let (g, o, lay) = (&fold.input, fold.outer(), &fold.layout);
@@ -830,6 +988,25 @@ mod tests {
                         cover(fold.quotient_at(r, u), *d_r);
                     }
                 }
+                if let Some(chains) = fold.chains() {
+                    for (path, chain) in Path::ALL.into_iter().zip(chains) {
+                        for (j, stage) in chain.stages.iter().enumerate() {
+                            for c in 0..stage.width {
+                                cover(fold.chain_at(path, j, c * stage.degree), stage.degree);
+                            }
+                            for v in [0, stage.input - 1] {
+                                for u in [0, compress::BITS - 1] {
+                                    assert!(stage.digit(v, u) < stage.digits());
+                                }
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        o.payload_len(),
+                        compress::Chain::new(o.image_len()).unwrap().payload()
+                    );
+                }
+                assert_eq!(fold.chains().is_some(), lay.chains.is_some());
                 assert!(covered.iter().all(|c| *c == 1), "fold {h}");
                 for (r, (row, _, _)) in lay.rows.iter().enumerate() {
                     assert_eq!(fold.row_index(*row), r, "fold {h}");
@@ -902,6 +1079,33 @@ mod tests {
             s.base = base;
             assert!(refused(&s, "commitment base"), "base {base}");
         }
+    }
+
+    /// A compressed level's images have at most 2048 residues (8 KiB, Table 10), and its payloads
+    /// are 32 residues.
+    #[test]
+    fn compressed_images_are_at_most_8_kib() {
+        let plan = two_levels_compressed().plan().unwrap();
+        let fold = &plan.folds[0];
+        assert_eq!(
+            (fold.outer().payload_len(), fold.opening_payload_len()),
+            (32, 32)
+        );
+        // The outer image: 2 slices of n_B rows of degree 32, the opening image n_D rows.
+        let mut s = two_levels_compressed();
+        s.levels[0].n_b = 32;
+        assert!(s.plan().is_ok());
+        s.levels[0].n_b = 33;
+        assert!(refused(&s, "is not in [1, 2048]"));
+        let mut s = two_levels_compressed();
+        s.levels[0].n_d = 64;
+        assert!(s.plan().is_ok());
+        s.levels[0].n_d = 65;
+        assert!(refused(&s, "is not in [1, 2048]"));
+        // The same images are fine without compression.
+        s.levels[0].compressed = false;
+        s.terminal = two_levels().terminal;
+        assert!(s.plan().is_ok());
     }
 
     /// Sizes that do not fit `usize`, too many rows and responses whose sums could leave `i64`

@@ -1,43 +1,51 @@
 //! One nonterminal fold (paper, Section 5 and Fig. 4) for one claim, with the evaluation-trace
-//! opening, the quotient lift and payloads sent without compression.
+//! opening, the quotient lift, and payloads sent as they are or compressed (`crate::compress`).
 //!
 //! **Messages and challenges**, in transcript order:
 //! 0. The tensor reduction of the claim $\tilde f(\mathbf r) = v$ (`crate::tensor`), which leaves
 //!    $\rho$, $\theta$ and the value $T$.
 //! 1. The partial evaluations $e_i = \sum_x a_x F_{iM + x}$ (Eq. (66)) are decomposed in base
-//!    $b_1$, $\hat{\mathbf e}$, and the prover sends $\mathbf v = \mathbf D \hat{\mathbf e}$
-//!    (Eq. (70) with $L_H = 0$).
+//!    $b_1$, $\hat{\mathbf e}$, and the prover sends the opening payload: $\mathbf v = \mathbf D
+//!    \hat{\mathbf e}$ (Eq. (70)), or at a compressed level the payload of its chain
+//!    $\mathbf H_1, \mathbf H_2$.
 //! 2. The prover sends a nonce $n < N_{try}$, and the fold challenges $c_i \in C_{d_A}$, one per
 //!    block, are drawn from one seed under that nonce (`crate::challenges`). The prover keeps the
 //!    first nonce whose response $\mathbf z = \sum_i c_i \mathbf s_i$ (Eq. (73)) has $\delta_f$
 //!    balanced digits in base $b_z$, $\hat{\mathbf z}$ (Eq. (74)).
 //! 3. The successor witness $w = \hat{\mathbf z} \Vert \hat{\mathbf e} \Vert \hat{\mathbf t}
-//!    \Vert \hat{\mathbf Q}$ (`crate::schedule::Layout`), with the quotients of
-//!    `crate::relation`, is committed under the next level's shape and its payload sent, or, at
-//!    the last fold, the prover sends the terminal's inner state $\mathbf t_i = \mathbf
-//!    A_{term} \mathbf s_i$ of its blocks (Section 8.2).
+//!    \Vert \hat{\mathbf Q}$ and, at a compressed level, the digits of both chains and their
+//!    quotients (`crate::schedule::Layout`), with the quotients of `crate::relation`, is
+//!    committed under the next level's shape and its payload sent, or, at the last fold, the
+//!    prover sends the terminal's inner state $\mathbf t_i = \mathbf A_{term} \mathbf s_i$ of
+//!    its blocks (Section 8.2).
 //! 4. The verifier draws $\alpha \in E$, $\tau_0 \in E^{\mu'}$ and $\tau_1 \in E^{s_{rel}}$, the
 //!    range check of `crate::range` leaves $s_{claim} = \tilde s(r_{virt})$, the verifier draws
-//!    $\gamma$, and one standard sum-check of degree 3 proves (Eq. (125) with $\zeta_{bin} = 0$)
-//!    $$V + \gamma s_{claim} = \sum_x \tilde w(x) m(x) + \gamma \widetilde{eq}(r_{virt}, x)
-//!    \tilde w(x)(\tilde w(x) + 1),$$
-//!    with $m$ and $V$ the batched row of `crate::relation`. The prover sends $v_W = \tilde
-//!    w(r_2)$, and the verifier checks the last round with $m(r_2)$, which it computes.
+//!    $\zeta_{bin}$ at a compressed level ($\zeta_{bin} = 0$ otherwise) and $\gamma$, and one
+//!    standard sum-check of degree 3 proves (Eq. (125))
+//!    $$V + \gamma s_{claim} = \sum_x \tilde w(x) m(x) + \left(\gamma \widetilde{eq}(r_{virt}, x) +
+//!    \zeta_{bin} \widetilde{eq}_{I_{bin}}(r_{virt}, x)\right) \tilde w(x)(\tilde w(x) + 1),$$
+//!    with $m$ and $V$ the batched row of `crate::relation` and $\widetilde{eq}_{I_{bin}}$ the
+//!    extension of $x \mapsto 1_{I_{bin}}(x) \widetilde{eq}(r_{virt}, x)$ over the positions
+//!    $I_{bin}$ of the chains' digits, which the term restricts to $\lbrace -1, 0 \rbrace$
+//!    (Remark 6.2). The prover sends $v_W = \tilde w(r_2)$, and the verifier checks the last round
+//!    with $m(r_2)$ and the weights of the second term at $r_2$, which it computes.
 //! 5. The claim $\tilde w(r_2) = v_W$ passes to the next level.
 
 use crate::commit::{self, Committed};
+use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::error::VerifyError;
 use crate::field::{self, DEGREE, E};
 use crate::fs::Fs;
 use crate::mle;
 use crate::range::{self, RangeProof};
-use crate::relation::{self, Private, Public};
-use crate::schedule::{FoldGeometry, Plan};
+use crate::relation::{self, ChainMaps, Private, Public};
+use crate::schedule::{FoldGeometry, Path, Plan};
 use crate::sumcheck::{self, Shape, Summand, Term};
 use crate::tensor::{self, TensorProof};
 use crate::trace::{self, Weights};
 use crate::{Error, Result};
+use core::ops::Range;
 use kafes_math::decompose::{g_inv_rows, j_inv_scalar, representable_range};
 use kafes_math::par::prelude::*;
 use kafes_math::{Fqk, Poly, Ring};
@@ -56,12 +64,14 @@ pub(crate) struct Claim {
 pub(crate) struct FoldProof {
     /// Step 0.
     pub(crate) tensor: TensorProof,
-    /// $\mathbf v = \mathbf D \hat{\mathbf e}$, $n_D d_D$ residues by row and coefficient.
+    /// The opening payload: $\mathbf v = \mathbf D \hat{\mathbf e}$, $n_D d_D$ residues by row
+    /// and coefficient, or at a compressed level the 32 residues of its chain's payload.
     pub(crate) opening: Vec<u64>,
     /// The nonce of the fold challenges.
     pub(crate) nonce: u32,
-    /// The successor's payload ($S_B n_B d_B$ residues), or at the last fold the terminal's
-    /// inner state ($B n_A d_A$ residues, block, row and coefficient).
+    /// The successor's payload ($S_B n_B d_B$ residues, or 32 for a compressed successor), or at
+    /// the last fold the terminal's inner state ($B n_A d_A$ residues, block, row and
+    /// coefficient).
     pub(crate) next: Vec<u64>,
     /// The range check of the successor witness.
     pub(crate) range: RangeProof,
@@ -73,9 +83,10 @@ pub(crate) struct FoldProof {
 
 /// A deviation of a cheating prover, for the tests: at fold `h`, keep the response but move one
 /// digit of it out of the range while the recomposition stays ([`Cheat::Digit`]), add one to a
-/// coefficient of the fold row's quotient ([`Cheat::Quotient`]), or open a false claim with
-/// column partials that pass their check ([`Cheat::Value`]). The cheating fold runs its
-/// sum-checks without checking their claims.
+/// coefficient of the fold row's quotient ([`Cheat::Quotient`]), open a false claim with column
+/// partials that pass their check ([`Cheat::Value`]), or give a chain first digits that are not
+/// binary but recompose its image, with every row of the relation holding ([`Cheat::Binary`]).
+/// The cheating fold runs its sum-checks without checking their claims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum Cheat {
@@ -87,6 +98,16 @@ pub(crate) enum Cheat {
     Quotient(usize),
     /// A false claim at fold `h`.
     Value(usize),
+    /// Digits of the chain of the path that are not binary at fold `h`: the chain of the
+    /// commitment that fold `h` opens, made when that commitment is, or fold `h`'s opening chain.
+    Binary(usize, Path),
+}
+
+impl Cheat {
+    /// Whether the cheat deviates at fold `h`, whose sum-checks then do not check their claims.
+    fn at(self, h: usize) -> bool {
+        matches!(self, Cheat::Digit(c) | Cheat::Quotient(c) | Cheat::Value(c) | Cheat::Binary(c, _) if c == h)
+    }
 }
 
 /// $\hat{\mathbf e}$: every partial cut into native blocks of $d_D$ coefficients, each decomposed
@@ -245,34 +266,89 @@ fn matrices(ctx: &Ctx, fold: &FoldGeometry) -> Result<[Vec<Vec<Poly>>; 3]> {
     ])
 }
 
-/// The summand of the fused sum-check: $\tilde w m + \gamma \widetilde{eq}(r_{virt}, \cdot) \tilde
-/// w (\tilde w + 1)$ over the tables $(w, m, \widetilde{eq}(r_{virt}, \cdot))$.
-fn fused_terms(field: &Fqk<DEGREE>, gamma: &E) -> Vec<Term<DEGREE>> {
-    vec![
-        Term {
+/// The maps of the chains of a compressed fold, by path and stage, or `None`.
+fn chain_maps(ctx: &Ctx, fold: &FoldGeometry) -> Result<Option<ChainMaps>> {
+    let Some(chains) = fold.chains() else {
+        return Ok(None);
+    };
+    let map = |j: usize, p: usize| {
+        let stage = &chains[p].stages[j];
+        ctx.setup
+            .matrix(ctx.ring(stage.degree)?, stage.rank, stage.width)
+    };
+    Ok(Some([[map(0, 0)?, map(1, 0)?], [map(0, 1)?, map(1, 1)?]]))
+}
+
+/// The summand of the fused sum-check: $\tilde w m + k \tilde w (\tilde w + 1)$ over the tables
+/// $(w, m, k)$, $k$ the weights of [`range_weights`].
+fn fused_terms(field: &Fqk<DEGREE>) -> Vec<Term<DEGREE>> {
+    [vec![0, 1], vec![2, 0, 0], vec![2, 0]]
+        .into_iter()
+        .map(|factors| Term {
             coefficient: field.one(),
-            factors: vec![0, 1],
-        },
-        Term {
-            coefficient: *gamma,
-            factors: vec![2, 0, 0],
-        },
-        Term {
-            coefficient: *gamma,
-            factors: vec![2, 0],
-        },
-    ]
+            factors,
+        })
+        .collect()
+}
+
+/// $I_{bin}$ (Remark 6.2): the witness addresses of the digits of both stages of both chains,
+/// their padding included, at a compressed level, and nothing otherwise.
+fn binary_spans(fold: &FoldGeometry) -> Vec<Range<usize>> {
+    let Some(chains) = fold.chains() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(4);
+    for (path, chain) in Path::ALL.into_iter().zip(chains) {
+        for (j, stage) in chain.stages.iter().enumerate() {
+            let at = fold.chain_at(path, j, 0);
+            out.push(at..at + stage.digits());
+        }
+    }
+    out
+}
+
+/// $\zeta_{bin}$, drawn at a compressed level only (module documentation, step 4).
+///
+/// # Errors
+/// A sampling error.
+fn binariness(fs: &mut Fs, field: &Fqk<DEGREE>, fold: &FoldGeometry) -> Result<Option<E>> {
+    match fold.chains() {
+        Some(_) => Ok(Some(fs.field_challenge(b"akita/fold/zeta-bin", field)?)),
+        None => Ok(None),
+    }
+}
+
+/// The weights of the second term of the fused sum-check, $k(x) = \widetilde{eq}(r_{virt}, x)
+/// (\gamma + \zeta_{bin} 1_{I_{bin}}(x))$, whose extension is $\gamma \widetilde{eq}(r_{virt},
+/// \cdot) + \zeta_{bin} \widetilde{eq}_{I_{bin}}(r_{virt}, \cdot)$.
+fn range_weights(
+    field: &Fqk<DEGREE>,
+    fold: &FoldGeometry,
+    r_virt: &[E],
+    gamma: &E,
+    zeta: Option<&E>,
+) -> Vec<E> {
+    let eq = mle::eq_table(field, r_virt);
+    let mut k: Vec<E> = eq.par_iter().map(|e| field.mul(e, gamma)).collect();
+    if let Some(zeta) = zeta {
+        for x in binary_spans(fold).into_iter().flatten() {
+            k[x] = field.add(&k[x], &field.mul(&eq[x], zeta));
+        }
+    }
+    k
 }
 
 /// The successor witness of `fold` from its segments (`crate::schedule::Layout`): $\hat{\mathbf
-/// z}$, $\hat{\mathbf e}$, $\hat{\mathbf t}$ and the quotient digits of every ring row, each from
-/// the witness address of its first element, and zeros up to $2^{\mu'}$ entries.
+/// z}$, $\hat{\mathbf e}$, $\hat{\mathbf t}$, the quotient digits of every ring row and, at a
+/// compressed level, the digits of both chains, each from the witness address of its first
+/// element, and zeros up to $2^{\mu'}$ entries.
 pub(crate) fn witness(
     fold: &FoldGeometry,
     z: &[i64],
     e: &[i64],
     t: &[i64],
     quotients: &[Vec<i64>],
+    chains: Option<[&ChainWitness; 2]>,
 ) -> Vec<i64> {
     let lay = &fold.layout;
     debug_assert_eq!(z.len(), lay.e, "z-hat fills its segment");
@@ -296,13 +372,21 @@ pub(crate) fn witness(
         );
         put(fold.quotient_at(r, 0), q);
     }
+    if let (Some(shapes), Some(chains)) = (fold.chains(), chains) {
+        for ((path, shape), chain) in Path::ALL.into_iter().zip(shapes).zip(chains) {
+            for (j, digits) in chain.digits.iter().enumerate() {
+                debug_assert_eq!(digits.len(), shape.stages[j].digits(), "a stage's digits");
+                put(fold.chain_at(path, j, 0), digits);
+            }
+        }
+    }
     w
 }
 
 /// The length of the successor's message: its payload, or the terminal's inner state.
 fn next_len(plan: &Plan, h: usize) -> usize {
     match plan.folds.get(h + 1) {
-        Some(next) => next.outer().image_len(),
+        Some(next) => next.outer().payload_len(),
         None => {
             let g = &plan.terminal.input;
             g.blocks * g.n_a * g.d_a
@@ -332,18 +416,29 @@ pub(crate) fn prove(
     let zq = ctx.zq();
     let ring = ctx.ring(g.d_a)?;
     let sub = ctx.subfield(g.d_a)?;
-    let strict = !matches!(cheat, Cheat::Digit(c) | Cheat::Quotient(c) | Cheat::Value(c) if c == h);
+    let strict = !cheat.at(h);
 
     // 0. The tensor reduction.
     let (tensor, reduced) =
         tensor::prove(field, fs, &input.vector, &claim.point, &claim.value, strict)?;
     let weights = Weights::new(field, sub, g, &reduced.point)?;
 
-    // 1. The partial evaluations, bound by D.
+    // 1. The partial evaluations, bound by D and, at a compressed level, by its chain.
     let partials = trace::partials(sub, &input.packed, &weights.positions)?;
     let e_digits = partial_digits(ring, fold, &partials)?;
     let [a, b, d] = matrices(ctx, fold)?;
-    let opening = opening_image(ctx.ring(fold.d_d)?, &d, &e_digits)?;
+    let image = opening_image(ctx.ring(fold.d_d)?, &d, &e_digits)?;
+    let opening_chain = match &fold.opening_chain {
+        Some(c) => {
+            let cheating = cheat == Cheat::Binary(h, Path::Opening);
+            Some(compress::compress_with(ctx, c, &image, cheating)?)
+        }
+        None => None,
+    };
+    let opening = match &opening_chain {
+        Some(c) => c.payload().to_vec(),
+        None => image,
+    };
     fs.absorb_residues(b"akita/fold/opening", zq.modulus(), &opening);
 
     // 2. The nonce, the fold challenges and the response.
@@ -351,6 +446,11 @@ pub(crate) fn prove(
     let mut z_digits = response_digits(fold, &z)?;
 
     // 3. The successor witness and its commitment.
+    let maps = chain_maps(ctx, fold)?;
+    let chains = match (&input.chain, &opening_chain) {
+        (Some(outer), Some(opening)) => Some([outer, opening]),
+        _ => None,
+    };
     let public = Public {
         fold,
         a: &a,
@@ -364,6 +464,7 @@ pub(crate) fn prove(
         commitment: &input.payload,
         opening: &opening,
         target: reduced.value,
+        chains: maps.as_ref(),
     };
     let private = Private {
         response: &z,
@@ -371,6 +472,7 @@ pub(crate) fn prove(
         partial_digits: &e_digits,
         images: &input.images,
         image_digits: &input.digits,
+        chains,
     };
     let mut quotients = relation::quotients(ctx, &public, &private)?;
     match cheat {
@@ -384,11 +486,12 @@ pub(crate) fn prove(
         _ => {}
     }
     let q_digits = relation::quotient_digits(ctx, fold, &quotients)?;
-    let w = witness(fold, &z_digits, &e_digits, &input.digits, &q_digits);
+    let w = witness(fold, &z_digits, &e_digits, &input.digits, &q_digits, chains);
     let vector: Vec<u64> = w.iter().map(|x| zq.from_i64(*x)).collect();
     let (successor, next) = match plan.folds.get(h + 1) {
         Some(next) => {
-            let c = commit::commit(ctx, &next.input, vector)?;
+            let cheating = cheat == Cheat::Binary(h + 1, Path::Outer);
+            let c = commit::commit_with(ctx, &next.input, vector, cheating)?;
             let payload = c.payload.clone();
             (c, payload)
         }
@@ -405,19 +508,18 @@ pub(crate) fn prove(
     };
     fs.absorb_residues(b"akita/fold/next", zq.modulus(), &next);
 
-    // 4. Ring reduction, range check and the fused sum-check.
+    // 4. Ring reduction, range check, binariness and the fused sum-check.
     let alpha = fs.field_challenge(b"akita/fold/alpha", field)?;
     let tau0 = fs.field_challenges(b"akita/fold/tau0", field, lay.variables)?;
     let tau1 = fs.field_challenges(b"akita/fold/tau1", field, lay.row_variables)?;
     let (range, r_virt, image) = range::prove(field, fs, fold.b_range, &w, &tau0, strict)?;
+    let zeta = binariness(fs, field, fold)?;
     let gamma = fs.field_challenge(b"akita/fold/gamma", field)?;
     let (m, target) = public.weights(field, sub, &alpha, &tau1)?;
     let sum = field.add(&target, &field.mul(&gamma, &image));
     let table: Vec<E> = w.par_iter().map(|x| field::from_i64(field, *x)).collect();
-    let summand = Summand::new(
-        vec![table, m, mle::eq_table(field, &r_virt)],
-        fused_terms(field, &gamma),
-    )?;
+    let k = range_weights(field, fold, &r_virt, &gamma, zeta.as_ref());
+    let summand = Summand::new(vec![table, m, k], fused_terms(field))?;
     let shape = Shape::standard(lay.variables, 3);
     let (relation, opened) = if strict {
         sumcheck::prove(field, fs, &shape, &sum, summand)?
@@ -488,7 +590,7 @@ fn replay(
     if claim.point.len() != g.variables {
         return malformed("a claim at a point of the wrong length");
     }
-    if commitment.len() != o.image_len() || !canonical(q, commitment) {
+    if commitment.len() != o.payload_len() || !canonical(q, commitment) {
         return malformed("a commitment payload of the wrong shape");
     }
 
@@ -497,7 +599,7 @@ fn replay(
     let weights = Weights::new(field, sub, g, &reduced.point)?;
 
     // 1. The opening payload.
-    if proof.opening.len() != fold.opening_len() || !canonical(q, &proof.opening) {
+    if proof.opening.len() != fold.opening_payload_len() || !canonical(q, &proof.opening) {
         return malformed("an opening payload of the wrong shape");
     }
     fs.absorb_residues(b"akita/fold/opening", q, &proof.opening);
@@ -515,13 +617,15 @@ fn replay(
     }
     fs.absorb_residues(b"akita/fold/next", q, &proof.next);
 
-    // 4. Ring reduction, range check and the fused sum-check.
+    // 4. Ring reduction, range check, binariness and the fused sum-check.
     let alpha = fs.field_challenge(b"akita/fold/alpha", field)?;
     let tau0 = fs.field_challenges(b"akita/fold/tau0", field, lay.variables)?;
     let tau1 = fs.field_challenges(b"akita/fold/tau1", field, lay.row_variables)?;
     let (r_virt, image) = range::verify(field, fs, fold.b_range, &tau0, &proof.range)?;
+    let zeta = binariness(fs, field, fold)?;
     let gamma = fs.field_challenge(b"akita/fold/gamma", field)?;
     let [a, b, d] = matrices(ctx, fold)?;
+    let maps = chain_maps(ctx, fold)?;
     let public = Public {
         fold,
         a: &a,
@@ -535,6 +639,7 @@ fn replay(
         commitment,
         opening: &proof.opening,
         target: reduced.value,
+        chains: maps.as_ref(),
     };
     let (m, target) = public.weights(field, sub, &alpha, &tau1)?;
     let sum = field.add(&target, &field.mul(&gamma, &image));
@@ -545,12 +650,21 @@ fn replay(
     }
     let r2 = reduction.point;
     let m_at = mle::evaluate(field, &m, &r2);
-    let eq_at = mle::eq_eval(field, &r_virt, &r2);
+    // k(r_2) = gamma eq(r_virt, r_2) + zeta sum over I_bin of eq(r_virt, x) eq(r_2, x).
+    let mut k_at = field.mul(&gamma, &mle::eq_eval(field, &r_virt, &r2));
+    if let Some(zeta) = &zeta {
+        let at_virt = mle::eq_table(field, &r_virt);
+        let at_r2 = mle::eq_table(field, &r2);
+        let restricted = binary_spans(fold)
+            .into_iter()
+            .flatten()
+            .fold(field.zero(), |acc, x| {
+                field.add(&acc, &field.mul(&at_virt[x], &at_r2[x]))
+            });
+        k_at = field.add(&k_at, &field.mul(zeta, &restricted));
+    }
     let w = proof.value;
-    let range_part = field.mul(
-        &field.mul(&gamma, &eq_at),
-        &field.mul(&w, &field.add(&w, &field.one())),
-    );
+    let range_part = field.mul(&k_at, &field.mul(&w, &field.add(&w, &field.one())));
     if field.add(&field.mul(&w, &m_at), &range_part) != reduction.value {
         return Err(VerifyError::Check(
             "the fused sum-check does not end on the relation and the range claim".into(),
@@ -568,7 +682,10 @@ mod tests {
     use super::*;
     use crate::challenges::draw_coordinates;
     use crate::schedule::{Row, Schedule};
-    use crate::testing::{SEED, digits, points, residues, three_levels, two_levels};
+    use crate::testing::{
+        SEED, digits, points, residues, three_levels, three_levels_compressed, two_levels,
+        two_levels_compressed,
+    };
 
     /// An honest fold `h` of a schedule, built step by step without the transcript (random point,
     /// theta and challenges).
@@ -584,7 +701,10 @@ mod tests {
         input: Committed,
         partials: Vec<Poly>,
         e_digits: Vec<i64>,
+        /// The opening payload.
         opening: Vec<u64>,
+        opening_chain: Option<ChainWitness>,
+        maps: Option<ChainMaps>,
         z: Vec<i64>,
         z_digits: Vec<i64>,
     }
@@ -619,8 +739,16 @@ mod tests {
                 });
             let e_digits = partial_digits(ring, fold, &partials).unwrap();
             let matrices = matrices(&ctx, fold).unwrap();
-            let opening =
+            let image =
                 opening_image(ctx.ring(fold.d_d).unwrap(), &matrices[2], &e_digits).unwrap();
+            let opening_chain = fold
+                .opening_chain
+                .as_ref()
+                .map(|c| compress::compress(&ctx, c, &image).unwrap());
+            let opening = opening_chain
+                .as_ref()
+                .map_or(image, |c| c.payload().to_vec());
+            let maps = chain_maps(&ctx, fold).unwrap();
             let challenges = draw_coordinates(&[5; 32], &fold.family, None, g.blocks).unwrap();
             let z = response(ring, &challenges, &input.sources).unwrap();
             let z_digits = response_digits(fold, &z).unwrap();
@@ -638,6 +766,8 @@ mod tests {
                 partials,
                 e_digits,
                 opening,
+                opening_chain,
+                maps,
                 z,
                 z_digits,
             }
@@ -662,6 +792,14 @@ mod tests {
                 commitment: &self.input.payload,
                 opening: &self.opening,
                 target: self.target,
+                chains: self.maps.as_ref(),
+            }
+        }
+
+        fn chains(&self) -> Option<[&ChainWitness; 2]> {
+            match (&self.input.chain, &self.opening_chain) {
+                (Some(outer), Some(opening)) => Some([outer, opening]),
+                _ => None,
             }
         }
 
@@ -672,6 +810,7 @@ mod tests {
                 partial_digits: &self.e_digits,
                 images: &self.input.images,
                 image_digits: &self.input.digits,
+                chains: self.chains(),
             }
         }
 
@@ -686,6 +825,7 @@ mod tests {
                 &self.e_digits,
                 &self.input.digits,
                 &q_digits,
+                self.chains(),
             )
         }
 
@@ -709,10 +849,16 @@ mod tests {
     }
 
     /// The witness of an honest fold: every row of the relation holds on it, and one entry changed
-    /// breaks exactly the rows that read it.
+    /// breaks exactly the rows that read it, at levels with and without compression.
     #[test]
     fn every_row_holds_and_reads_exactly_its_entries() {
-        for (schedule, h) in [(two_levels(), 0), (three_levels(), 0), (three_levels(), 1)] {
+        for (schedule, h) in [
+            (two_levels(), 0),
+            (three_levels(), 0),
+            (three_levels(), 1),
+            (two_levels_compressed(), 0),
+            (three_levels_compressed(true), 1),
+        ] {
             let honest = Honest::new(&schedule, h);
             let fold = honest.fold();
             let (g, o, lay) = (&fold.input, fold.outer(), &fold.layout);
@@ -773,10 +919,113 @@ mod tests {
                     &format!("a quotient digit of row {r}"),
                 );
             }
+            if let Some(chains) = fold.chains() {
+                // A first digit: the row whose target it recomposes and the first map.
+                let first = &chains[0].stages[0];
+                let k1 = |path: Path| fold.row_index(Row::Chain(path, 0, 0));
+                let k2 = |path: Path| fold.row_index(Row::Chain(path, 1, 0));
+                expect(
+                    fold.chain_at(Path::Outer, 0, first.digit(0, 0)),
+                    &[outer(0)[0], k1(Path::Outer)],
+                    "the first digit of the outer chain",
+                );
+                expect(
+                    fold.chain_at(Path::Outer, 0, first.digit(first.input - 1, 31)),
+                    &[*outer(o.slices - 1).last().unwrap(), k1(Path::Outer)],
+                    "the last digit of the outer image's last coefficient",
+                );
+                let first = &chains[1].stages[0];
+                expect(
+                    fold.chain_at(
+                        Path::Opening,
+                        0,
+                        first.digit((fold.n_d - 1) * fold.d_d + 2, 3),
+                    ),
+                    &[openings[fold.n_d - 1], k1(Path::Opening)],
+                    "a first digit of the opening chain's last row",
+                );
+                // A second digit: the recomposition in the first map's row and the second map.
+                for (path, chain) in Path::ALL.into_iter().zip(chains) {
+                    let second = &chain.stages[1];
+                    expect(
+                        fold.chain_at(path, 1, second.digit(5, 7)),
+                        &[k1(path), k2(path)],
+                        &format!("a second digit of the {path:?} chain"),
+                    );
+                }
+            }
             if lay.len < w.len() {
                 expect(lay.len, &[], "a padding entry");
             }
         }
+    }
+
+    /// A chain whose first digits are not binary but recompose its image, with its second stage
+    /// following them (`compress::compress_with`): every row of the relation holds and every
+    /// entry lies in the range, so only the binariness term of the fused sum-check sees it, as
+    /// $\sum_{x \in I_{bin}} \widetilde{eq}(r, x) w(x)(w(x) + 1) \ne 0$.
+    #[test]
+    fn only_the_binariness_term_sees_digits_that_are_not_binary() {
+        for path in Path::ALL {
+            let mut honest = Honest::new(&two_levels_compressed(), 0);
+            let fold = honest.plan.folds[0].clone();
+            let field = honest.ctx.field.clone();
+            let r = points(9, fold.layout.variables);
+            let binary = |w: &[i64]| {
+                let eq = mle::eq_table(&field, &r);
+                binary_spans(&fold)
+                    .into_iter()
+                    .flatten()
+                    .fold(field.zero(), |acc, x| {
+                        let s = field::from_i64(&field, w[x] * (w[x] + 1));
+                        field.add(&acc, &field.mul(&eq[x], &s))
+                    })
+            };
+            assert!(field.is_zero(&binary(&honest.witness())));
+            match path {
+                Path::Outer => {
+                    let chain = fold.outer().chain.as_ref().unwrap();
+                    let digits = &honest.input.chain.as_ref().unwrap().digits[0];
+                    let image = recompose(digits, chain.source());
+                    let cheat = compress::compress_with(&honest.ctx, chain, &image, true).unwrap();
+                    honest.input.payload = cheat.payload().to_vec();
+                    honest.input.chain = Some(cheat);
+                }
+                Path::Opening => {
+                    let chain = fold.opening_chain.as_ref().unwrap();
+                    let digits = &honest.opening_chain.as_ref().unwrap().digits[0];
+                    let image = recompose(digits, chain.source());
+                    let cheat = compress::compress_with(&honest.ctx, chain, &image, true).unwrap();
+                    honest.opening = cheat.payload().to_vec();
+                    honest.opening_chain = Some(cheat);
+                }
+            }
+            let w = honest.witness();
+            let alpha = points(6, 1)[0];
+            assert!(
+                honest
+                    .rows_held(&honest.public(), &w, &alpha)
+                    .iter()
+                    .all(|x| *x),
+                "{path:?}"
+            );
+            let half = (fold.b_range / 2) as i64;
+            assert!(w.iter().all(|x| (-half..half).contains(x)), "{path:?}");
+            assert!(w.contains(&-2), "{path:?}");
+            assert!(!field.is_zero(&binary(&w)), "{path:?}");
+        }
+    }
+
+    /// The residues that the first `len` coefficients' digits of a chain recompose to.
+    fn recompose(digits: &[i64], len: usize) -> Vec<u64> {
+        (0..len)
+            .map(|v| {
+                let x: i128 = (0..compress::BITS)
+                    .map(|u| i128::from(digits[v + len * u]) << u)
+                    .sum();
+                x.rem_euclid(i128::from(crate::field::P32)) as u64
+            })
+            .collect()
     }
 
     /// The weights read the payloads' rows by index, so they refuse payloads, challenges and
