@@ -1,0 +1,682 @@
+//! The prime field $\mathbb Z_p$ of Jindo, $p = b^k + 1$ of 128 to 1024 bits, with a runtime
+//! modulus.
+//!
+//! Jindo commits to polynomials over $\mathbb F = \mathbb Z_p$ for a prime $p = b^{d/\gamma} + 1$
+//! (the paper's Section 4.1 and Lemma 5), and encodes each element as its $k = d/\gamma$ digits of
+//! base $b$ ([`crate::celpc`]). This module is the field: [`Zp`] holds $p$, its base $b$, its
+//! number of digits $k$ and the constants of Montgomery's multiplication, and [`Fp`] is an
+//! element.
+//!
+//! **Representation.** An element is held in Montgomery's form $a R \bmod p$ with
+//! $R = 2^{64n}$, where $n = \lceil \log_2(p + 1) / 64 \rceil$ is the number of 64-bit limbs of
+//! $p$, fully reduced, in a fixed array of [`MAX_LIMBS`] limbs whose limbs from $n$ on are zero.
+//! So equal elements have equal limbs, and an element of any field fits one type, at the cost of
+//! 128 bytes per element. Products are Montgomery's CIOS products on $n$ limbs.
+//!
+//! **The modulus.** [`Zp::new`] takes $b$ and $k$ and [`Zp::from_modulus`] takes $p$, and both
+//! check that $b$ is even with $2 \le b < 2^{64}$ (every field of the paper and of its reference
+//! implementation has $b < 2^{32}$), that $p$ has 128 to 1024 bits and that $p$ is prime. The test
+//! of primality is a proof: a strong-probable-prime test to the twelve primes from 2 to 37 as
+//! bases rejects composites quickly, and Pocklington's criterion then certifies $p$ from the factorization of
+//! $p - 1 = b^k$, whose primes are those of the word $b$ ([`Zp::new`] states the criterion).
+//!
+//! **Encodings.** An element's canonical bytes are its value in $[0, p)$, little-endian, in
+//! $\lceil \log_2(p + 1)/8 \rceil$ bytes. Decoding rejects other lengths and values $\ge p$.
+
+use crate::error::{Error, Result};
+use crate::word;
+use num_bigint::{BigInt, BigUint, Sign};
+use num_traits::{One, Zero};
+use rand::Rng;
+
+/// The fewest bits of $p$: fields of 128 bits and more, as the paper's Section 1.1 states.
+pub(crate) const MIN_BITS: u64 = 128;
+
+/// The most bits of $p$: fields of up to 1024 bits, as the paper's Section 1.1 states.
+pub(crate) const MAX_BITS: u64 = 1024;
+
+/// The limbs of an element: $1024 / 64$.
+pub(crate) const MAX_LIMBS: usize = 16;
+
+/// The bases of the strong-probable-prime test that runs before the proof of primality.
+const MR_BASES: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+
+/// The bases $a = 2, 3, \dots$ that Pocklington's criterion tries for each prime factor $q$ of
+/// $b$ before giving up. For a prime $p$ a base fails for $q$ only if it is a $q$-th power modulo
+/// $p$, which a fraction $1/q$ of the residues are, so in practice one of the first few serves.
+const MAX_WITNESS: u64 = 1024;
+
+/// The limbs of an element or of the modulus, least significant first.
+type Limbs = [u64; MAX_LIMBS];
+
+/// An element of $\mathbb Z_p$, in Montgomery's form for the [`Zp`] that made it.
+///
+/// The value is meaningful only together with its field: operations go through [`Zp`]. The zero
+/// element is all-zero limbs in every field ([`Fp::ZERO`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub(crate) struct Fp([u64; MAX_LIMBS]);
+
+impl Fp {
+    /// Zero, in every field.
+    pub(crate) const ZERO: Self = Self([0; MAX_LIMBS]);
+}
+
+/// The prime field $\mathbb Z_p$ for $p = b^k + 1$, with $b$ even, $2 \le b < 2^{64}$ and $p$ of
+/// 128 to 1024 bits.
+#[derive(Clone, Debug)]
+pub(crate) struct Zp {
+    /// $p$, in the first `n` limbs.
+    p: Limbs,
+    /// $p - 2$, the exponent of inverses.
+    p_minus_2: Limbs,
+    /// The number of limbs of $p$.
+    n: usize,
+    /// $-p^{-1} \bmod 2^{64}$.
+    neg_inv: u64,
+    /// $R^2 \bmod p$ for $R = 2^{64n}$, a plain value: Montgomery's product by it converts a
+    /// value to Montgomery's form.
+    r2: Limbs,
+    /// One, $R \bmod p$.
+    one: Fp,
+    /// $b$ as an element.
+    b_elem: Fp,
+    b: u64,
+    k: u32,
+    bits: u64,
+    bytes: usize,
+    modulus: BigUint,
+}
+
+// The conversions `from_*` are methods of the field, as kafes-math's `Ring::from_coeffs` is a
+// method of its ring.
+#[allow(clippy::wrong_self_convention)]
+impl Zp {
+    /// The field of $p = b^k + 1$.
+    ///
+    /// The checks: $b$ even with $b \ge 2$, $k \ge 1$, $p$ of 128 to 1024 bits, $k$ a power of two
+    /// (for $k$ with an odd factor $m > 1$, $b^{k/m} + 1$ divides $p$), and $p$ prime. Primality is
+    /// proven by Pocklington's criterion: if for every prime $q \mid p - 1$ some $a_q$ has
+    /// $a_q^{p-1} \equiv 1$ and $\gcd(a_q^{(p-1)/q} - 1, p) = 1$, then $p$ is prime. (Proof: for a
+    /// prime $r \mid p$, the order of $a_q$ modulo $r$ divides $p - 1$ and not $(p-1)/q$, so the
+    /// power of $q$ in $p - 1$ divides $r - 1$. So $p - 1$ divides $r - 1$ and $r = p$.) The primes
+    /// $q$ are those of $b$, found by trial division and Pollard's rho with a deterministic
+    /// Miller-Rabin test on words, and the bases tried are $a = 2, 3, \dots$ up to [`MAX_WITNESS`].
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] if a check fails, naming it. For a prime $p$ whose small integers up
+    /// to [`MAX_WITNESS`] are all $q$-th powers for some $q$ (no field of the tests comes near),
+    /// the error says that primality could not be certified.
+    pub(crate) fn new(b: u64, k: u32) -> Result<Self> {
+        if b < 2 || !b.is_multiple_of(2) {
+            return Err(Error::Parameter(format!(
+                "the base b = {b} of p = b^k + 1 must be even and at least 2"
+            )));
+        }
+        // b >= 2, so p >= 2^k + 1: k above MAX_BITS is too large, and is refused before b^k is
+        // formed.
+        if k == 0 || u64::from(k) > MAX_BITS {
+            return Err(Error::Parameter(format!(
+                "the exponent k = {k} of p = b^k + 1 must be in [1, {MAX_BITS}]"
+            )));
+        }
+        let modulus = BigUint::from(b).pow(k) + 1u32;
+        let bits = modulus.bits();
+        if !(MIN_BITS..=MAX_BITS).contains(&bits) {
+            return Err(Error::Parameter(format!(
+                "p = b^k + 1 has {bits} bits, outside [{MIN_BITS}, {MAX_BITS}]"
+            )));
+        }
+        if !k.is_power_of_two() {
+            return Err(Error::Parameter(format!(
+                "p = b^k + 1 is composite: k = {k} has an odd factor"
+            )));
+        }
+        let field = Self::montgomery(modulus, b, k);
+        field.certify_prime()?;
+        Ok(field)
+    }
+
+    /// The field of a prime $p$ with $p - 1 = b^k$, taking the largest such $k$ (a power of two:
+    /// integer square roots of $p - 1$ while they are exact), as the reference implementation does.
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] if $p$ is not of 128 to 1024 bits, if $b$ for that $k$ is $2^{64}$ or
+    /// more, or as [`Zp::new`].
+    pub(crate) fn from_modulus(p: &BigUint) -> Result<Self> {
+        let bits = p.bits();
+        if !(MIN_BITS..=MAX_BITS).contains(&bits) {
+            return Err(Error::Parameter(format!(
+                "p has {bits} bits, outside [{MIN_BITS}, {MAX_BITS}]"
+            )));
+        }
+        let mut base = p - 1u32;
+        let mut k = 1u32;
+        loop {
+            let root = base.sqrt();
+            if &root * &root != base {
+                break;
+            }
+            base = root;
+            k *= 2;
+        }
+        let digits = base.to_u64_digits();
+        let b = match digits.as_slice() {
+            [b] => *b,
+            _ => {
+                return Err(Error::Parameter(format!(
+                    "p - 1 = b^k with k = {k} needs b of {} bits, more than 64",
+                    base.bits()
+                )));
+            }
+        };
+        Self::new(b, k)
+    }
+
+    /// The constants of Montgomery's arithmetic modulo an odd $p$ of at most [`MAX_LIMBS`] limbs.
+    fn montgomery(modulus: BigUint, b: u64, k: u32) -> Self {
+        let digits = modulus.to_u64_digits();
+        let n = digits.len();
+        debug_assert!((1..=MAX_LIMBS).contains(&n) && digits[0] % 2 == 1);
+        let mut p = [0u64; MAX_LIMBS];
+        p[..n].copy_from_slice(&digits);
+        // p0^-1 mod 2^64 by Newton's iteration x <- x (2 - p0 x), which doubles the number of
+        // correct low bits: 1 bit for x = 1 (p0 is odd), 64 after six steps.
+        let mut x: u64 = 1;
+        for _ in 0..6 {
+            x = x.wrapping_mul(2u64.wrapping_sub(p[0].wrapping_mul(x)));
+        }
+        debug_assert_eq!(p[0].wrapping_mul(x), 1);
+        let to_limbs = |v: &BigUint| {
+            let mut out = [0u64; MAX_LIMBS];
+            for (o, d) in out.iter_mut().zip(v.to_u64_digits()) {
+                *o = d;
+            }
+            out
+        };
+        let r = (BigUint::one() << (64 * n)) % &modulus;
+        let r2 = (BigUint::one() << (128 * n)) % &modulus;
+        let bits = modulus.bits();
+        let mut field = Self {
+            p,
+            p_minus_2: to_limbs(&(&modulus - 2u32)),
+            n,
+            neg_inv: x.wrapping_neg(),
+            r2: to_limbs(&r2),
+            one: Fp(to_limbs(&r)),
+            b_elem: Fp::ZERO,
+            b,
+            k,
+            bits,
+            bytes: bits.div_ceil(8) as usize,
+            modulus,
+        };
+        field.b_elem = field.from_u64(b);
+        field
+    }
+
+    /// Reject composites by the strong-probable-prime test to [`MR_BASES`], then prove primality
+    /// by Pocklington's criterion with the prime factors of $b$ (see [`Zp::new`]).
+    fn certify_prime(&self) -> Result<()> {
+        let composite = || {
+            Err(Error::Parameter(format!(
+                "p = {}^{} + 1 is composite",
+                self.b, self.k
+            )))
+        };
+        if !self.strong_probable_prime() {
+            return composite();
+        }
+        let p_minus_1 = &self.modulus - 1u32;
+        for q in word::prime_factors(self.b) {
+            let exponent = (&p_minus_1 / q).to_u64_digits();
+            let mut certified = false;
+            for a in 2..=MAX_WITNESS {
+                let x = self.pow_limbs(&self.from_u64(a), &exponent);
+                if x == self.one {
+                    continue;
+                }
+                if self.pow_u64(&x, q) != self.one {
+                    // a^(p-1) != 1: Fermat's little theorem fails.
+                    return composite();
+                }
+                // x != 1, so x - 1 lies in [1, p - 2] (x = 0 failed the line above).
+                if gcd(self.to_biguint(&x) - 1u32, self.modulus.clone()) != BigUint::one() {
+                    return composite();
+                }
+                certified = true;
+                break;
+            }
+            if !certified {
+                return Err(Error::Parameter(format!(
+                    "the primality of p = {}^{} + 1 could not be certified for the factor {q} \
+                     of b with bases up to {MAX_WITNESS}",
+                    self.b, self.k
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The strong-probable-prime test of $p$ to every base of [`MR_BASES`].
+    fn strong_probable_prime(&self) -> bool {
+        // p - 1 = 2^s t with t odd.
+        let p_minus_1 = &self.modulus - 1u32;
+        let s = p_minus_1.trailing_zeros().unwrap_or(0);
+        let t = (&p_minus_1 >> s).to_u64_digits();
+        let minus_one = self.neg(&self.one);
+        'bases: for a in MR_BASES {
+            let mut x = self.pow_limbs(&self.from_u64(a), &t);
+            if x == self.one || x == minus_one {
+                continue;
+            }
+            for _ in 1..s {
+                x = self.mul(&x, &x);
+                if x == minus_one {
+                    continue 'bases;
+                }
+            }
+            return false;
+        }
+        true
+    }
+
+    /// $p$.
+    pub(crate) fn modulus(&self) -> &BigUint {
+        &self.modulus
+    }
+
+    /// The base $b$ of $p = b^k + 1$.
+    pub(crate) fn base(&self) -> u64 {
+        self.b
+    }
+
+    /// The number of digits $k$ of $p = b^k + 1$.
+    pub(crate) fn digits(&self) -> u32 {
+        self.k
+    }
+
+    /// The bit length of $p$.
+    pub(crate) fn bits(&self) -> u64 {
+        self.bits
+    }
+
+    /// The length of canonical encodings: $\lceil \log_2(p + 1)/8 \rceil$ bytes.
+    pub(crate) fn byte_len(&self) -> usize {
+        self.bytes
+    }
+
+    /// The number of 64-bit limbs of $p$.
+    pub(crate) fn limbs(&self) -> usize {
+        self.n
+    }
+
+    /// Zero.
+    pub(crate) fn zero(&self) -> Fp {
+        Fp::ZERO
+    }
+
+    /// One.
+    pub(crate) fn one(&self) -> Fp {
+        self.one
+    }
+
+    /// The base $b$ as an element.
+    pub(crate) fn base_elem(&self) -> Fp {
+        self.b_elem
+    }
+
+    /// Whether $a = 0$.
+    pub(crate) fn is_zero(&self, a: &Fp) -> bool {
+        *a == Fp::ZERO
+    }
+
+    /// $a + b$.
+    pub(crate) fn add(&self, a: &Fp, b: &Fp) -> Fp {
+        let n = self.n;
+        let mut s = [0u64; MAX_LIMBS];
+        let mut carry = false;
+        for ((s, x), y) in s[..n].iter_mut().zip(&a.0[..n]).zip(&b.0[..n]) {
+            let (t, c1) = x.overflowing_add(*y);
+            let (t, c2) = t.overflowing_add(u64::from(carry));
+            *s = t;
+            carry = c1 | c2;
+        }
+        // a + b < 2p: one subtraction reduces it, and with a carry the wrapping subtraction on n
+        // limbs is exact because the result is below p.
+        if carry || !less(&s, &self.p, n) {
+            sub_assign(&mut s, &self.p, n);
+        }
+        Fp(s)
+    }
+
+    /// $a - b$.
+    pub(crate) fn sub(&self, a: &Fp, b: &Fp) -> Fp {
+        let mut d = a.0;
+        if sub_assign(&mut d, &b.0, self.n) {
+            add_assign(&mut d, &self.p, self.n);
+        }
+        Fp(d)
+    }
+
+    /// $-a$.
+    pub(crate) fn neg(&self, a: &Fp) -> Fp {
+        if self.is_zero(a) {
+            return Fp::ZERO;
+        }
+        let mut d = self.p;
+        sub_assign(&mut d, &a.0, self.n);
+        Fp(d)
+    }
+
+    /// $a b$.
+    pub(crate) fn mul(&self, a: &Fp, b: &Fp) -> Fp {
+        Fp(self.mont_mul(&a.0, &b.0))
+    }
+
+    /// $a^e$ for a word $e$, with $a^0 = 1$.
+    pub(crate) fn pow_u64(&self, a: &Fp, e: u64) -> Fp {
+        self.pow_limbs(a, &[e])
+    }
+
+    /// $a^e$ for any $e \ge 0$, with $a^0 = 1$.
+    pub(crate) fn pow(&self, a: &Fp, e: &BigUint) -> Fp {
+        self.pow_limbs(a, &e.to_u64_digits())
+    }
+
+    /// $a^e$ for $e$ given by its limbs, least significant first: left-to-right square and
+    /// multiply.
+    fn pow_limbs(&self, a: &Fp, e: &[u64]) -> Fp {
+        let mut r = self.one;
+        for limb in e.iter().rev() {
+            for bit in (0..64).rev() {
+                r = self.mul(&r, &r);
+                if (limb >> bit) & 1 == 1 {
+                    r = self.mul(&r, a);
+                }
+            }
+        }
+        r
+    }
+
+    /// $a^{-1}$ for $a \ne 0$ (as $a^{p-2}$), `None` for $a = 0$.
+    pub(crate) fn inv(&self, a: &Fp) -> Option<Fp> {
+        if self.is_zero(a) {
+            return None;
+        }
+        Some(self.pow_limbs(a, &self.p_minus_2[..self.n]))
+    }
+
+    /// The element $v$ (every word is below $p$, as $p > 2^{127}$).
+    pub(crate) fn from_u64(&self, v: u64) -> Fp {
+        let mut x = [0u64; MAX_LIMBS];
+        x[0] = v;
+        self.to_mont(&x)
+    }
+
+    /// The element $v \bmod p$.
+    pub(crate) fn from_u128(&self, v: u128) -> Fp {
+        let mut x = [0u64; MAX_LIMBS];
+        x[0] = v as u64;
+        x[1] = (v >> 64) as u64;
+        // p > 2^127, so v < 2^128 < 2p: one subtraction reduces it.
+        if !less(&x, &self.p, self.n) {
+            sub_assign(&mut x, &self.p, self.n);
+        }
+        self.to_mont(&x)
+    }
+
+    /// The element $v \bmod p$ for a signed word.
+    pub(crate) fn from_i64(&self, v: i64) -> Fp {
+        let a = self.from_u64(v.unsigned_abs());
+        if v < 0 { self.neg(&a) } else { a }
+    }
+
+    /// The element $v \bmod p$ for a signed double word.
+    pub(crate) fn from_i128(&self, v: i128) -> Fp {
+        let a = self.from_u128(v.unsigned_abs());
+        if v < 0 { self.neg(&a) } else { a }
+    }
+
+    /// The element $v \bmod p$ for any non-negative integer.
+    pub(crate) fn reduce_biguint(&self, v: &BigUint) -> Fp {
+        let r = if v < &self.modulus {
+            v.clone()
+        } else {
+            v % &self.modulus
+        };
+        self.to_mont(&limbs_of(&r))
+    }
+
+    /// The element $v \bmod p$ for any integer.
+    pub(crate) fn reduce_bigint(&self, v: &BigInt) -> Fp {
+        let a = self.reduce_biguint(v.magnitude());
+        if v.sign() == Sign::Minus {
+            self.neg(&a)
+        } else {
+            a
+        }
+    }
+
+    /// The element of canonical value $v$.
+    ///
+    /// # Errors
+    /// [`Error::Range`] if $v \ge p$.
+    pub(crate) fn from_biguint(&self, v: &BigUint) -> Result<Fp> {
+        if v >= &self.modulus {
+            return Err(Error::Range("a field element must be below p".into()));
+        }
+        Ok(self.to_mont(&limbs_of(v)))
+    }
+
+    /// The canonical value of $a$, in $[0, p)$.
+    pub(crate) fn to_biguint(&self, a: &Fp) -> BigUint {
+        biguint_of(&self.canonical(a)[..self.n])
+    }
+
+    /// The canonical value of $a$, in $[0, p)$, as limbs (least significant first, the limbs from
+    /// [`Zp::limbs`] on zero).
+    pub(crate) fn canonical(&self, a: &Fp) -> [u64; MAX_LIMBS] {
+        let mut one = [0u64; MAX_LIMBS];
+        one[0] = 1;
+        self.mont_mul(&a.0, &one)
+    }
+
+    /// The element of canonical little-endian bytes, exactly [`Zp::byte_len`] of them.
+    ///
+    /// # Errors
+    /// [`Error::Shape`] for another length, [`Error::Range`] if the value is $p$ or more.
+    pub(crate) fn from_bytes(&self, bytes: &[u8]) -> Result<Fp> {
+        if bytes.len() != self.bytes {
+            return Err(Error::Shape(format!(
+                "a field element takes {} bytes, not {}",
+                self.bytes,
+                bytes.len()
+            )));
+        }
+        let mut x = [0u64; MAX_LIMBS];
+        for (i, byte) in bytes.iter().enumerate() {
+            x[i / 8] |= u64::from(*byte) << (8 * (i % 8));
+        }
+        if !less(&x, &self.p, self.n) {
+            return Err(Error::Range(
+                "canonical bytes of a field element must encode a value below p".into(),
+            ));
+        }
+        Ok(self.to_mont(&x))
+    }
+
+    /// The canonical little-endian bytes of $a$, [`Zp::byte_len`] of them.
+    pub(crate) fn to_bytes(&self, a: &Fp) -> Vec<u8> {
+        let x = self.canonical(a);
+        let mut out: Vec<u8> = x[..self.n].iter().flat_map(|l| l.to_le_bytes()).collect();
+        // The value is below p < 2^bits, so the bytes past the length are zero.
+        debug_assert!(out[self.bytes..].iter().all(|b| *b == 0));
+        out.truncate(self.bytes);
+        out
+    }
+
+    /// A uniform element: kafes-sampling's [`uniform_below_big`] of $p$, which rejects the words
+    /// whose value (of $\lceil \log_2 p \rceil$ bits) is $p$ or more.
+    ///
+    /// [`uniform_below_big`]: kafes_sampling::uniform::uniform_below_big
+    ///
+    /// # Errors
+    /// [`Error::Sampling`] if the source is not uniform (256 rejections in a row).
+    pub(crate) fn random<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
+        let v = kafes_sampling::uniform::uniform_below_big(rng, &self.modulus)?;
+        self.from_biguint(&v)
+    }
+
+    /// A uniform nonzero element: $1 + {}$[`uniform_below_big`] of $p - 1$.
+    ///
+    /// [`uniform_below_big`]: kafes_sampling::uniform::uniform_below_big
+    ///
+    /// # Errors
+    /// As [`Zp::random`].
+    pub(crate) fn random_nonzero<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
+        let v = kafes_sampling::uniform::uniform_below_big(rng, &(&self.modulus - 1u32))?;
+        self.from_biguint(&(v + 1u32))
+    }
+
+    /// Montgomery's form $x R \bmod p$ of a plain value $x < p$.
+    fn to_mont(&self, x: &Limbs) -> Fp {
+        Fp(self.mont_mul(x, &self.r2))
+    }
+
+    /// Montgomery's product $x y R^{-1} \bmod p$ of $x, y < p$, by the coarsely integrated
+    /// operand scanning (CIOS) method: for each limb $y_i$, add $x y_i$ and then $m p$ with
+    /// $m = t_0 (-p^{-1}) \bmod 2^{64}$, which clears the low limb, and shift one limb down. With
+    /// $t < 2p$ before a step, $t + x y_i + m p < 2p + 2 \cdot 2^{64} p$, so $t < 2p$ after it,
+    /// and one subtraction reduces the result.
+    #[allow(clippy::needless_range_loop)] // limb i of y and limb j of x, p and t together
+    fn mont_mul(&self, x: &Limbs, y: &Limbs) -> Limbs {
+        let n = self.n;
+        let p = &self.p;
+        let mut t = [0u64; MAX_LIMBS + 2];
+        for i in 0..n {
+            let yi = u128::from(y[i]);
+            let mut carry = 0u64;
+            for j in 0..n {
+                let s = u128::from(t[j]) + u128::from(x[j]) * yi + u128::from(carry);
+                t[j] = s as u64;
+                carry = (s >> 64) as u64;
+            }
+            let s = u128::from(t[n]) + u128::from(carry);
+            t[n] = s as u64;
+            t[n + 1] = (s >> 64) as u64;
+            let m = u128::from(t[0].wrapping_mul(self.neg_inv));
+            let s = u128::from(t[0]) + m * u128::from(p[0]);
+            let mut carry = (s >> 64) as u64;
+            for j in 1..n {
+                let s = u128::from(t[j]) + m * u128::from(p[j]) + u128::from(carry);
+                t[j - 1] = s as u64;
+                carry = (s >> 64) as u64;
+            }
+            let s = u128::from(t[n]) + u128::from(carry);
+            t[n - 1] = s as u64;
+            t[n] = t[n + 1] + (s >> 64) as u64;
+        }
+        let mut out = [0u64; MAX_LIMBS];
+        out[..n].copy_from_slice(&t[..n]);
+        if t[n] != 0 || !less(&out, p, n) {
+            sub_assign(&mut out, p, n);
+        }
+        out
+    }
+}
+
+/// Whether $x < y$ on the first `n` limbs.
+fn less(x: &Limbs, y: &Limbs, n: usize) -> bool {
+    for (a, b) in x[..n].iter().zip(&y[..n]).rev() {
+        if a != b {
+            return a < b;
+        }
+    }
+    false
+}
+
+/// $x \leftarrow x - y$ on the first `n` limbs, wrapping, returning the borrow out.
+fn sub_assign(x: &mut Limbs, y: &Limbs, n: usize) -> bool {
+    let mut borrow = false;
+    for (a, b) in x[..n].iter_mut().zip(&y[..n]) {
+        let (t, b1) = a.overflowing_sub(*b);
+        let (t, b2) = t.overflowing_sub(u64::from(borrow));
+        *a = t;
+        borrow = b1 | b2;
+    }
+    borrow
+}
+
+/// $x \leftarrow x + y$ on the first `n` limbs, wrapping.
+fn add_assign(x: &mut Limbs, y: &Limbs, n: usize) {
+    let mut carry = false;
+    for (a, b) in x[..n].iter_mut().zip(&y[..n]) {
+        let (t, c1) = a.overflowing_add(*b);
+        let (t, c2) = t.overflowing_add(u64::from(carry));
+        *a = t;
+        carry = c1 | c2;
+    }
+}
+
+/// The limbs of a value below $2^{1024}$.
+fn limbs_of(v: &BigUint) -> Limbs {
+    let mut out = [0u64; MAX_LIMBS];
+    for (o, d) in out.iter_mut().zip(v.iter_u64_digits()) {
+        *o = d;
+    }
+    out
+}
+
+/// The integer of little-endian limbs.
+pub(crate) fn biguint_of(limbs: &[u64]) -> BigUint {
+    BigUint::new(
+        limbs
+            .iter()
+            .flat_map(|l| [*l as u32, (*l >> 32) as u32])
+            .collect(),
+    )
+}
+
+/// $\gcd(a, b)$ by Euclid's algorithm.
+fn gcd(mut a: BigUint, mut b: BigUint) -> BigUint {
+    while !b.is_zero() {
+        let r = &a % &b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+/// Integers that convert to elements of any field, modulo $p$: the coefficients that
+/// [`crate::celpc`]'s Dcd reads.
+pub(crate) trait Integer {
+    /// The element $v \bmod p$.
+    fn to_field(&self, field: &Zp) -> Fp;
+}
+
+impl Integer for i64 {
+    fn to_field(&self, field: &Zp) -> Fp {
+        field.from_i64(*self)
+    }
+}
+
+impl Integer for u64 {
+    fn to_field(&self, field: &Zp) -> Fp {
+        field.from_u64(*self)
+    }
+}
+
+impl Integer for i128 {
+    fn to_field(&self, field: &Zp) -> Fp {
+        field.from_i128(*self)
+    }
+}
+
+impl Integer for BigInt {
+    fn to_field(&self, field: &Zp) -> Fp {
+        field.reduce_bigint(self)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

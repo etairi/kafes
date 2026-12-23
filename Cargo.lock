@@ -623,6 +623,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kafes-jindo"
+version = "0.1.0"
+dependencies = [
+ "kafes-math",
+ "kafes-sampling",
+ "num-bigint",
+ "num-traits",
+ "proptest",
+ "rand",
+ "rand_chacha",
+ "thiserror",
+]
+
+[[package]]
 name = "kafes-math"
 version = "0.1.2"
 dependencies = [

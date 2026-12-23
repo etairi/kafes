@@ -4,6 +4,7 @@
 #
 # greyhound    Greyhound (Nguyen and Seiler, CRYPTO 2024) with the LaBRADOR proof by jali
 # hachi        Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156), with optional masks and tail
+# jindo        Jindo (Hwang, Lee, Seo and Song, ePrint 2026/044), for now its field, encoding and rings
 # math         modulus-generic arithmetic: Z_q for a runtime prime q, exact R_q products,
 #              gadget decompositions, F_{q^k} in Hachi's subfield basis, R_q^H, Tr_H, psi, E
 # sampling     PRG, uniform and short samplers, l1-ball challenges, seeded matrices, rejection
@@ -12,7 +13,7 @@
 # simd         the only unsafe code: vector kernels chosen at run time (Keccak on several states)
 [workspace]
 resolver = "3"
-members = ["greyhound", "hachi", "math", "sampling", "simd", "transcript"]
+members = ["greyhound", "hachi", "jindo", "math", "sampling", "simd", "transcript"]
 
 # Each crate has its own version, CHANGELOG.md and release tag kafes-<crate>-vX.Y.Z.
 [workspace.package]
