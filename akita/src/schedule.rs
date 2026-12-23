@@ -27,6 +27,18 @@
 //! elements of $\mathcal R_{q,d_B}$ to the outer commitment, and $\mathbf B$ has $m_B = (B/S_B)
 //! g_B$ columns. The partial evaluations take $m_D = B (d_A/d_D) \delta_{open}$ columns of
 //! $\mathbf D$. The successor witness is laid out by [`Layout`].
+//!
+//! **Bounds** ([`Schedule::check`]). Every size is computed with checked arithmetic, and a
+//! schedule whose sizes do not fit `usize` is refused. Two bounds keep the integers of the
+//! protocol meaningful. The certified response envelope of Eq. (77), $\beta^{cert}_{fold} =
+//! (b^\star/2)(b_z^{\delta_f} - 1)/(b_z - 1)$, must be below $q/2$: the range check certifies only
+//! that each digit of $\hat{\mathbf z}$ lies in $A_{b^\star}$, and above $q/2$ two such digit
+//! vectors recompose to integers that agree modulo $q$, so that the relation leaves $\mathbf z$
+//! unconstrained modulo $q$ and $\mathbf A$ binds nothing (the terminal's bound has the same
+//! condition). And the sums of the response, at most $B \lVert c \rVert_1 \max |s|$ in absolute
+//! value for sources of at most $\max |s|$ ($b/2$ for the root's digits, $b^\star$ of the previous
+//! fold for the packed digits of a successor witness, Eq. (22)), must fit `i64`, where the prover
+//! computes them.
 
 use crate::challenges::Family;
 use crate::field::{DEGREE, P32};
@@ -36,6 +48,16 @@ use kafes_math::decompose::num_digits;
 /// The largest ring degree of a relation row: its quotient lives in the ring of twice the degree,
 /// and kafes-math's rings go to 4096.
 pub(crate) const MAX_ROW_DEGREE: usize = 2048;
+
+/// The largest commitment base $b$ of the root: from $2^{32}$ on, $\delta_{com} = 1$ and the
+/// digits are the residues themselves.
+pub(crate) const MAX_BASE: u64 = 1 << 32;
+
+/// The most response digits $\delta_f$: the certified envelope is below $q/2$ only for fewer.
+pub(crate) const MAX_FOLD_DIGITS: usize = 32;
+
+/// The most ring and scalar rows of one fold's relation ($n_{rel}$).
+pub(crate) const MAX_RELATION_ROWS: usize = 1 << 16;
 
 /// The parameters of one nonterminal fold and of the commitment it opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +81,9 @@ pub struct Level {
     pub family: Family,
     /// $b_z$, the base of the response digits.
     pub b_fold: u64,
-    /// $\delta_f$, the digits of each response coefficient.
+    /// $\delta_f$, the digits of each response coefficient, from 1 to 32. With $b^\star$ and
+    /// $b_z$ they fix the certified envelope of Eq. (77), which must be below $q/2$ (module
+    /// documentation).
     pub fold_digits: usize,
     /// $d_D$, the ring degree of the opening commitment $\mathbf D$, a power of two dividing $d_A$.
     pub d_d: usize,
@@ -89,7 +113,8 @@ pub struct Terminal {
     pub block: usize,
     /// The family of the fold challenges, at ring degree $d_{A,term}$.
     pub family: Family,
-    /// The bound on $\lVert z \rVert_\infty$ that the verifier checks on the revealed response.
+    /// The bound on $\lVert z \rVert_\infty$ that the verifier checks on the revealed response,
+    /// below $q/2$.
     pub bound: u64,
     /// $N_{try}$, the nonces from which the prover may pick the fold challenges (at least one).
     pub nonces: u32,
@@ -111,7 +136,8 @@ pub struct Terminal {
 pub struct Schedule {
     /// $\ell_0$: the root polynomial has $2^{\ell_0}$ evaluations over $\mathbb F_q$.
     pub variables: usize,
-    /// $b$, the base in which the root commitment decomposes the packed coefficients.
+    /// $b$, the base in which the root commitment decomposes the packed coefficients: a power of
+    /// two from 2 to $2^{32}$.
     pub base: u64,
     /// The folds, at least one.
     pub levels: Vec<Level>,
@@ -122,6 +148,10 @@ pub struct Schedule {
 /// The outer commitment of a [`Geometry`]: $\mathbf B$ on the digits of the inner images.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Outer {
+    /// $n_A$, the rows of the images.
+    pub(crate) n_a: usize,
+    /// $d_A/d_B$, the native blocks of one image coefficient vector.
+    pub(crate) natives: usize,
     /// $b_1$.
     pub(crate) b_open: u64,
     /// $\delta_{open} = \lceil \log_{b_1} q \rceil$.
@@ -138,6 +168,43 @@ pub(crate) struct Outer {
     pub(crate) slice_blocks: usize,
     /// $m_B = (B/S_B) g_B$, the columns of $\mathbf B$.
     pub(crate) width: usize,
+}
+
+impl Outer {
+    /// The element of $\hat{\mathbf t}$ (of degree $d_B$) that holds digit $u < \delta_{open}$ of
+    /// native block $y < d_A/d_B$ of row $a < n_A$ of the image of block $i$: $((i n_A + a)
+    /// (d_A/d_B) + y) \delta_{open} + u$ (paper, Eq. (346) and App. L.1). This order is both the
+    /// order of the outer commitment's input and that of the successor witness.
+    pub(crate) fn element(&self, i: usize, a: usize, y: usize, u: usize) -> usize {
+        ((i * self.n_a + a) * self.natives + y) * self.delta_open + u
+    }
+
+    /// The slice of block $i$, $\lfloor i/(B/S_B) \rfloor$.
+    pub(crate) fn slice(&self, i: usize) -> usize {
+        i / self.slice_blocks
+    }
+
+    /// The first element of $\hat{\mathbf t}$ in the input $\mathbf x_{B,s}$ of slice $s$: the
+    /// input is the $m_B$ elements from $s m_B$ on (Eq. (44)).
+    pub(crate) fn slice_start(&self, s: usize) -> usize {
+        s * self.width
+    }
+
+    /// The column of $\mathbf B$ that takes the element [`Outer::element`] of its slice's input.
+    pub(crate) fn column(&self, i: usize, a: usize, y: usize, u: usize) -> usize {
+        self.element(i, a, y, u) - self.slice_start(self.slice(i))
+    }
+
+    /// The element of the outer image $\mathbf u$ (of degree $d_B$) of row $r < n_B$ of slice
+    /// $s$: $s n_B + r$, by slice, row and coefficient (Eq. (45)).
+    pub(crate) fn image_element(&self, s: usize, r: usize) -> usize {
+        s * self.n_b + r
+    }
+
+    /// The residues of the outer image, $S_B n_B d_B$.
+    pub(crate) fn image_len(&self) -> usize {
+        self.slices * self.n_b * self.d_b
+    }
 }
 
 /// The shape of one commitment: the vector it binds, its blocks, $\mathbf A$ and, except at the
@@ -174,6 +241,13 @@ impl Geometry {
     pub(crate) fn position_variables(&self) -> usize {
         self.block.trailing_zeros() as usize
     }
+
+    /// The column of $\mathbf A$ (and of a source block $\mathbf s_i$, and of the response) that
+    /// holds digit $u < \delta_{com}$ of the element at position $x < M$ of a block: $x
+    /// \delta_{com} + u$ (Section 4.5, $\mathbf s_i = \mathbf G^{-1}_{b,M}(\mathbf f_i)$).
+    pub(crate) fn column(&self, x: usize, u: usize) -> usize {
+        x * self.delta_com + u
+    }
 }
 
 /// The kinds of ring rows of one fold's relation, in the paper's order (Fig. 5): the fold
@@ -194,16 +268,16 @@ pub(crate) enum Row {
 
 /// The successor witness $w^{(h+1)} = \hat{\mathbf z} \Vert \hat{\mathbf e} \Vert \hat{\mathbf t}
 /// \Vert \hat{\mathbf Q}$ of one fold (paper, Eq. (76) without compression, App. L.2), padded with
-/// zeros to $2^{\mu'}$ entries:
-/// - $\hat{\mathbf z}$ at 0: column $j < m_A$, digit $v < \delta_f$, coefficient $k < d_A$ at
-///   $(j \delta_f + v) d_A + k$ (Eq. (347), $j = \delta_{com} x + u_{com}$).
-/// - $\hat{\mathbf e}$: partial $i$, native block $y < d_A/d_D$, digit $\ell < \delta_{open}$,
-///   coefficient $k < d_D$ at $((i (d_A/d_D) + y) \delta_{open} + \ell) d_D + k$ (Eq. (346)).
-/// - $\hat{\mathbf t}$: block $i$, row $a$, native block $y < d_A/d_B$, digit $u$, coefficient
-///   $k < d_B$ at $(((i n_A + a)(d_A/d_B) + y) \delta_{open} + u) d_B + k$ (Eq. (346), which is
-///   the order of the outer commitment's input, App. L.1).
-/// - $\hat{\mathbf Q}$: row by row in the order of [`Row`], digit $u < \delta_{quot}$ and
-///   coefficient $k < d_r$ of row $r$ at $u d_r + k$ (Eq. (348)).
+/// zeros to $2^{\mu'}$ entries. Every segment is a run of ring elements, the coefficients of each
+/// element consecutive, so that coefficient $k$ of an element is at the element's first address
+/// plus $k$. The first addresses are [`FoldGeometry::z_at`] ($\hat{\mathbf z}$, from 0, elements
+/// of degree $d_A$), [`FoldGeometry::e_at`] ($\hat{\mathbf e}$, from [`Layout::e`], degree $d_D$),
+/// [`FoldGeometry::t_at`] ($\hat{\mathbf t}$, from [`Layout::t`], degree $d_B$) and
+/// [`FoldGeometry::quotient_at`] (the quotient digits of the rows in the order of [`Row`], each
+/// row's digits of its own degree $d_r$). The formulas of the element indices are written once,
+/// in [`FoldGeometry::response_element`], [`FoldGeometry::partial_element`] and
+/// [`Outer::element`], which the prover's decompositions, the relation's weights and the tests
+/// all call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
     /// The offset of $\hat{\mathbf e}$.
@@ -259,6 +333,67 @@ impl FoldGeometry {
             .as_ref()
             .expect("a fold opens a commitment with an outer matrix")
     }
+
+    /// $d_A/d_D$, the native blocks of one partial evaluation.
+    pub(crate) fn natives(&self) -> usize {
+        self.input.d_a / self.d_d
+    }
+
+    /// The element of $\hat{\mathbf z}$ (of degree $d_A$) that holds digit $v < \delta_f$ of
+    /// column $j < m_A$ of the response: $j \delta_f + v$ (paper, Eq. (347), with $j = x
+    /// \delta_{com} + u_{com}$ from [`Geometry::column`]).
+    pub(crate) fn response_element(&self, j: usize, v: usize) -> usize {
+        j * self.delta_fold + v
+    }
+
+    /// The element of $\hat{\mathbf e}$ (of degree $d_D$), and the column of $\mathbf D$, that
+    /// holds digit $\ell < \delta_{open}$ of native block $y < d_A/d_D$ of partial $i < B$: $(i
+    /// (d_A/d_D) + y) \delta_{open} + \ell$ (paper, Eq. (346)).
+    pub(crate) fn partial_element(&self, i: usize, y: usize, l: usize) -> usize {
+        (i * self.natives() + y) * self.outer().delta_open + l
+    }
+
+    /// The witness address of coefficient 0 of the element [`FoldGeometry::response_element`].
+    pub(crate) fn z_at(&self, j: usize, v: usize) -> usize {
+        self.response_element(j, v) * self.input.d_a
+    }
+
+    /// The witness address of coefficient 0 of the element [`FoldGeometry::partial_element`].
+    pub(crate) fn e_at(&self, i: usize, y: usize, l: usize) -> usize {
+        self.layout.e + self.partial_element(i, y, l) * self.d_d
+    }
+
+    /// The witness address of coefficient 0 of the element [`Outer::element`].
+    pub(crate) fn t_at(&self, i: usize, a: usize, y: usize, u: usize) -> usize {
+        let o = self.outer();
+        self.layout.t + o.element(i, a, y, u) * o.d_b
+    }
+
+    /// The witness address of coefficient 0 of digit $u < \delta_{quot}$ of the quotient of ring
+    /// row $r$ (in the order of [`Layout::rows`]): its row's offset plus $u d_r$ (paper, Eq.
+    /// (348) with one coordinate per coefficient).
+    pub(crate) fn quotient_at(&self, r: usize, u: usize) -> usize {
+        let (_, d_r, offset) = self.layout.rows[r];
+        offset + u * d_r
+    }
+
+    /// The residues of the opening payload $\mathbf v$, $n_D d_D$.
+    pub(crate) fn opening_len(&self) -> usize {
+        self.n_d * self.d_d
+    }
+
+    /// The index of a ring row in the order of the relation (Fig. 5, [`Row`]), its place in
+    /// [`Layout::rows`] and in the row weights $\widetilde{eq}(\tau_1, \cdot)$: the fold row,
+    /// then the $n_A$ inner rows, the outer rows by slice and row, the $n_D$ opening rows.
+    pub(crate) fn row_index(&self, row: Row) -> usize {
+        let o = self.outer();
+        match row {
+            Row::Fold => 0,
+            Row::Inner(a) => 1 + a,
+            Row::Outer(s, r) => 1 + self.input.n_a + o.image_element(s, r),
+            Row::Opening(r) => 1 + self.input.n_a + o.slices * o.n_b + r,
+        }
+    }
 }
 
 /// The terminal: the shape of the inner state it checks, the challenges and the bound.
@@ -304,9 +439,10 @@ impl Plan {
     }
 }
 
-/// $\lceil \log_2 n \rceil$ for $n \ge 1$.
-fn ceil_log2(n: usize) -> usize {
-    n.next_power_of_two().trailing_zeros() as usize
+/// $\lceil \log_2 n \rceil$ for $1 \le n \le 2^{63}$.
+fn ceil_log2(n: usize) -> Option<usize> {
+    n.checked_next_power_of_two()
+        .map(|p| p.trailing_zeros() as usize)
 }
 
 /// Whether `d` is a power of two in $\[8, 2048\]$, a degree that the trace packing ($k = 4$ divides
@@ -318,6 +454,42 @@ fn packing_degree(d: usize) -> bool {
 /// Whether `b` is a power of two from 2 to $b^\star$.
 fn digit_base(b: u64, b_range: u64) -> bool {
     b.is_power_of_two() && (2..=b_range).contains(&b)
+}
+
+/// The product of `factors`, or a message naming `what` if it does not fit `usize`.
+fn product(what: &str, factors: &[usize]) -> core::result::Result<usize, String> {
+    factors
+        .iter()
+        .try_fold(1usize, |p, f| p.checked_mul(*f))
+        .ok_or_else(|| format!("{what} does not fit usize"))
+}
+
+/// The sum of `terms`, or a message naming `what` if it does not fit `usize`.
+fn sum(what: &str, terms: &[usize]) -> core::result::Result<usize, String> {
+    terms
+        .iter()
+        .try_fold(0usize, |s, t| s.checked_add(*t))
+        .ok_or_else(|| format!("{what} does not fit usize"))
+}
+
+/// The certified response envelope of Eq. (77), $\beta^{cert}_{fold} = (b^\star/2) \sum_{v <
+/// \delta_f} b_z^v$: the largest absolute value of an integer that $\delta_f$ digits of
+/// $A_{b^\star}$ recompose to in base $b_z$. `None` if it does not fit `u128`.
+pub(crate) fn certified_envelope(b_range: u64, b_fold: u64, digits: usize) -> Option<u128> {
+    let mut s = 0u128;
+    for _ in 0..digits {
+        s = s.checked_mul(u128::from(b_fold))?.checked_add(1)?;
+    }
+    s.checked_mul(u128::from(b_range / 2))
+}
+
+/// Whether the sums of a response, at most $B \omega s$ in absolute value for $B$ blocks,
+/// challenges of $\ell_1$ norm $\omega$ and sources of at most $s$, fit `i64`.
+fn response_fits(blocks: usize, family: &Family, source: u64) -> bool {
+    (blocks as u128)
+        .checked_mul(u128::from(family.l1()))
+        .and_then(|x| x.checked_mul(u128::from(source)))
+        .is_some_and(|x| x <= i64::MAX as u128)
 }
 
 impl Schedule {
@@ -366,8 +538,11 @@ impl Schedule {
     /// [`Error::Parameter`] for a schedule that this version cannot run, named by the message:
     /// no fold, a ring degree that is not a power of two in range or does not divide $d_A$, a
     /// vector too short for its blocks, a family at another degree than $d_A$, a base that is
-    /// not a power of two at most $b^\star$, a $b^\star$ outside $\lbrace 4, \dots, 64 \rbrace$, a
-    /// zero rank or count, a terminal bound not below $q/2$.
+    /// not a power of two at most $b^\star$ (or, for the root's $b$, at most $2^{32}$), a
+    /// $b^\star$ outside $\lbrace 4, \dots, 64 \rbrace$, a zero rank or count, response digits
+    /// outside $\[1, 32\]$, a certified response envelope or a terminal bound not below $q/2$, a
+    /// response whose sums could leave `i64`, more than $2^{16}$ relation rows, or a size that
+    /// does not fit `usize` (module documentation).
     pub fn check(&self) -> Result<()> {
         self.plan().map(|_| ())
     }
@@ -381,14 +556,21 @@ impl Schedule {
         if self.levels.is_empty() {
             return err("a schedule needs at least one fold before the terminal".into());
         }
-        if self.base < 2 {
-            return err(format!("a commitment base of {} is below 2", self.base));
+        if !self.base.is_power_of_two() || !(2..=MAX_BASE).contains(&self.base) {
+            return err(format!(
+                "a commitment base of {} is not a power of two in [2, 2^32]",
+                self.base
+            ));
         }
         let mut variables = self.variables;
+        // The largest absolute value of a source coefficient of the next fold: the root's digits,
+        // then the packed digits of the previous successor witness.
+        let mut source = self.base / 2;
         let mut folds = Vec::with_capacity(self.levels.len());
         let mut setup = 0usize;
         for (h, l) in self.levels.iter().enumerate() {
             let what = |m: &str| format!("level {h}: {m}");
+            let fail = |m: String| Error::Parameter(what(&m));
             if !packing_degree(l.d_a) {
                 return err(what("d_A is not a power of two in [8, 2048]"));
             }
@@ -416,21 +598,37 @@ impl Schedule {
                     )));
                 }
             }
-            if l.n_a == 0 || l.n_b == 0 || l.n_d == 0 || l.fold_digits == 0 || l.nonces == 0 {
-                return err(what("a rank, the response digits or the nonces are zero"));
+            if l.n_a == 0 || l.n_b == 0 || l.n_d == 0 || l.nonces == 0 {
+                return err(what("a rank or the nonces are zero"));
+            }
+            if !(1..=MAX_FOLD_DIGITS).contains(&l.fold_digits) {
+                return err(what("the response digits are not in [1, 32]"));
+            }
+            if !certified_envelope(l.b_range, l.b_fold, l.fold_digits)
+                .and_then(|e| e.checked_mul(2))
+                .is_some_and(|e| e < u128::from(P32))
+            {
+                return err(what(
+                    "the certified response envelope (b*/2)(b_z^delta_f - 1)/(b_z - 1) is not below q/2",
+                ));
             }
             let base = (h == 0).then_some(self.base);
-            let input = geometry(variables, l.d_a, l.n_a, l.block, base)
-                .map_err(|m| Error::Parameter(what(&m)))?;
+            let input = geometry(variables, l.d_a, l.n_a, l.block, base).map_err(fail)?;
             if !l.slices.is_power_of_two() || l.slices > input.blocks {
                 return err(what(
                     "S_B is not a power of two at most the number of blocks",
                 ));
             }
+            if !response_fits(input.blocks, &l.family, source) {
+                return err(what("the sums of the response could leave i64"));
+            }
             let delta_open = num_digits(P32, l.b_open)?;
-            let per_block = l.n_a * (l.d_a / l.d_b) * delta_open;
+            let natives = l.d_a / l.d_b;
+            let per_block = product("g_B", &[l.n_a, natives, delta_open]).map_err(fail)?;
             let slice_blocks = input.blocks / l.slices;
             let outer = Outer {
+                n_a: l.n_a,
+                natives,
                 b_open: l.b_open,
                 delta_open,
                 d_b: l.d_b,
@@ -438,48 +636,57 @@ impl Schedule {
                 slices: l.slices,
                 per_block,
                 slice_blocks,
-                width: slice_blocks * per_block,
+                width: product("m_B", &[slice_blocks, per_block]).map_err(fail)?,
             };
             let input = Geometry {
                 outer: Some(outer.clone()),
                 ..input
             };
             let delta_quot = num_digits(P32, l.b_quot)?;
-            let d_width = input.blocks * (l.d_a / l.d_d) * delta_open;
+            let d_width =
+                product("m_D", &[input.blocks, l.d_a / l.d_d, delta_open]).map_err(fail)?;
             // The successor witness.
-            let z_len = input.width * l.fold_digits * l.d_a;
-            let e_len = input.blocks * l.d_a * delta_open;
-            let t_len = input.blocks * l.n_a * l.d_a * delta_open;
+            let z_len = product("z", &[input.width, l.fold_digits, l.d_a]).map_err(fail)?;
+            let e_len = product("e", &[input.blocks, l.d_a, delta_open]).map_err(fail)?;
+            let t_len = product("t", &[input.blocks, l.n_a, l.d_a, delta_open]).map_err(fail)?;
+            let outer_rows = product("the outer rows", &[l.slices, l.n_b]).map_err(fail)?;
+            let ring_rows =
+                sum("the relation rows", &[1, l.n_a, outer_rows, l.n_d]).map_err(fail)?;
+            if ring_rows >= MAX_RELATION_ROWS {
+                return err(what("the relation has more than 2^16 rows"));
+            }
             let mut rows = vec![(Row::Fold, l.d_a)];
             rows.extend((0..l.n_a).map(|a| (Row::Inner(a), l.d_a)));
             for s in 0..l.slices {
                 rows.extend((0..l.n_b).map(|r| (Row::Outer(s, r), l.d_b)));
             }
             rows.extend((0..l.n_d).map(|r| (Row::Opening(r), l.d_d)));
-            let mut offset = z_len + e_len + t_len;
-            let rows: Vec<(Row, usize, usize)> = rows
-                .into_iter()
-                .map(|(row, d)| {
-                    let at = offset;
-                    offset += delta_quot * d;
-                    (row, d, at)
-                })
-                .collect();
-            let relation_rows = rows.len() + 1;
+            let mut offset = sum("the witness", &[z_len, e_len, t_len]).map_err(fail)?;
+            let mut placed = Vec::with_capacity(rows.len());
+            for (row, d) in rows {
+                placed.push((row, d, offset));
+                offset = sum("the witness", &[offset, delta_quot * d]).map_err(fail)?;
+            }
+            let relation_rows = placed.len() + 1;
             let layout = Layout {
                 e: z_len,
                 t: z_len + e_len,
-                rows,
+                rows: placed,
                 len: offset,
-                variables: ceil_log2(offset),
+                variables: ceil_log2(offset)
+                    .ok_or_else(|| fail("the witness is longer than 2^63".into()))?,
                 relation_rows,
-                row_variables: ceil_log2(relation_rows),
+                row_variables: ceil_log2(relation_rows).expect("at most 2^16 rows"),
             };
-            setup = setup
-                .max(l.n_a * input.width * l.d_a)
-                .max(l.n_b * outer.width * l.d_b)
-                .max(l.n_d * d_width * l.d_d);
+            for (name, factors) in [
+                ("the view of A", [l.n_a, input.width, l.d_a]),
+                ("the view of B", [l.n_b, outer.width, l.d_b]),
+                ("the view of D", [l.n_d, d_width, l.d_d]),
+            ] {
+                setup = setup.max(product(name, &factors).map_err(fail)?);
+            }
             variables = layout.variables;
+            source = l.b_range;
             folds.push(FoldGeometry {
                 input,
                 family: l.family,
@@ -506,12 +713,18 @@ impl Schedule {
         if t.n_a == 0 || t.nonces == 0 {
             return err(what("the rank or the nonces are zero"));
         }
-        if t.bound >= P32 / 2 {
+        if u128::from(t.bound) * 2 >= u128::from(P32) {
             return err(what("the response bound is not below q/2"));
         }
         let input = geometry(variables, t.d_a, t.n_a, t.block, None)
             .map_err(|m| Error::Parameter(what(&m)))?;
-        setup = setup.max(t.n_a * input.width * t.d_a);
+        if !response_fits(input.blocks, &t.family, source) {
+            return err(what("the sums of the response could leave i64"));
+        }
+        setup = setup.max(
+            product("the view of A", &[t.n_a, input.width, t.d_a])
+                .map_err(|m| Error::Parameter(what(&m)))?,
+        );
         Ok(Plan {
             schedule: self.clone(),
             folds,
@@ -521,7 +734,9 @@ impl Schedule {
                 bound: t.bound,
                 nonces: t.nonces,
             },
-            setup_len: setup.next_power_of_two(),
+            setup_len: setup
+                .checked_next_power_of_two()
+                .ok_or_else(|| Error::Parameter("the setup stream is longer than 2^63".into()))?,
         })
     }
 }
@@ -558,7 +773,157 @@ fn geometry(
         blocks: 1 << (variables - need),
         base,
         delta_com,
-        width: block * delta_com,
+        width: product("m_A", &[block, delta_com])?,
         outer: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{three_levels, two_levels};
+
+    /// The segments of every successor witness tile it: every element of every segment, from the
+    /// address of the formulas over its ring degree, covers each entry before the padding exactly
+    /// once. The rows are in the order of [`FoldGeometry::row_index`], slice $s$ of $\mathbf B$
+    /// reads the elements $\[s m_B, (s + 1) m_B)$ of $\hat{\mathbf t}$, and $\mathbf D$ one column
+    /// per element of $\hat{\mathbf e}$.
+    #[test]
+    fn the_layout_tiles_the_witness() {
+        for schedule in [two_levels(), three_levels()] {
+            let plan = schedule.plan().unwrap();
+            for (h, fold) in plan.folds.iter().enumerate() {
+                let (g, o, lay) = (&fold.input, fold.outer(), &fold.layout);
+                let mut covered = vec![0u8; lay.len];
+                let mut cover = |at: usize, d: usize| {
+                    for x in &mut covered[at..at + d] {
+                        *x += 1;
+                    }
+                };
+                for x in 0..g.block {
+                    for u in 0..g.delta_com {
+                        for v in 0..fold.delta_fold {
+                            cover(fold.z_at(g.column(x, u), v), g.d_a);
+                        }
+                    }
+                }
+                for i in 0..g.blocks {
+                    for y in 0..fold.natives() {
+                        for l in 0..o.delta_open {
+                            cover(fold.e_at(i, y, l), fold.d_d);
+                            assert!(fold.partial_element(i, y, l) < fold.d_width);
+                        }
+                    }
+                    for a in 0..g.n_a {
+                        for y in 0..o.natives {
+                            for u in 0..o.delta_open {
+                                cover(fold.t_at(i, a, y, u), o.d_b);
+                                let c = o.column(i, a, y, u);
+                                assert!(c < o.width);
+                                assert_eq!(o.slice_start(o.slice(i)) + c, o.element(i, a, y, u));
+                            }
+                        }
+                    }
+                }
+                for (r, (_, d_r, _)) in lay.rows.iter().enumerate() {
+                    for u in 0..fold.delta_quot {
+                        cover(fold.quotient_at(r, u), *d_r);
+                    }
+                }
+                assert!(covered.iter().all(|c| *c == 1), "fold {h}");
+                for (r, (row, _, _)) in lay.rows.iter().enumerate() {
+                    assert_eq!(fold.row_index(*row), r, "fold {h}");
+                }
+                assert_eq!(lay.relation_rows, lay.rows.len() + 1);
+            }
+        }
+    }
+
+    /// Addresses of Eqs. (346) and (347) by hand, on the root of the two-level test schedule:
+    /// $d_A = 64$, $n_A = 2$, $\delta_{com} = 8$, $\delta_f = 4$, $d_B = d_D = 32$ (two native
+    /// blocks) and $\delta_{open} = 8$.
+    #[test]
+    fn the_addresses_are_those_of_the_paper() {
+        let plan = two_levels().plan().unwrap();
+        let fold = &plan.folds[0];
+        let lay = &fold.layout;
+        // Eq. (347): (delta_f (delta_com x + u_com) + u_fold) d_A.
+        assert_eq!(
+            fold.z_at(fold.input.column(3, 5), 2),
+            (4 * (8 * 3 + 5) + 2) * 64
+        );
+        // Eq. (346) for the partials: ((j s + y) delta + u) d, j the partial.
+        assert_eq!(fold.e_at(5, 1, 6), lay.e + ((5 * 2 + 1) * 8 + 6) * 32);
+        // Eq. (346) for the images: j = (block, row), so j = 2 i + a.
+        assert_eq!(
+            fold.t_at(3, 1, 1, 7),
+            lay.t + (((3 * 2 + 1) * 2 + 1) * 8 + 7) * 32
+        );
+        // Block 5 is in the second slice of four blocks, and its row 0, native block 0, digit 0
+        // is column (5 - 4) g_B of B, g_B = 2 * 2 * 8.
+        assert_eq!(fold.outer().column(5, 0, 0, 0), 32);
+    }
+
+    fn refused(schedule: &Schedule, what: &str) -> bool {
+        matches!(schedule.plan(), Err(Error::Parameter(m)) if m.contains(what))
+    }
+
+    /// The certified envelope of Eq. (77) below $q/2$: the largest response digits on each side of
+    /// the bound, at $b_z = b^\star = 16$ and at $b_z = b^\star = 64$.
+    #[test]
+    fn the_certified_envelope_stays_below_half_q() {
+        assert_eq!(certified_envelope(16, 16, 8), Some(8 * 286_331_153));
+        assert!(2 * 8 * 286_331_153 > u128::from(P32));
+        for (b, accepted) in [(16u64, 7usize), (64, 5)] {
+            let mut s = two_levels();
+            s.levels[0].b_range = b;
+            s.levels[0].b_fold = b;
+            s.levels[0].fold_digits = accepted;
+            assert!(s.plan().is_ok(), "b = {b}, {accepted} digits");
+            s.levels[0].fold_digits = accepted + 1;
+            assert!(refused(&s, "certified response envelope"), "b = {b}");
+        }
+        let mut s = two_levels();
+        for digits in [0, 33, usize::MAX] {
+            s.levels[0].fold_digits = digits;
+            assert!(refused(&s, "response digits"), "{digits} digits");
+        }
+    }
+
+    /// The root's base is a power of two from 2 to $2^{32}$.
+    #[test]
+    fn the_base_is_bounded() {
+        let mut s = two_levels();
+        for base in [2, 1 << 32] {
+            s.base = base;
+            assert!(s.plan().is_ok(), "base {base}");
+        }
+        for base in [0, 1, 3, 12, (1 << 32) + 2, 1 << 33, u64::MAX] {
+            s.base = base;
+            assert!(refused(&s, "commitment base"), "base {base}");
+        }
+    }
+
+    /// Sizes that do not fit `usize`, too many rows and responses whose sums could leave `i64`
+    /// are refused before anything is allocated, and the terminal's bound is below $q/2$.
+    #[test]
+    fn overflows_are_refused() {
+        let mut s = two_levels();
+        s.levels[0].n_a = usize::MAX / 4;
+        assert!(refused(&s, "does not fit usize"));
+        let mut s = two_levels();
+        s.levels[0].n_b = 1 << 15;
+        assert!(refused(&s, "more than 2^16 rows"));
+        // 2^34 blocks of challenges of l1 norm 51 on digits of 2^31: beyond 2^63.
+        let mut s = two_levels();
+        s.variables = 40;
+        s.base = 1 << 32;
+        s.levels[0].block = 1;
+        assert!(refused(&s, "could leave i64"));
+        let mut s = two_levels();
+        s.terminal.bound = (P32 - 1) / 2;
+        assert!(s.plan().is_ok());
+        s.terminal.bound = P32.div_ceil(2);
+        assert!(refused(&s, "below q/2"));
+    }
 }

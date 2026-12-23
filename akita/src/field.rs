@@ -75,6 +75,7 @@ pub(crate) fn encode<const K: usize>(field: &Fqk<K>, xs: &[Ext<K>]) -> Vec<u8> {
 
 /// The element with the canonical encoding `bytes`, or `None` unless `bytes` has the length of
 /// one element and every coordinate is below $q$.
+#[cfg(test)]
 pub(crate) fn decode<const K: usize>(field: &Fqk<K>, bytes: &[u8]) -> Option<Ext<K>> {
     let width = coordinate_bytes(field.modulus());
     if bytes.len() != K * width {
@@ -97,7 +98,7 @@ pub(crate) fn from_i64<const K: usize>(field: &Fqk<K>, x: i64) -> Ext<K> {
     field.from_base(field.zq().from_i64(x))
 }
 
-/// Whether every coordinate of `x` is below $q$, the form that [`decode`] returns.
+/// Whether every coordinate of `x` is below $q$, the form of the canonical encoding.
 pub(crate) fn is_canonical<const K: usize>(field: &Fqk<K>, x: &Ext<K>) -> bool {
     x.0.iter().all(|c| *c < field.modulus())
 }

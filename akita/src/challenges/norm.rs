@@ -77,11 +77,13 @@ impl Tables {
     }
 
     /// $C\[t\]$ for $t \lt 2d$.
+    #[cfg(test)]
     pub(crate) fn cos(&self) -> &[i64] {
         &self.cos
     }
 
     /// $S\[t\]$ for $t \lt 2d$.
+    #[cfg(test)]
     pub(crate) fn sin(&self) -> &[i64] {
         &self.sin
     }
@@ -113,6 +115,9 @@ impl Filter {
     /// As [`Tables::new`], and [`Error::Parameter`] if $\varepsilon$ is below the tables' proven
     /// error (the predicate would not be sound), if $\Gamma = 0$, or if the accumulators of a
     /// challenge of $\ell_1$ norm `l1` or the threshold could leave `i128`.
+    // The filter serves the Euclidean route, which is not written yet: only the tests build one
+    // so far, with the tables below it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn new(
         d: usize,
         precision: u32,
@@ -175,11 +180,6 @@ impl Filter {
     /// $\varepsilon$.
     pub(crate) fn epsilon(&self) -> u64 {
         self.epsilon
-    }
-
-    /// The tables.
-    pub(crate) fn tables(&self) -> &Tables {
-        &self.tables
     }
 
     /// The nonzero coefficients of `c` with their positions, and $r = \lVert c \rVert_1

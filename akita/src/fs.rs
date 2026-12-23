@@ -126,13 +126,9 @@ impl Fs {
         challenges::draw_coordinates(&seed, family, filter, count)
     }
 
-    /// A 32-byte seed squeezed under `label`.
-    pub(crate) fn seed(&mut self, label: &[u8]) -> [u8; 32] {
-        self.transcript.challenge_seed(label)
-    }
-
     /// The digest of the state, for tests that compare the prover's and the verifier's
     /// transcripts.
+    #[cfg(test)]
     pub(crate) fn digest(&self) -> [u8; 32] {
         self.transcript.digest()
     }

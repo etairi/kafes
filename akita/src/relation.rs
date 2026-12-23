@@ -38,11 +38,11 @@
 //! and in the matrices, the brute-force evaluation that the paper's App. B and C replace by a
 //! structured one.
 
-use crate::Result;
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
 use crate::mle;
-use crate::schedule::FoldGeometry;
+use crate::schedule::{FoldGeometry, Row};
+use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::prelude::*;
 use kafes_math::{Fqk, Poly, Ring, Subfield};
@@ -88,7 +88,7 @@ pub(crate) fn powers(field: &Fqk<DEGREE>, x: &E, n: usize) -> Vec<E> {
 }
 
 /// $\sum_k p_k \alpha^k$ for residues $p_k$ and the powers of $\alpha$.
-pub(crate) fn at(field: &Fqk<DEGREE>, alpha: &[E], p: &[u64]) -> E {
+pub(crate) fn at_residues(field: &Fqk<DEGREE>, alpha: &[E], p: &[u64]) -> E {
     p.iter().zip(alpha).fold(field.zero(), |acc, (c, a)| {
         if *c == 0 {
             acc
@@ -113,7 +113,11 @@ fn at_signed(field: &Fqk<DEGREE>, alpha: &[E], c: &[i64]) -> E {
 /// The values at $\alpha$ of the entries of a matrix.
 fn matrix_at(field: &Fqk<DEGREE>, alpha: &[E], m: &[Vec<Poly>]) -> Vec<Vec<E>> {
     m.iter()
-        .map(|row| row.par_iter().map(|p| at(field, alpha, &p.0)).collect())
+        .map(|row| {
+            row.par_iter()
+                .map(|p| at_residues(field, alpha, &p.0))
+                .collect()
+        })
         .collect()
 }
 
@@ -123,24 +127,71 @@ fn base_powers(field: &Fqk<DEGREE>, b: u64, n: usize) -> Vec<E> {
 }
 
 impl Public<'_> {
+    /// Checks the lengths of everything that [`Public::weights`] reads by index: the payloads
+    /// (whose rows give the targets of the outer and opening rows, so that a longer payload would
+    /// add to other rows' targets and a shorter one would leave targets at zero), the challenges,
+    /// the weights of the point and the matrices.
+    ///
+    /// # Errors
+    /// [`Error::Shape`] naming the first input of another length.
+    fn check(&self, tau1: &[E]) -> Result<()> {
+        let f = self.fold;
+        let g = &f.input;
+        let o = f.outer();
+        let shape = |what: &str, len: usize, want: usize| {
+            if len == want {
+                Ok(())
+            } else {
+                Err(Error::Shape(format!(
+                    "the relation's weights: {what} of {len} where the fold has {want}"
+                )))
+            }
+        };
+        shape("a commitment payload", self.commitment.len(), o.image_len())?;
+        shape("an opening payload", self.opening.len(), f.opening_len())?;
+        shape("challenges", self.challenges.len(), g.blocks)?;
+        for c in self.challenges {
+            shape("a challenge", c.len(), g.d_a)?;
+        }
+        shape("position weights", self.positions.len(), g.block)?;
+        shape("block weights", self.blocks.len(), g.blocks)?;
+        shape("trace weights", self.trace.len(), g.d_a)?;
+        shape("row weights", tau1.len(), f.layout.row_variables)?;
+        for (name, m, rows, cols) in [
+            ("A", self.a, g.n_a, g.width),
+            ("B", self.b, o.n_b, o.width),
+            ("D", self.d, f.n_d, f.d_width),
+        ] {
+            shape(&format!("the rows of {name}"), m.len(), rows)?;
+            for row in m {
+                shape(&format!("a row of {name}"), row.len(), cols)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The batched row $m$ ($2^{\mu'}$ entries) and its target $V$ at $\alpha$ and $\tau_1$
-    /// (module documentation), `sub` the subfield of $\mathcal R_{q,d_A}$.
+    /// (module documentation), `sub` the subfield of $\mathcal R_{q,d_A}$. Every weight is placed
+    /// at the witness address of its entry (`crate::schedule::Layout`).
+    ///
+    /// # Errors
+    /// [`Error::Shape`] if a payload, the challenges, the weights of the point, $\tau_1$ or a
+    /// matrix has another length than the fold's ([`Public::check`]).
     pub(crate) fn weights(
         &self,
         field: &Fqk<DEGREE>,
         sub: &Subfield<DEGREE>,
         alpha: &E,
         tau1: &[E],
-    ) -> (Vec<E>, E) {
+    ) -> Result<(Vec<E>, E)> {
+        self.check(tau1)?;
         let f = self.fold;
         let g = &f.input;
         let o = f.outer();
         let lay = &f.layout;
         let (d_a, d_b, d_d) = (g.d_a, o.d_b, f.d_d);
         let omega = mle::eq_table(field, tau1);
-        let inner_row = |a: usize| 1 + a;
-        let outer_row = |s: usize, r: usize| 1 + g.n_a + s * o.n_b + r;
-        let opening_row = |r: usize| 1 + g.n_a + o.slices * o.n_b + r;
+        let row = |r: Row| omega[f.row_index(r)];
         let scalar_row = lay.rows.len();
         let apow = powers(field, alpha, d_a + 1);
         let c_at: Vec<E> = self
@@ -154,60 +205,71 @@ impl Public<'_> {
         let b_q = base_powers(field, f.b_quot, f.delta_quot);
         let mut m = vec![field.zero(); 1 << lay.variables];
 
-        // z-hat: column j = x delta_com + u, digit v, coefficient k.
+        // z-hat: digit v of column j = (x, u) of the response, by position x.
         let a_at = matrix_at(field, &apow, self.a);
         let positions_at: Vec<E> = self
             .positions
             .iter()
-            .map(|p| at(field, &apow, &sub.embed(p).0))
+            .map(|p| at_residues(field, &apow, &sub.embed(p).0))
             .collect();
-        let fold_weight = omega[0];
-        let z_len = g.width * f.delta_fold * d_a;
-        m[..z_len]
-            .par_chunks_mut(f.delta_fold * d_a)
+        let fold_weight = row(Row::Fold);
+        let inner: Vec<E> = (0..g.n_a).map(|a| row(Row::Inner(a))).collect();
+        let per_position = g.delta_com * f.delta_fold * d_a;
+        m[f.z_at(0, 0)..f.z_at(g.width, 0)]
+            .par_chunks_mut(per_position)
             .enumerate()
-            .for_each(|(j, out)| {
-                let (x, u) = (j / g.delta_com, j % g.delta_com);
-                let fold = field.mul(&field.mul(&fold_weight, &positions_at[x]), &b_com[u]);
-                let mut col = field.neg(&fold);
-                for (a, row) in a_at.iter().enumerate() {
-                    col = field.add(&col, &field.mul(&omega[inner_row(a)], &row[j]));
-                }
-                for (v, plane) in out.chunks_exact_mut(d_a).enumerate() {
-                    let cv = field.mul(&col, &b_z[v]);
-                    for (slot, power) in plane.iter_mut().zip(&apow) {
-                        *slot = field.mul(&cv, power);
+            .for_each(|(x, out)| {
+                let first = f.z_at(g.column(x, 0), 0);
+                let fold = field.mul(&fold_weight, &positions_at[x]);
+                for (u, bu) in b_com.iter().enumerate() {
+                    let j = g.column(x, u);
+                    let mut col = field.neg(&field.mul(&fold, bu));
+                    for (w, a_row) in inner.iter().zip(&a_at) {
+                        col = field.add(&col, &field.mul(w, &a_row[j]));
+                    }
+                    for (v, bv) in b_z.iter().enumerate() {
+                        let at = f.z_at(j, v) - first;
+                        let cv = field.mul(&col, bv);
+                        for (slot, power) in out[at..at + d_a].iter_mut().zip(&apow) {
+                            *slot = field.mul(&cv, power);
+                        }
                     }
                 }
             });
 
-        // e-hat: partial i, native block y, digit l, coefficient k.
-        let s_d = d_a / d_d;
+        // e-hat: digit l of native block y of partial i, by partial.
         let d_at = matrix_at(field, &apow, self.d);
+        let opening: Vec<E> = (0..f.n_d).map(|r| row(Row::Opening(r))).collect();
         let d_sum: Vec<E> = (0..f.d_width)
             .map(|j| {
-                d_at.iter().enumerate().fold(field.zero(), |acc, (r, row)| {
-                    field.add(&acc, &field.mul(&omega[opening_row(r)], &row[j]))
-                })
+                opening
+                    .iter()
+                    .zip(&d_at)
+                    .fold(field.zero(), |acc, (w, d_row)| {
+                        field.add(&acc, &field.mul(w, &d_row[j]))
+                    })
             })
             .collect();
         let scalar = field.mul(&omega[scalar_row], &self.theta);
-        let per_partial = s_d * o.delta_open * d_d;
-        m[lay.e..lay.e + g.blocks * per_partial]
+        let per_partial = f.natives() * o.delta_open * d_d;
+        m[f.e_at(0, 0, 0)..f.e_at(g.blocks, 0, 0)]
             .par_chunks_mut(per_partial)
             .enumerate()
             .for_each(|(i, out)| {
+                let first = f.e_at(i, 0, 0);
                 let fold = field.mul(&fold_weight, &c_at[i]);
                 let chi = field.mul(&scalar, &self.blocks[i]);
-                for (y, native) in out.chunks_exact_mut(o.delta_open * d_d).enumerate() {
-                    for (l, plane) in native.chunks_exact_mut(d_d).enumerate() {
-                        let j = (i * s_d + y) * o.delta_open + l;
-                        let fold_l = field.mul(&fold, &b_1[l]);
-                        let chi_l = field.mul(&chi, &b_1[l]);
-                        for (k, slot) in plane.iter_mut().enumerate() {
+                for y in 0..f.natives() {
+                    for (l, bl) in b_1.iter().enumerate() {
+                        let at = f.e_at(i, y, l) - first;
+                        let column = f.partial_element(i, y, l);
+                        let fold_l = field.mul(&fold, bl);
+                        let chi_l = field.mul(&chi, bl);
+                        for (k, slot) in out[at..at + d_d].iter_mut().enumerate() {
+                            // Coefficient nu of the partial: native block y, coefficient k.
                             let nu = y * d_d + k;
                             let mut w = field.mul(&fold_l, &apow[nu]);
-                            w = field.add(&w, &field.mul(&d_sum[j], &apow[k]));
+                            w = field.add(&w, &field.mul(&d_sum[column], &apow[k]));
                             w = field.add(&w, &field.mul(&chi_l, &self.trace[nu]));
                             *slot = w;
                         }
@@ -215,46 +277,46 @@ impl Public<'_> {
                 }
             });
 
-        // t-hat: block i, row a, native block y, digit u, coefficient k.
-        let s_b = d_a / d_b;
+        // t-hat: digit u of native block y of row a of the image of block i, by block.
         let b_at = matrix_at(field, &apow, self.b);
-        let per_block = o.per_block * d_b;
-        m[lay.t..lay.t + g.blocks * per_block]
-            .par_chunks_mut(per_block)
+        m[f.t_at(0, 0, 0, 0)..f.t_at(g.blocks, 0, 0, 0)]
+            .par_chunks_mut(o.per_block * d_b)
             .enumerate()
             .for_each(|(i, out)| {
-                let s = i / o.slice_blocks;
-                let first = s * o.slice_blocks * o.per_block;
-                for (local, plane) in out.chunks_exact_mut(d_b).enumerate() {
-                    let (a, rest) = (local / (s_b * o.delta_open), local % (s_b * o.delta_open));
-                    let (y, u) = (rest / o.delta_open, rest % o.delta_open);
-                    let column = i * o.per_block + local - first;
-                    let mut b_sum = field.zero();
-                    for (r, row) in b_at.iter().enumerate() {
-                        b_sum =
-                            field.add(&b_sum, &field.mul(&omega[outer_row(s, r)], &row[column]));
-                    }
-                    let inner =
-                        field.neg(&field.mul(&field.mul(&omega[inner_row(a)], &c_at[i]), &b_1[u]));
-                    for (k, slot) in plane.iter_mut().enumerate() {
-                        *slot = field.add(
-                            &field.mul(&inner, &apow[y * d_b + k]),
-                            &field.mul(&b_sum, &apow[k]),
-                        );
+                let first = f.t_at(i, 0, 0, 0);
+                let s = o.slice(i);
+                for (a, w_inner) in inner.iter().enumerate() {
+                    let inner_i = field.neg(&field.mul(w_inner, &c_at[i]));
+                    for y in 0..o.natives {
+                        for (u, bu) in b_1.iter().enumerate() {
+                            let at = f.t_at(i, a, y, u) - first;
+                            let column = o.column(i, a, y, u);
+                            let mut b_sum = field.zero();
+                            for (r, b_row) in b_at.iter().enumerate() {
+                                let w = row(Row::Outer(s, r));
+                                b_sum = field.add(&b_sum, &field.mul(&w, &b_row[column]));
+                            }
+                            let inner_u = field.mul(&inner_i, bu);
+                            for (k, slot) in out[at..at + d_b].iter_mut().enumerate() {
+                                // Coefficient y d_B + k of the image row: native block y.
+                                *slot = field.add(
+                                    &field.mul(&inner_u, &apow[y * d_b + k]),
+                                    &field.mul(&b_sum, &apow[k]),
+                                );
+                            }
+                        }
                     }
                 }
             });
 
         // The quotient digits of every ring row.
-        for (r, (_, d_r, offset)) in lay.rows.iter().enumerate() {
+        for (r, (_, d_r, _)) in lay.rows.iter().enumerate() {
             let lift = field.add(&apow[*d_r], &field.one());
             let w = field.neg(&field.mul(&omega[r], &lift));
-            for (u, plane) in m[*offset..*offset + f.delta_quot * d_r]
-                .chunks_exact_mut(*d_r)
-                .enumerate()
-            {
-                let wu = field.mul(&w, &b_q[u]);
-                for (slot, power) in plane.iter_mut().zip(&apow) {
+            for (u, bq) in b_q.iter().enumerate() {
+                let at = f.quotient_at(r, u);
+                let wu = field.mul(&w, bq);
+                for (slot, power) in m[at..at + d_r].iter_mut().zip(&apow) {
                     *slot = field.mul(&wu, power);
                 }
             }
@@ -262,16 +324,18 @@ impl Public<'_> {
 
         // The targets: the outer payload, the opening payload and T.
         let mut target = field.mul(&omega[scalar_row], &self.target);
-        for (index, row) in self.commitment.chunks_exact(d_b).enumerate() {
-            let (s, r) = (index / o.n_b, index % o.n_b);
-            let y = at(field, &apow, row);
-            target = field.add(&target, &field.mul(&omega[outer_row(s, r)], &y));
+        for s in 0..o.slices {
+            for r in 0..o.n_b {
+                let at = o.image_element(s, r) * d_b;
+                let y = at_residues(field, &apow, &self.commitment[at..at + d_b]);
+                target = field.add(&target, &field.mul(&row(Row::Outer(s, r)), &y));
+            }
         }
-        for (r, row) in self.opening.chunks_exact(d_d).enumerate() {
-            let y = at(field, &apow, row);
-            target = field.add(&target, &field.mul(&omega[opening_row(r)], &y));
+        for (r, w) in opening.iter().enumerate() {
+            let y = at_residues(field, &apow, &self.opening[r * d_d..(r + 1) * d_d]);
+            target = field.add(&target, &field.mul(w, &y));
         }
-        (m, target)
+        Ok((m, target))
     }
 }
 
@@ -327,14 +391,13 @@ pub(crate) fn quotients(
     let b_com: Vec<u64> = (0..g.delta_com)
         .map(|u| zq.pow(g.base.unwrap_or(1), u as u64))
         .collect();
-    let gz = z
-        .chunks_exact(g.delta_com)
-        .map(|digits| {
-            digits
+    let gz = (0..g.block)
+        .map(|x| {
+            b_com
                 .iter()
-                .zip(&b_com)
-                .try_fold(ring.zero(), |acc, (x, b)| {
-                    ring.add(&acc, &ring.scalar_mul(*b, x)?)
+                .enumerate()
+                .try_fold(ring.zero(), |acc, (u, b)| {
+                    ring.add(&acc, &ring.scalar_mul(*b, &z[g.column(x, u)])?)
                 })
         })
         .collect::<kafes_math::Result<Vec<_>>>()?;
@@ -354,8 +417,9 @@ pub(crate) fn quotients(
     // The outer rows: B x_{B,s}, x_{B,s} the digit elements of slice s.
     let ring_b = ctx.ring(d_b)?;
     let ring_b2 = ctx.ring(2 * d_b)?;
-    for slice in private.image_digits.chunks_exact(o.width * d_b) {
-        let x = crate::commit::polys(ring_b, slice)?;
+    for s in 0..o.slices {
+        let start = o.slice_start(s) * d_b;
+        let x = crate::commit::polys(ring_b, &private.image_digits[start..start + o.width * d_b])?;
         for row in public.b {
             out.push(high(unreduced(ring_b2, row, &x)?, d_b));
         }
@@ -371,8 +435,8 @@ pub(crate) fn quotients(
     Ok(out)
 }
 
-/// The digits of the quotients in the witness order: digit $u$, coefficient $k$ of row $r$ at $u
-/// d_r + k$, rows one after the other.
+/// The digits of the quotients, one vector per ring row in the order of the rows: digit $u$ of
+/// the quotient of row $r$ as its element $u$ (`crate::schedule::FoldGeometry::quotient_at`).
 ///
 /// # Errors
 /// Arithmetic errors (none for the fold's bases).
@@ -380,20 +444,21 @@ pub(crate) fn quotient_digits(
     ctx: &Ctx,
     fold: &FoldGeometry,
     quotients: &[Vec<u64>],
-) -> Result<Vec<i64>> {
-    let mut out = Vec::new();
-    for q in quotients {
-        let mut digits = vec![0i64; fold.delta_quot * q.len()];
-        let mut scratch = vec![0i64; q.len()];
-        g_inv_rows(
-            ctx.zq(),
-            fold.b_quot,
-            fold.delta_quot,
-            q,
-            &mut digits,
-            &mut scratch,
-        )?;
-        out.extend(digits);
-    }
-    Ok(out)
+) -> Result<Vec<Vec<i64>>> {
+    quotients
+        .iter()
+        .map(|q| {
+            let mut digits = vec![0i64; fold.delta_quot * q.len()];
+            let mut scratch = vec![0i64; q.len()];
+            g_inv_rows(
+                ctx.zq(),
+                fold.b_quot,
+                fold.delta_quot,
+                q,
+                &mut digits,
+                &mut scratch,
+            )?;
+            Ok(digits)
+        })
+        .collect()
 }

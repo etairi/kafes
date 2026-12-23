@@ -94,16 +94,11 @@
 
 pub mod error;
 
-// The filter of App. H.1 and the certified floors serve the Euclidean route, which is not written
-// yet, and some encodings serve proofs to come: only their tests use them so far.
-#[allow(dead_code)]
 mod challenges;
 mod commit;
 mod ctx;
-#[allow(dead_code)]
 mod field;
 mod fold;
-#[allow(dead_code)]
 mod fs;
 mod mle;
 mod pcs;

@@ -89,19 +89,24 @@ pub(crate) enum Cheat {
     Value(usize),
 }
 
-/// The digits of the partials: partial $i$, native block $y < d_A/d_D$, digit $\ell$, coefficient
-/// $k$ at $((i (d_A/d_D) + y) \delta_{open} + \ell) d_D + k$.
+/// $\hat{\mathbf e}$: every partial cut into native blocks of $d_D$ coefficients, each decomposed
+/// in base $b_1$, digit $\ell$ of native block $y$ of partial $i$ as the element
+/// [`FoldGeometry::partial_element`].
 fn partial_digits(ring: &Ring, fold: &FoldGeometry, partials: &[Poly]) -> Result<Vec<i64>> {
     let o = fold.outer();
     let (d_d, delta) = (fold.d_d, o.delta_open);
-    let per = ring.degree() * delta;
-    let mut out = vec![0i64; partials.len() * per];
-    out.par_chunks_mut(per)
+    // The elements of one partial: its native blocks and their digits, consecutive.
+    let per = fold.natives() * delta;
+    let mut out = vec![0i64; partials.len() * per * d_d];
+    out.par_chunks_mut(per * d_d)
         .zip(partials.par_iter())
-        .try_for_each(|(out, e)| -> Result<()> {
+        .enumerate()
+        .try_for_each(|(i, (out, e))| -> Result<()> {
+            let first = fold.partial_element(i, 0, 0);
+            debug_assert_eq!(first, i * per, "the partials are consecutive");
             let mut scratch = vec![0i64; d_d];
             for (y, chunk) in e.0.chunks_exact(d_d).enumerate() {
-                let at = y * delta * d_d;
+                let at = (fold.partial_element(i, y, 0) - first) * d_d;
                 g_inv_rows(
                     ring.zq(),
                     o.b_open,
@@ -127,6 +132,11 @@ fn opening_image(ring_d: &Ring, d: &[Vec<Poly>], digits: &[i64]) -> Result<Vec<u
 }
 
 /// $\mathbf z = \sum_i c_i \mathbf s_i$ over the integers, $m_A$ elements of $d_A$ coefficients.
+///
+/// # Errors
+/// [`Error::Parameter`] if the sums could leave `i64`: each coefficient is at most $\sum_i \lVert
+/// c_i \rVert_1 \lVert \mathbf s_i \rVert_\infty$ in absolute value, which must fit (for a checked
+/// schedule it does), [`Error::Shape`] for challenges and sources of other numbers or lengths.
 pub(crate) fn response(
     ring: &Ring,
     challenges: &[Vec<i64>],
@@ -134,6 +144,25 @@ pub(crate) fn response(
 ) -> Result<Vec<i64>> {
     let d = ring.degree();
     let width = sources.first().map_or(0, Vec::len);
+    if challenges.len() != sources.len() || sources.iter().any(|s| s.len() != width) {
+        return Err(Error::Shape(format!(
+            "{} challenges for {} source blocks of unequal lengths",
+            challenges.len(),
+            sources.len()
+        )));
+    }
+    let bound = challenges
+        .iter()
+        .zip(sources)
+        .try_fold(0u128, |acc, (c, s)| {
+            let l1 = c.iter().map(|x| u128::from(x.unsigned_abs())).sum::<u128>();
+            acc.checked_add(l1.checked_mul(u128::from(commit::inf_norm(s)))?)
+        });
+    if !bound.is_some_and(|b| b <= i64::MAX as u128) {
+        return Err(Error::Parameter(
+            "the sums of the response could leave i64".into(),
+        ));
+    }
     let sparse = challenges
         .iter()
         .map(|c| Ok(ring.sparse(c)?))
@@ -180,19 +209,23 @@ fn respond(
     )))
 }
 
-/// $\hat{\mathbf z}$: column $j$, digit $v$, coefficient $k$ at $(j \delta_f + v) d_A + k$.
+/// $\hat{\mathbf z}$: every coefficient of the response decomposed into $\delta_f$ balanced digits
+/// of base $b_z$, digit $v$ of column $j$ as the element [`FoldGeometry::response_element`].
 fn response_digits(fold: &FoldGeometry, z: &[i64]) -> Result<Vec<i64>> {
     let d = fold.input.d_a;
     let delta = fold.delta_fold;
     let mut out = vec![0i64; z.len() * delta];
     out.par_chunks_mut(delta * d)
         .zip(z.par_chunks(d))
-        .try_for_each(|(out, column)| -> Result<()> {
+        .enumerate()
+        .try_for_each(|(j, (out, column))| -> Result<()> {
+            let first = fold.response_element(j, 0);
+            debug_assert_eq!(first, j * delta, "the columns are consecutive");
             let mut digits = vec![0i64; delta];
             for (k, c) in column.iter().enumerate() {
                 j_inv_scalar(fold.b_fold, delta, *c, &mut digits)?;
                 for (v, x) in digits.iter().enumerate() {
-                    out[v * d + k] = *x;
+                    out[(fold.response_element(j, v) - first) * d + k] = *x;
                 }
             }
             Ok(())
@@ -231,13 +264,45 @@ fn fused_terms(field: &Fqk<DEGREE>, gamma: &E) -> Vec<Term<DEGREE>> {
     ]
 }
 
+/// The successor witness of `fold` from its segments (`crate::schedule::Layout`): $\hat{\mathbf
+/// z}$, $\hat{\mathbf e}$, $\hat{\mathbf t}$ and the quotient digits of every ring row, each from
+/// the witness address of its first element, and zeros up to $2^{\mu'}$ entries.
+pub(crate) fn witness(
+    fold: &FoldGeometry,
+    z: &[i64],
+    e: &[i64],
+    t: &[i64],
+    quotients: &[Vec<i64>],
+) -> Vec<i64> {
+    let lay = &fold.layout;
+    debug_assert_eq!(z.len(), lay.e, "z-hat fills its segment");
+    debug_assert_eq!(e.len(), lay.t - lay.e, "e-hat fills its segment");
+    debug_assert_eq!(
+        t.len(),
+        fold.quotient_at(0, 0) - lay.t,
+        "t-hat fills its segment"
+    );
+    debug_assert_eq!(quotients.len(), lay.rows.len(), "one quotient per ring row");
+    let mut w = vec![0i64; 1 << lay.variables];
+    let mut put = |at: usize, part: &[i64]| w[at..at + part.len()].copy_from_slice(part);
+    put(fold.z_at(0, 0), z);
+    put(fold.e_at(0, 0, 0), e);
+    put(fold.t_at(0, 0, 0, 0), t);
+    for (r, q) in quotients.iter().enumerate() {
+        debug_assert_eq!(
+            q.len(),
+            fold.delta_quot * lay.rows[r].1,
+            "a quotient fills its row"
+        );
+        put(fold.quotient_at(r, 0), q);
+    }
+    w
+}
+
 /// The length of the successor's message: its payload, or the terminal's inner state.
 fn next_len(plan: &Plan, h: usize) -> usize {
     match plan.folds.get(h + 1) {
-        Some(next) => {
-            let o = next.outer();
-            o.slices * o.n_b * o.d_b
-        }
+        Some(next) => next.outer().image_len(),
         None => {
             let g = &plan.terminal.input;
             g.blocks * g.n_a * g.d_a
@@ -313,18 +378,13 @@ pub(crate) fn prove(
         Cheat::Digit(c) if c == h && fold.delta_fold > 1 => {
             // Digits 0 and 1 of coefficient 0 of column 0: + t b_z and - t keep the response.
             let t = fold.b_range as i64;
-            z_digits[0] += t * fold.b_fold as i64;
-            z_digits[g.d_a] -= t;
+            z_digits[fold.z_at(0, 0)] += t * fold.b_fold as i64;
+            z_digits[fold.z_at(0, 1)] -= t;
         }
         _ => {}
     }
     let q_digits = relation::quotient_digits(ctx, fold, &quotients)?;
-    let mut w = Vec::with_capacity(1 << lay.variables);
-    for part in [&z_digits, &e_digits, &input.digits, &q_digits] {
-        w.extend_from_slice(part);
-    }
-    debug_assert_eq!(w.len(), lay.len, "the witness has the layout's length");
-    w.resize(1 << lay.variables, 0);
+    let w = witness(fold, &z_digits, &e_digits, &input.digits, &q_digits);
     let vector: Vec<u64> = w.iter().map(|x| zq.from_i64(*x)).collect();
     let (successor, next) = match plan.folds.get(h + 1) {
         Some(next) => {
@@ -351,7 +411,7 @@ pub(crate) fn prove(
     let tau1 = fs.field_challenges(b"akita/fold/tau1", field, lay.row_variables)?;
     let (range, r_virt, image) = range::prove(field, fs, fold.b_range, &w, &tau0, strict)?;
     let gamma = fs.field_challenge(b"akita/fold/gamma", field)?;
-    let (m, target) = public.weights(field, sub, &alpha, &tau1);
+    let (m, target) = public.weights(field, sub, &alpha, &tau1)?;
     let sum = field.add(&target, &field.mul(&gamma, &image));
     let table: Vec<E> = w.par_iter().map(|x| field::from_i64(field, *x)).collect();
     let summand = Summand::new(
@@ -428,7 +488,7 @@ fn replay(
     if claim.point.len() != g.variables {
         return malformed("a claim at a point of the wrong length");
     }
-    if commitment.len() != o.slices * o.n_b * o.d_b || !canonical(q, commitment) {
+    if commitment.len() != o.image_len() || !canonical(q, commitment) {
         return malformed("a commitment payload of the wrong shape");
     }
 
@@ -437,7 +497,7 @@ fn replay(
     let weights = Weights::new(field, sub, g, &reduced.point)?;
 
     // 1. The opening payload.
-    if proof.opening.len() != fold.n_d * fold.d_d || !canonical(q, &proof.opening) {
+    if proof.opening.len() != fold.opening_len() || !canonical(q, &proof.opening) {
         return malformed("an opening payload of the wrong shape");
     }
     fs.absorb_residues(b"akita/fold/opening", q, &proof.opening);
@@ -476,7 +536,7 @@ fn replay(
         opening: &proof.opening,
         target: reduced.value,
     };
-    let (m, target) = public.weights(field, sub, &alpha, &tau1);
+    let (m, target) = public.weights(field, sub, &alpha, &tau1)?;
     let sum = field.add(&target, &field.mul(&gamma, &image));
     let shape = Shape::standard(lay.variables, 3);
     let reduction = sumcheck::verify(field, fs, &shape, &sum, &proof.relation)?;
@@ -507,36 +567,34 @@ fn replay(
 mod tests {
     use super::*;
     use crate::challenges::draw_coordinates;
+    use crate::schedule::{Row, Schedule};
     use crate::testing::{SEED, digits, points, residues, three_levels, two_levels};
 
-    /// Which relation rows hold on the witness `w`: row $r$ by its own weights, with $\tau_1$ the
-    /// bits of $r$, so that $\widetilde{eq}(\tau_1, \cdot)$ is the unit vector of $r$.
-    fn rows_held(ctx: &Ctx, public: &Public<'_>, w: &[i64], alpha: &E) -> Vec<bool> {
-        let field = &ctx.field;
-        let fold = public.fold;
-        let sub = ctx.subfield(fold.input.d_a).unwrap();
-        let table: Vec<E> = w.iter().map(|x| field::from_i64(field, *x)).collect();
-        (0..fold.layout.relation_rows)
-            .map(|r| {
-                let tau1: Vec<E> = (0..fold.layout.row_variables)
-                    .map(|j| field.from_base(((r >> j) & 1) as u64))
-                    .collect();
-                let (m, v) = public.weights(field, sub, alpha, &tau1);
-                mle::inner(field, &table, &m) == v
-            })
-            .collect()
+    /// An honest fold `h` of a schedule, built step by step without the transcript (random point,
+    /// theta and challenges).
+    struct Honest {
+        ctx: Ctx,
+        plan: Plan,
+        h: usize,
+        matrices: [Vec<Vec<Poly>>; 3],
+        challenges: Vec<Vec<i64>>,
+        weights: Weights,
+        theta: E,
+        target: E,
+        input: Committed,
+        partials: Vec<Poly>,
+        e_digits: Vec<i64>,
+        opening: Vec<u64>,
+        z: Vec<i64>,
+        z_digits: Vec<i64>,
     }
 
-    /// The witness of an honest fold, built step by step without the transcript (random point,
-    /// theta and challenges): every row of the relation holds on it, and one entry changed breaks
-    /// exactly the rows that read it.
-    #[test]
-    fn every_row_holds_and_reads_exactly_its_entries() {
-        for (schedule, h) in [(two_levels(), 0), (three_levels(), 0), (three_levels(), 1)] {
+    impl Honest {
+        fn new(schedule: &Schedule, h: usize) -> Self {
             let plan = schedule.plan().unwrap();
             let ctx = Ctx::new(&plan, &SEED).unwrap();
             let fold = &plan.folds[h];
-            let (g, o, lay) = (&fold.input, fold.outer(), &fold.layout);
+            let g = &fold.input;
             let field = &ctx.field;
             let zq = ctx.zq();
             let ring = ctx.ring(g.d_a).unwrap();
@@ -560,93 +618,157 @@ mod tests {
                     field.add(&acc, &field.mul(chi, &weights.trace_of(field, e)))
                 });
             let e_digits = partial_digits(ring, fold, &partials).unwrap();
-            let [a, b, d] = matrices(&ctx, fold).unwrap();
-            let opening = opening_image(ctx.ring(fold.d_d).unwrap(), &d, &e_digits).unwrap();
+            let matrices = matrices(&ctx, fold).unwrap();
+            let opening =
+                opening_image(ctx.ring(fold.d_d).unwrap(), &matrices[2], &e_digits).unwrap();
             let challenges = draw_coordinates(&[5; 32], &fold.family, None, g.blocks).unwrap();
             let z = response(ring, &challenges, &input.sources).unwrap();
             let z_digits = response_digits(fold, &z).unwrap();
-            let public = Public {
-                fold,
-                a: &a,
-                b: &b,
-                d: &d,
-                challenges: &challenges,
-                positions: &weights.positions,
-                blocks: &weights.blocks,
-                trace: &weights.trace,
+            let target = field.mul(&theta, &row);
+            Self {
+                ctx,
+                plan,
+                h,
+                matrices,
+                challenges,
+                weights,
                 theta,
-                commitment: &input.payload,
-                opening: &opening,
-                target: field.mul(&theta, &row),
-            };
-            let private = Private {
-                response: &z,
-                partials: &partials,
-                partial_digits: &e_digits,
-                images: &input.images,
-                image_digits: &input.digits,
-            };
-            let quotients = relation::quotients(&ctx, &public, &private).unwrap();
-            let q_digits = relation::quotient_digits(&ctx, fold, &quotients).unwrap();
-            let mut w = Vec::new();
-            for part in [&z_digits, &e_digits, &input.digits, &q_digits] {
-                w.extend_from_slice(part);
+                target,
+                input,
+                partials,
+                e_digits,
+                opening,
+                z,
+                z_digits,
             }
-            assert_eq!(w.len(), lay.len);
-            w.resize(1 << lay.variables, 0);
+        }
+
+        fn fold(&self) -> &FoldGeometry {
+            &self.plan.folds[self.h]
+        }
+
+        fn public(&self) -> Public<'_> {
+            let [a, b, d] = &self.matrices;
+            Public {
+                fold: self.fold(),
+                a,
+                b,
+                d,
+                challenges: &self.challenges,
+                positions: &self.weights.positions,
+                blocks: &self.weights.blocks,
+                trace: &self.weights.trace,
+                theta: self.theta,
+                commitment: &self.input.payload,
+                opening: &self.opening,
+                target: self.target,
+            }
+        }
+
+        fn private(&self) -> Private<'_> {
+            Private {
+                response: &self.z,
+                partials: &self.partials,
+                partial_digits: &self.e_digits,
+                images: &self.input.images,
+                image_digits: &self.input.digits,
+            }
+        }
+
+        /// The successor witness, with the quotients of the honest rows.
+        fn witness(&self) -> Vec<i64> {
+            let quotients =
+                relation::quotients(&self.ctx, &self.public(), &self.private()).unwrap();
+            let q_digits = relation::quotient_digits(&self.ctx, self.fold(), &quotients).unwrap();
+            witness(
+                self.fold(),
+                &self.z_digits,
+                &self.e_digits,
+                &self.input.digits,
+                &q_digits,
+            )
+        }
+
+        /// Which relation rows hold on the witness `w`: row $r$ by its own weights, with $\tau_1$
+        /// the bits of $r$, so that $\widetilde{eq}(\tau_1, \cdot)$ is the unit vector of $r$.
+        fn rows_held(&self, public: &Public<'_>, w: &[i64], alpha: &E) -> Vec<bool> {
+            let field = &self.ctx.field;
+            let fold = public.fold;
+            let sub = self.ctx.subfield(fold.input.d_a).unwrap();
+            let table: Vec<E> = w.iter().map(|x| field::from_i64(field, *x)).collect();
+            (0..fold.layout.relation_rows)
+                .map(|r| {
+                    let tau1: Vec<E> = (0..fold.layout.row_variables)
+                        .map(|j| field.from_base(((r >> j) & 1) as u64))
+                        .collect();
+                    let (m, v) = public.weights(field, sub, alpha, &tau1).unwrap();
+                    mle::inner(field, &table, &m) == v
+                })
+                .collect()
+        }
+    }
+
+    /// The witness of an honest fold: every row of the relation holds on it, and one entry changed
+    /// breaks exactly the rows that read it.
+    #[test]
+    fn every_row_holds_and_reads_exactly_its_entries() {
+        for (schedule, h) in [(two_levels(), 0), (three_levels(), 0), (three_levels(), 1)] {
+            let honest = Honest::new(&schedule, h);
+            let fold = honest.fold();
+            let (g, o, lay) = (&fold.input, fold.outer(), &fold.layout);
+            let public = honest.public();
+            let w = honest.witness();
+            assert_eq!(w.len(), 1 << lay.variables);
             let alpha = points(6, 1)[0];
-            let what = format!("schedule of {} folds, fold {h}", plan.folds.len());
+            let what = format!("schedule of {} folds, fold {h}", honest.plan.folds.len());
             assert!(
-                rows_held(&ctx, &public, &w, &alpha).iter().all(|x| *x),
+                honest.rows_held(&public, &w, &alpha).iter().all(|x| *x),
                 "{what}"
             );
 
-            let rows = lay.relation_rows;
-            let inner: Vec<usize> = (1..=g.n_a).collect();
+            let inner: Vec<usize> = (0..g.n_a).map(|a| fold.row_index(Row::Inner(a))).collect();
             let outer = |s: usize| -> Vec<usize> {
-                (0..o.n_b).map(|r| 1 + g.n_a + s * o.n_b + r).collect()
+                (0..o.n_b)
+                    .map(|r| fold.row_index(Row::Outer(s, r)))
+                    .collect()
             };
             let openings: Vec<usize> = (0..fold.n_d)
-                .map(|r| 1 + g.n_a + o.slices * o.n_b + r)
+                .map(|r| fold.row_index(Row::Opening(r)))
                 .collect();
-            let scalar = rows - 1;
+            let scalar = lay.relation_rows - 1;
             let expect = |at: usize, broken: &[usize], name: &str| {
                 let mut changed = w.clone();
                 changed[at] += 1;
-                let held = rows_held(&ctx, &public, &changed, &alpha);
+                let held = honest.rows_held(&public, &changed, &alpha);
                 for (r, h) in held.iter().enumerate() {
                     assert_eq!(*h, !broken.contains(&r), "{what}: {name}, row {r}");
                 }
             };
-            let mut fold_and_inner = vec![0];
+            let mut fold_and_inner = vec![fold.row_index(Row::Fold)];
             fold_and_inner.extend(&inner);
-            expect(0, &fold_and_inner, "the first response digit");
+            expect(fold.z_at(0, 0), &fold_and_inner, "the first response digit");
             expect(lay.e - 1, &fold_and_inner, "the last response digit");
-            let per_partial = (g.d_a / fold.d_d) * o.delta_open * fold.d_d;
-            let mut partial_rows = vec![0, scalar];
+            let mut partial_rows = vec![fold.row_index(Row::Fold), scalar];
             partial_rows.extend(&openings);
             expect(
-                lay.e + per_partial + 3,
+                fold.e_at(1, 0, 0) + 3,
                 &partial_rows,
                 "a digit of partial 1",
             );
             expect(lay.t - 1, &partial_rows, "the last partial digit");
             // Block i, row a of the images: the inner row a and the outer rows of i's slice.
-            let per_block = o.per_block * o.d_b;
-            let per_row = (g.d_a / o.d_b) * o.delta_open * o.d_b;
             for (i, a) in [(0usize, 0usize), (g.blocks - 1, g.n_a - 1)] {
                 let mut broken = vec![inner[a]];
-                broken.extend(outer(i / o.slice_blocks));
-                let at = lay.t + i * per_block + a * per_row + 5;
+                broken.extend(outer(o.slice(i)));
                 expect(
-                    at,
+                    fold.t_at(i, a, 0, 0) + 5,
                     &broken,
                     &format!("an image digit of block {i}, row {a}"),
                 );
             }
-            for (r, (_, d_r, offset)) in lay.rows.iter().enumerate() {
+            for r in 0..lay.rows.len() {
                 expect(
-                    offset + d_r + 1,
+                    fold.quotient_at(r, 1) + 1,
                     &[r],
                     &format!("a quotient digit of row {r}"),
                 );
@@ -655,5 +777,74 @@ mod tests {
                 expect(lay.len, &[], "a padding entry");
             }
         }
+    }
+
+    /// The weights read the payloads' rows by index, so they refuse payloads, challenges and
+    /// weights of other lengths: a longer payload would add to the targets of other rows and a
+    /// shorter one would leave targets at zero.
+    #[test]
+    fn the_weights_refuse_inputs_of_other_lengths() {
+        let honest = Honest::new(&two_levels(), 0);
+        let field = &honest.ctx.field;
+        let sub = honest.ctx.subfield(honest.fold().input.d_a).unwrap();
+        let alpha = points(6, 1)[0];
+        let tau1 = points(7, honest.fold().layout.row_variables);
+        assert!(honest.public().weights(field, sub, &alpha, &tau1).is_ok());
+        let mut long = honest.input.payload.clone();
+        long.push(1);
+        let short = &honest.input.payload[..honest.input.payload.len() - 1];
+        let mut opening_long = honest.opening.clone();
+        opening_long.push(1);
+        let opening_short = &honest.opening[..honest.opening.len() - 1];
+        let fewer = &honest.challenges[1..];
+        let refused = |public: Public<'_>| {
+            matches!(
+                public.weights(field, sub, &alpha, &tau1),
+                Err(Error::Shape(_))
+            )
+        };
+        assert!(refused(Public {
+            commitment: &long,
+            ..honest.public()
+        }));
+        assert!(refused(Public {
+            commitment: short,
+            ..honest.public()
+        }));
+        assert!(refused(Public {
+            opening: &opening_long,
+            ..honest.public()
+        }));
+        assert!(refused(Public {
+            opening: opening_short,
+            ..honest.public()
+        }));
+        assert!(refused(Public {
+            challenges: fewer,
+            ..honest.public()
+        }));
+        assert!(matches!(
+            honest.public().weights(field, sub, &alpha, &tau1[1..]),
+            Err(Error::Shape(_))
+        ));
+    }
+
+    /// The response refuses sources whose sums could leave `i64`.
+    #[test]
+    fn the_response_refuses_sums_beyond_i64() {
+        let ring = Ring::new(crate::field::P32, 64).unwrap();
+        let c = draw_coordinates(&[1; 32], &crate::challenges::D64, None, 2).unwrap();
+        // |c|_1 = 51, so two blocks of sources of 2^57 give sums up to 102 * 2^57 > 2^63.
+        let big = vec![vec![1i64 << 57; 64]; 2];
+        assert!(matches!(
+            response(&ring, &c, &big),
+            Err(Error::Parameter(_))
+        ));
+        let fine = vec![vec![1i64 << 50; 64]; 2];
+        assert!(response(&ring, &c, &fine).is_ok());
+        assert!(matches!(
+            response(&ring, &c[..1], &fine),
+            Err(Error::Shape(_))
+        ));
     }
 }

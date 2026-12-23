@@ -9,17 +9,18 @@
 //! (Hachi, Theorem 2) is the paper's Eq. (10). Block $i$ is $\mathbf f_i = (F_{iM + x})_{x < M}$.
 //!
 //! **Sources.** A full-field source is decomposed, $\mathbf s_i = \mathbf G_{b,M}^{-1}(\mathbf
-//! f_i)$, digit $u$ of $F_{iM + x}$ in column $x \delta_{com} + u$. A digit source is used as it
-//! is, $\mathbf s_i = \mathbf f_i$ (its packed coefficients are sums of two digits, Eq. (22)).
+//! f_i)$, digit $u$ of $F_{iM + x}$ in the column of [`Geometry::column`]. A digit source is used
+//! as it is, $\mathbf s_i = \mathbf f_i$ (its packed coefficients are sums of two digits, Eq.
+//! (22)).
 //!
 //! **Images.** $\mathbf t_i = \mathbf A \mathbf s_i$, $\hat{\mathbf t}_i = \mathbf
-//! G_{b_1,n_A}^{-1}(\mathbf t_i)$ in the order of the outer input (App. L.1), slice $s$ of the
+//! G_{b_1,n_A}^{-1}(\mathbf t_i)$ in the order of the outer input ([`Outer::element`]), slice $s$ of the
 //! blocks gives $\mathbf u_s = \mathbf B \mathbf x_{B,s}$, and the payload is $\mathbf u = (\mathbf
 //! u_0 \Vert \dots \Vert \mathbf u_{S_B - 1})$ by slice, row and coefficient (Eq. (45)).
 
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
-use crate::schedule::Geometry;
+use crate::schedule::{Geometry, Outer};
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::prelude::*;
@@ -32,13 +33,13 @@ pub(crate) struct Committed {
     pub(crate) vector: Vec<u64>,
     /// The packed ring elements $F_j$, $N = BM$ of them.
     pub(crate) packed: Vec<Poly>,
-    /// The source blocks $\mathbf s_i$ as signed coefficients: column $j$, coefficient $k$ at $j
-    /// d_A + k$ of entry $i$.
+    /// The source blocks $\mathbf s_i$ as signed coefficients: coefficient $k$ of column $j$
+    /// ([`Geometry::column`]) at $j d_A + k$ of entry $i$.
     pub(crate) sources: Vec<Vec<i64>>,
     /// The inner images $\mathbf t_i = \mathbf A \mathbf s_i$.
     pub(crate) images: Vec<Vec<Poly>>,
-    /// $\hat{\mathbf t}$ in the order of the successor witness (`crate::schedule::Layout`), empty
-    /// at the terminal.
+    /// $\hat{\mathbf t}$, element by element in the order of [`Outer::element`], empty at the
+    /// terminal.
     pub(crate) digits: Vec<i64>,
     /// The payload $\mathbf u$, empty at the terminal.
     pub(crate) payload: Vec<u64>,
@@ -83,7 +84,7 @@ fn source(ring: &Ring, g: &Geometry, block: &[Poly]) -> Result<Vec<i64>> {
         Some(b) => {
             let mut scratch = vec![0i64; d];
             for (x, f) in block.iter().enumerate() {
-                let at = x * g.delta_com * d;
+                let at = g.column(x, 0) * d;
                 g_inv_rows(
                     ring.zq(),
                     b,
@@ -96,7 +97,8 @@ fn source(ring: &Ring, g: &Geometry, block: &[Poly]) -> Result<Vec<i64>> {
         }
         None => {
             for (x, f) in block.iter().enumerate() {
-                out[x * d..(x + 1) * d].copy_from_slice(&ring.to_centered(f)?);
+                let at = g.column(x, 0) * d;
+                out[at..at + d].copy_from_slice(&ring.to_centered(f)?);
             }
         }
     }
@@ -143,7 +145,7 @@ pub(crate) fn commit(ctx: &Ctx, g: &Geometry, vector: Vec<u64>) -> Result<Commit
     let (digits, payload) = match &g.outer {
         None => (Vec::new(), Vec::new()),
         Some(o) => {
-            let digits = outer_digits(ring, o.b_open, o.delta_open, o.d_b, &images)?;
+            let digits = outer_digits(ring, o, &images)?;
             let ring_b = ctx.ring(o.d_b)?;
             let b = ctx.setup.matrix(ring_b, o.n_b, o.width)?;
             let slice_len = o.width * o.d_b;
@@ -167,27 +169,26 @@ pub(crate) fn commit(ctx: &Ctx, g: &Geometry, vector: Vec<u64>) -> Result<Commit
     })
 }
 
-/// $\hat{\mathbf t}$ in the witness order: block $i$, row $a$, native block $y < d_A/d_B$, digit
-/// $u < \delta$, coefficient $k < d_B$ at $(((i n_A + a)(d_A/d_B) + y) \delta + u) d_B + k$.
-fn outer_digits(
-    ring: &Ring,
-    b_open: u64,
-    delta: usize,
-    d_b: usize,
-    images: &[Vec<Poly>],
-) -> Result<Vec<i64>> {
-    let rows: Vec<&Poly> = images.iter().flatten().collect();
-    let per_row = ring.degree() * delta;
-    let mut out = vec![0i64; rows.len() * per_row];
-    out.par_chunks_mut(per_row)
-        .zip(rows.par_iter())
-        .try_for_each(|(out, t)| -> Result<()> {
+/// $\hat{\mathbf t}$: every coefficient of the image of row $a$ of block $i$, cut into native
+/// blocks of $d_B$ coefficients, each decomposed in base $b_1$, digit $u$ of native block $y$ as
+/// the element [`Outer::element`].
+fn outer_digits(ring: &Ring, o: &Outer, images: &[Vec<Poly>]) -> Result<Vec<i64>> {
+    let (d_b, delta) = (o.d_b, o.delta_open);
+    // The elements of one image row: its native blocks and their digits, consecutive.
+    let per_row = o.natives * delta;
+    let mut out = vec![0i64; images.len() * o.n_a * per_row * d_b];
+    out.par_chunks_mut(per_row * d_b)
+        .enumerate()
+        .try_for_each(|(r, out)| -> Result<()> {
+            let (i, a) = (r / o.n_a, r % o.n_a);
+            let first = o.element(i, a, 0, 0);
+            debug_assert_eq!(first, r * per_row, "the rows of the images are consecutive");
             let mut scratch = vec![0i64; d_b];
-            for (y, chunk) in t.0.chunks_exact(d_b).enumerate() {
-                let at = y * delta * d_b;
+            for (y, chunk) in images[i][a].0.chunks_exact(d_b).enumerate() {
+                let at = (o.element(i, a, y, 0) - first) * d_b;
                 g_inv_rows(
                     ring.zq(),
-                    b_open,
+                    o.b_open,
                     delta,
                     chunk,
                     &mut out[at..at + delta * d_b],

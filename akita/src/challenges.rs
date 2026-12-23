@@ -245,6 +245,8 @@ impl Family {
     }
 
     /// $|C| = \binom{d}{s} \binom{s}{n_2} 2^s$, exactly (Section 3.2).
+    // For the parameter rule, which is not written yet: the certified floors and the tests read it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn size(&self) -> BigUint {
         let s = self.weight();
         (binomial(self.d, s) * binomial(s, self.twos)) << s
@@ -252,6 +254,7 @@ impl Family {
 
     /// Whether `c` is a member: $d$ coefficients, exactly $n_1$ of them $\pm 1$, $n_2$ of them $\pm
     /// 2$, the rest zero.
+    #[cfg(test)]
     pub(crate) fn contains(&self, c: &[i64]) -> bool {
         c.len() == self.d
             && c.iter().all(|x| x.unsigned_abs() <= 2)
@@ -362,6 +365,9 @@ pub(crate) fn draw_coordinates(
 /// A filtered family with its certificate from the paper's Table 12 (App. H.2 and H.3): the base
 /// family, the filter's $\Gamma$, $\nu$ and $\varepsilon$, the margin $h$ of Eq. (289) and the
 /// exact $p_0$ (module documentation).
+// The filter and its certificates serve the Euclidean route, which is not written yet: only the
+// tests use them so far.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Certified {
     /// The base family $C_0$.
@@ -380,6 +386,7 @@ pub(crate) struct Certified {
 
 /// The filter of Table 12 at $d = 64$: [`D64_L2`] at $\Gamma = 18$, $\nu = 48$, $\varepsilon = 4$,
 /// $h = 600$, $p_0 \approx 0.23491065$, so $|C^{\mathrm{acc}}| \ge 2^{128.062439}$.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const D64_L2_FILTERED: Certified = Certified {
     family: D64_L2,
     threshold: 18,
@@ -394,6 +401,7 @@ pub(crate) const D64_L2_FILTERED: Certified = Certified {
 
 /// The filter of Table 12 at $d = 128$: [`D128`] at $\Gamma = 13$, $\nu = 48$, $\varepsilon = 4$,
 /// $h = 351$, $p_0 \approx 0.48027391$, so $|C^{\mathrm{acc}}| \ge 2^{128.563317}$.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const D128_FILTERED: Certified = Certified {
     family: D128,
     threshold: 13,
@@ -406,6 +414,7 @@ pub(crate) const D128_FILTERED: Certified = Certified {
     ),
 };
 
+#[cfg_attr(not(test), allow(dead_code))]
 impl Certified {
     /// The filter of the certificate.
     ///
