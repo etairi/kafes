@@ -11,7 +11,7 @@
 //! ## What exists so far
 //!
 //! Version 0.1.0 proves and verifies openings end to end at the 32-bit profile of the paper's
-//! evaluation, $q = p_{32} = 2^{32} - 99$ and $k = 4$, on schedules of any number of folds
+//! evaluation, $q = p_{32} = 2^{32} - 99$ and $k = 4$, on schedules of one or more folds
 //! ([`Schedule`], [`Akita`]):
 //!
 //! - **Setup**: the public matrices are prefix views of one flat stream of uniform residues,
@@ -37,6 +37,48 @@
 //! and above all a parameter rule with security levels. **No schedule carries a security
 //! claim.** The verifier evaluates the relation's public weights by brute force, in time linear in
 //! the witness and the matrices.
+//!
+//! ## Example
+//!
+//! One fold and the terminal on a polynomial of 12 variables, with parameters chosen for speed
+//! (no security claim): the root's $2^{12}$ evaluations form 8 blocks of 8 ring elements of
+//! degree 64, and the terminal opens the fold's witness of $2^{15}$ entries in 16 blocks.
+//!
+//! ```
+//! use kafes_akita::{Akita, D64, Ext, Level, MODULUS, Schedule, Terminal};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let level = Level {
+//!     d_a: 64,
+//!     n_a: 1,
+//!     block: 8,
+//!     b_open: 16,
+//!     d_b: 32,
+//!     n_b: 1,
+//!     slices: 2,
+//!     family: D64,
+//!     b_fold: 16,
+//!     fold_digits: 4,
+//!     d_d: 32,
+//!     n_d: 1,
+//!     b_quot: 16,
+//!     b_range: 16,
+//!     nonces: 16,
+//! };
+//! // The terminal's response is at most 16 blocks times |c|_1 = 51 times 16.
+//! let terminal = Terminal { d_a: 64, n_a: 1, block: 32, family: D64, bound: 16 * 51 * 16, nonces: 16 };
+//! let schedule = Schedule { variables: 12, base: 16, levels: vec![level], terminal };
+//! let akita = Akita::new(&schedule, &[0; 32])?;
+//!
+//! let f: Vec<u64> = (0..1u64 << 12).map(|x| x * x % MODULUS).collect();
+//! let point: Vec<Ext<4>> = (0..12u64).map(|j| Ext([j + 1, 2 * j, 3, j * j])).collect();
+//! let value = akita.evaluate(&f, &point)?;
+//! let (commitment, opening) = akita.commit(&f)?;
+//! let proof = akita.prove(&[1; 32], &commitment, &opening, &point, &value)?;
+//! akita.verify(&[1; 32], &commitment, &point, &value, &proof)?;
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! ## Errors
 //!
