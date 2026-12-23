@@ -628,11 +628,13 @@ version = "0.1.0"
 dependencies = [
  "kafes-math",
  "kafes-sampling",
+ "kafes-transcript",
  "num-bigint",
  "num-traits",
  "proptest",
  "rand",
  "rand_chacha",
+ "sha2",
  "thiserror",
 ]
 

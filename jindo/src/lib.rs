@@ -8,39 +8,94 @@
 //! rounding, and opened by the three reductions $\Pi_{\mathrm{Split}}$, $\Pi_{\mathrm{Agg}}$ and
 //! $\Pi_{\mathrm{Quad}}$ with masks for evaluation hiding.
 //!
-//! ## What exists so far
+//! ## What is implemented
 //!
-//! This version holds the arithmetic that the scheme rests on, crate-private and tested against
-//! big-integer arithmetic. The commitments, the proofs, the verifier, the parameters and the
-//! encodings are not written yet, so the crate has no public API beyond its [`Error`] type.
+//! - **Commitments** ([`JindoPcs::commit`]) to multilinear polynomials of $N = 2^D$
+//!   coefficients, the paper's Fig. 3 with the coefficient encoding, and the relaxed opening of
+//!   honest commitments ([`JindoPcs::open`]).
+//! - **Evaluation proofs** ([`JindoPcs::prove`], [`JindoPcs::verify`]) of $L' \le L$
+//!   polynomials at one point (the paper's Figs. 5 to 7 and Appendix C), with exact discrete
+//!   Gaussian masks, the exact rejection of Fig. 1 and a bounded number of attempts.
+//! - **Fiat-Shamir** ([`fs`]) on kafes-transcript, absorbing the parameter digest, the seed of
+//!   the public matrices, the statement and every prover message before the next challenge.
+//! - **Canonical encodings** of commitments and proofs ([`JindoPcs::commitment_to_bytes`],
+//!   [`JindoPcs::proof_to_bytes`]) and of the parameters ([`Choices::to_bytes`]).
+//! - **Parameters** ([`JindoParams`]) from explicit values, with every relation between them
+//!   checked and the bounds of the paper's theorems computed exactly.
 //!
-//! - `zp`: the field $\mathbb Z_p$ for $p = b^k + 1$ with $b$ an even word, of 128 to 1024 bits,
-//!   with a runtime modulus: elements in Montgomery's form, canonical bytes, uniform sampling,
-//!   and a proof of the primality of $p$ (Pocklington's criterion on $p - 1 = b^k$).
-//! - `celpc`: the paper's Ecd and Dcd (Fig. 2, Lemma 5) between $\mathbb Z_p^\gamma$ and
-//!   $\mathcal R$ for $\gamma = d/k$, with the edge case $p - 1 = b^k$, Dcd of integer
-//!   polynomials of any size, and the ring $\mathbb Z_p\[X\]/(X^\gamma - b)$ in which the
-//!   aggregated evaluations multiply.
-//! - `rns`: the ring $\mathcal R_Q$ for $Q$ a product of one to eight NTT primes below $2^{62}$,
-//!   on kafes-math's transforms: products, prepared matrices, sparse ternary challenges, centered
-//!   lifts, exact squared norms, the rounding $\lfloor x/2^k \rceil$ into another basis, and exact
-//!   integer products in a basis that covers a given bound.
+//! The module [`pcs`] describes the protocol, the verifier's checks, the randomness, the
+//! encodings and where this crate departs from the paper and from its reference implementation.
+//!
+//! **Not yet:** the security levels and the rule that derives parameters at a level
+//! ([`Security`], [`JindoParams::derive`]) are a stub until the Lattice Estimator's tables exist.
+//! Parameters built with [`JindoParams::new`] have no security level, only checked relations.
+//!
+//! ## Example
+//!
+//! ```
+//! use kafes_jindo::params::ntt_primes;
+//! use kafes_jindo::{Choices, JindoParams, JindoPcs};
+//!
+//! // A toy parameter set: a field of 256 bits, d = 64, N = 64 coefficients. No security level.
+//! let b = 4294967276;
+//! let mut choices = Choices {
+//!     b,
+//!     k: 8,
+//!     d: 64,
+//!     m0: 2,
+//!     m1: 2,
+//!     n0: 2,
+//!     mu: 1,
+//!     kappa: 1,
+//!     nu: 1,
+//!     q: ntt_primes(64, 50, 2, &[])?,
+//!     q_o: ntt_primes(64, 49, 2, &[])?,
+//!     log_bt: 40,
+//!     log_bu: 40,
+//!     chi: b,
+//!     weight: 8,
+//!     sigma: 16,
+//!     log_m: (1, 4),
+//!     attempts: 32,
+//!     batch: 1,
+//! };
+//! choices.sigma = choices.least_sigma()?;
+//! let pcs = JindoPcs::new(JindoParams::new(choices)?, &[0u8; 32])?;
+//! let field = pcs.field();
+//! let coeffs: Vec<_> = (0..pcs.params().len() as u64).map(|i| field.from_u64(i)).collect();
+//! let (commitment, opening) = pcs.commit(&coeffs, &[1u8; 32])?;
+//! let point: Vec<_> = (0..pcs.params().vars() as u64).map(|i| field.from_u64(i + 2)).collect();
+//! let (values, proof) = pcs.prove(&[&opening], &point, &[0u8; 32], &[2u8; 32])?;
+//! assert_eq!(values[0], pcs.evaluate(&coeffs, &point)?);
+//! pcs.verify(&[commitment], &point, &values, &proof, &[0u8; 32])?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! ## Conventions
 //!
 //! The integer of a residue modulo an odd $Q$ is its centered representative in $(-Q/2, Q/2]$,
 //! the paper's Section 3.1. Rounding $\lfloor x/2^k \rceil$ subtracts the centered remainder of $x$
 //! modulo $2^k$, in $(-2^{k-1}, 2^{k-1}]$, so that ties round down, as the reference
-//! implementation rounds.
+//! implementation rounds. Variable $X_0$ is the least significant bit of a coefficient's index.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod error;
+pub mod fs;
+pub mod params;
+pub mod pcs;
+pub mod setup;
 
-pub use error::{Error, Result};
+mod arith;
+mod bits;
+mod commit;
+mod prove;
+mod rej;
+mod verify;
 
-// The foundations serve the protocol modules, which are not written yet: until then most of their
-// items are reached only by the unit tests.
+// The foundations: the field, the encoding, the rings and the arithmetic on words. Some of their
+// items, tested against big integers, serve only their unit tests so far (the products of
+// Z_p[X]/(X^gamma - b) and exact products of given bounds), for the optimizations to come.
 #[allow(dead_code)]
 mod celpc;
 #[allow(dead_code)]
@@ -49,3 +104,8 @@ mod rns;
 mod word;
 #[allow(dead_code)]
 mod zp;
+
+pub use error::{Check, Error, Result, VerifyError};
+pub use params::{Bounds, Choices, JindoParams, Ranges, Security};
+pub use pcs::{Commitment, JindoPcs, Opening, Proof, VERSION};
+pub use zp::{Fp, Zp};

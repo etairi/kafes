@@ -54,17 +54,17 @@ type Limbs = [u64; MAX_LIMBS];
 /// The value is meaningful only together with its field: operations go through [`Zp`]. The zero
 /// element is all-zero limbs in every field ([`Fp::ZERO`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub(crate) struct Fp([u64; MAX_LIMBS]);
+pub struct Fp([u64; MAX_LIMBS]);
 
 impl Fp {
     /// Zero, in every field.
-    pub(crate) const ZERO: Self = Self([0; MAX_LIMBS]);
+    pub const ZERO: Self = Self([0; MAX_LIMBS]);
 }
 
 /// The prime field $\mathbb Z_p$ for $p = b^k + 1$, with $b$ even, $2 \le b < 2^{64}$ and $p$ of
 /// 128 to 1024 bits.
 #[derive(Clone, Debug)]
-pub(crate) struct Zp {
+pub struct Zp {
     /// $p$, in the first `n` limbs.
     p: Limbs,
     /// $p - 2$, the exponent of inverses.
@@ -100,13 +100,13 @@ impl Zp {
     /// prime $r \mid p$, the order of $a_q$ modulo $r$ divides $p - 1$ and not $(p-1)/q$, so the
     /// power of $q$ in $p - 1$ divides $r - 1$. So $p - 1$ divides $r - 1$ and $r = p$.) The primes
     /// $q$ are those of $b$, found by trial division and Pollard's rho with a deterministic
-    /// Miller-Rabin test on words, and the bases tried are $a = 2, 3, \dots$ up to [`MAX_WITNESS`].
+    /// Miller-Rabin test on words, and the bases tried are $a = 2, 3, \dots$ up to 1024.
     ///
     /// # Errors
     /// [`Error::Parameter`] if a check fails, naming it. For a prime $p$ whose small integers up
-    /// to [`MAX_WITNESS`] are all $q$-th powers for some $q$ (no field of the tests comes near),
+    /// to 1024 are all $q$-th powers for some $q$ (no field of the tests comes near),
     /// the error says that primality could not be certified.
-    pub(crate) fn new(b: u64, k: u32) -> Result<Self> {
+    pub fn new(b: u64, k: u32) -> Result<Self> {
         if b < 2 || !b.is_multiple_of(2) {
             return Err(Error::Parameter(format!(
                 "the base b = {b} of p = b^k + 1 must be even and at least 2"
@@ -142,7 +142,7 @@ impl Zp {
     /// # Errors
     /// [`Error::Parameter`] if $p$ is not of 128 to 1024 bits, if $b$ for that $k$ is $2^{64}$ or
     /// more, or as [`Zp::new`].
-    pub(crate) fn from_modulus(p: &BigUint) -> Result<Self> {
+    pub fn from_modulus(p: &BigUint) -> Result<Self> {
         let bits = p.bits();
         if !(MIN_BITS..=MAX_BITS).contains(&bits) {
             return Err(Error::Parameter(format!(
@@ -281,27 +281,27 @@ impl Zp {
     }
 
     /// $p$.
-    pub(crate) fn modulus(&self) -> &BigUint {
+    pub fn modulus(&self) -> &BigUint {
         &self.modulus
     }
 
     /// The base $b$ of $p = b^k + 1$.
-    pub(crate) fn base(&self) -> u64 {
+    pub fn base(&self) -> u64 {
         self.b
     }
 
     /// The number of digits $k$ of $p = b^k + 1$.
-    pub(crate) fn digits(&self) -> u32 {
+    pub fn digits(&self) -> u32 {
         self.k
     }
 
     /// The bit length of $p$.
-    pub(crate) fn bits(&self) -> u64 {
+    pub fn bits(&self) -> u64 {
         self.bits
     }
 
     /// The length of canonical encodings: $\lceil \log_2(p + 1)/8 \rceil$ bytes.
-    pub(crate) fn byte_len(&self) -> usize {
+    pub fn byte_len(&self) -> usize {
         self.bytes
     }
 
@@ -311,12 +311,12 @@ impl Zp {
     }
 
     /// Zero.
-    pub(crate) fn zero(&self) -> Fp {
+    pub fn zero(&self) -> Fp {
         Fp::ZERO
     }
 
     /// One.
-    pub(crate) fn one(&self) -> Fp {
+    pub fn one(&self) -> Fp {
         self.one
     }
 
@@ -326,12 +326,19 @@ impl Zp {
     }
 
     /// Whether $a = 0$.
-    pub(crate) fn is_zero(&self, a: &Fp) -> bool {
+    pub fn is_zero(&self, a: &Fp) -> bool {
         *a == Fp::ZERO
     }
 
+    /// Whether `a` can be an element of this field: its limbs from [`Zp::limbs`] on are zero and
+    /// its value is below $p$. Elements of another field may fail this check, or pass it as some
+    /// element of this one.
+    pub(crate) fn is_valid(&self, a: &Fp) -> bool {
+        a.0[self.n..].iter().all(|x| *x == 0) && less(&a.0, &self.p, self.n)
+    }
+
     /// $a + b$.
-    pub(crate) fn add(&self, a: &Fp, b: &Fp) -> Fp {
+    pub fn add(&self, a: &Fp, b: &Fp) -> Fp {
         let n = self.n;
         let mut s = [0u64; MAX_LIMBS];
         let mut carry = false;
@@ -350,7 +357,7 @@ impl Zp {
     }
 
     /// $a - b$.
-    pub(crate) fn sub(&self, a: &Fp, b: &Fp) -> Fp {
+    pub fn sub(&self, a: &Fp, b: &Fp) -> Fp {
         let mut d = a.0;
         if sub_assign(&mut d, &b.0, self.n) {
             add_assign(&mut d, &self.p, self.n);
@@ -359,7 +366,7 @@ impl Zp {
     }
 
     /// $-a$.
-    pub(crate) fn neg(&self, a: &Fp) -> Fp {
+    pub fn neg(&self, a: &Fp) -> Fp {
         if self.is_zero(a) {
             return Fp::ZERO;
         }
@@ -369,17 +376,17 @@ impl Zp {
     }
 
     /// $a b$.
-    pub(crate) fn mul(&self, a: &Fp, b: &Fp) -> Fp {
+    pub fn mul(&self, a: &Fp, b: &Fp) -> Fp {
         Fp(self.mont_mul(&a.0, &b.0))
     }
 
     /// $a^e$ for a word $e$, with $a^0 = 1$.
-    pub(crate) fn pow_u64(&self, a: &Fp, e: u64) -> Fp {
+    pub fn pow_u64(&self, a: &Fp, e: u64) -> Fp {
         self.pow_limbs(a, &[e])
     }
 
     /// $a^e$ for any $e \ge 0$, with $a^0 = 1$.
-    pub(crate) fn pow(&self, a: &Fp, e: &BigUint) -> Fp {
+    pub fn pow(&self, a: &Fp, e: &BigUint) -> Fp {
         self.pow_limbs(a, &e.to_u64_digits())
     }
 
@@ -399,7 +406,7 @@ impl Zp {
     }
 
     /// $a^{-1}$ for $a \ne 0$ (as $a^{p-2}$), `None` for $a = 0$.
-    pub(crate) fn inv(&self, a: &Fp) -> Option<Fp> {
+    pub fn inv(&self, a: &Fp) -> Option<Fp> {
         if self.is_zero(a) {
             return None;
         }
@@ -407,14 +414,14 @@ impl Zp {
     }
 
     /// The element $v$ (every word is below $p$, as $p > 2^{127}$).
-    pub(crate) fn from_u64(&self, v: u64) -> Fp {
+    pub fn from_u64(&self, v: u64) -> Fp {
         let mut x = [0u64; MAX_LIMBS];
         x[0] = v;
         self.to_mont(&x)
     }
 
     /// The element $v \bmod p$.
-    pub(crate) fn from_u128(&self, v: u128) -> Fp {
+    pub fn from_u128(&self, v: u128) -> Fp {
         let mut x = [0u64; MAX_LIMBS];
         x[0] = v as u64;
         x[1] = (v >> 64) as u64;
@@ -426,19 +433,19 @@ impl Zp {
     }
 
     /// The element $v \bmod p$ for a signed word.
-    pub(crate) fn from_i64(&self, v: i64) -> Fp {
+    pub fn from_i64(&self, v: i64) -> Fp {
         let a = self.from_u64(v.unsigned_abs());
         if v < 0 { self.neg(&a) } else { a }
     }
 
     /// The element $v \bmod p$ for a signed double word.
-    pub(crate) fn from_i128(&self, v: i128) -> Fp {
+    pub fn from_i128(&self, v: i128) -> Fp {
         let a = self.from_u128(v.unsigned_abs());
         if v < 0 { self.neg(&a) } else { a }
     }
 
     /// The element $v \bmod p$ for any non-negative integer.
-    pub(crate) fn reduce_biguint(&self, v: &BigUint) -> Fp {
+    pub fn reduce_biguint(&self, v: &BigUint) -> Fp {
         let r = if v < &self.modulus {
             v.clone()
         } else {
@@ -448,7 +455,7 @@ impl Zp {
     }
 
     /// The element $v \bmod p$ for any integer.
-    pub(crate) fn reduce_bigint(&self, v: &BigInt) -> Fp {
+    pub fn reduce_bigint(&self, v: &BigInt) -> Fp {
         let a = self.reduce_biguint(v.magnitude());
         if v.sign() == Sign::Minus {
             self.neg(&a)
@@ -461,7 +468,7 @@ impl Zp {
     ///
     /// # Errors
     /// [`Error::Range`] if $v \ge p$.
-    pub(crate) fn from_biguint(&self, v: &BigUint) -> Result<Fp> {
+    pub fn from_biguint(&self, v: &BigUint) -> Result<Fp> {
         if v >= &self.modulus {
             return Err(Error::Range("a field element must be below p".into()));
         }
@@ -469,7 +476,7 @@ impl Zp {
     }
 
     /// The canonical value of $a$, in $[0, p)$.
-    pub(crate) fn to_biguint(&self, a: &Fp) -> BigUint {
+    pub fn to_biguint(&self, a: &Fp) -> BigUint {
         biguint_of(&self.canonical(a)[..self.n])
     }
 
@@ -485,7 +492,7 @@ impl Zp {
     ///
     /// # Errors
     /// [`Error::Shape`] for another length, [`Error::Range`] if the value is $p$ or more.
-    pub(crate) fn from_bytes(&self, bytes: &[u8]) -> Result<Fp> {
+    pub fn from_bytes(&self, bytes: &[u8]) -> Result<Fp> {
         if bytes.len() != self.bytes {
             return Err(Error::Shape(format!(
                 "a field element takes {} bytes, not {}",
@@ -506,7 +513,7 @@ impl Zp {
     }
 
     /// The canonical little-endian bytes of $a$, [`Zp::byte_len`] of them.
-    pub(crate) fn to_bytes(&self, a: &Fp) -> Vec<u8> {
+    pub fn to_bytes(&self, a: &Fp) -> Vec<u8> {
         let x = self.canonical(a);
         let mut out: Vec<u8> = x[..self.n].iter().flat_map(|l| l.to_le_bytes()).collect();
         // The value is below p < 2^bits, so the bytes past the length are zero.
@@ -522,7 +529,7 @@ impl Zp {
     ///
     /// # Errors
     /// [`Error::Sampling`] if the source is not uniform (256 rejections in a row).
-    pub(crate) fn random<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
+    pub fn random<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
         let v = kafes_sampling::uniform::uniform_below_big(rng, &self.modulus)?;
         self.from_biguint(&v)
     }
@@ -533,7 +540,7 @@ impl Zp {
     ///
     /// # Errors
     /// As [`Zp::random`].
-    pub(crate) fn random_nonzero<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
+    pub fn random_nonzero<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
         let v = kafes_sampling::uniform::uniform_below_big(rng, &(&self.modulus - 1u32))?;
         self.from_biguint(&(v + 1u32))
     }
