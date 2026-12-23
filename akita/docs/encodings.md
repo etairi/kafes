@@ -38,8 +38,9 @@ compressed root the second image of its chain, 32 residues, so 128 bytes
 
 `Akita::proof_to_bytes` writes, in the order of the transcript, for every fold *h*:
 
-1. the tensor reduction: its 4 column partials, then ℓ<sub>*h*</sub> − 2 rounds of 2 elements
-   (the sum-check's standard format at degree 2),
+1. at a fold of the evaluation trace (*h* ≥ 2), the tensor reduction: its 4 column partials,
+   then ℓ<sub>*h*</sub> − 2 rounds of 2 elements (the sum-check's standard format at degree 2),
+   and nothing at a fold that packs by coefficients (*h* < 2), which opens its claim directly,
 2. the opening payload: **v** = **Dê**, *n*<sub>D</sub>*d*<sub>D</sub> residues by row and
    coefficient, or at a compressed level the 32 residues of its chain,
 3. the nonce of the fold challenges,
@@ -55,7 +56,7 @@ compressed root the second image of its chain, 32 residues, so 128 bytes
 
 Then the terminal: its tensor reduction, its *B d*<sub>A</sub> partials, its nonce and the
 *M d*<sub>A</sub> coefficients of its response. The length depends on the schedule only
-(`Akita::proof_bytes`): for example 19,473 bytes for the two-level schedule of the tests, which a
+(`Akita::proof_bytes`): for example 31,681 bytes for the two-level schedule of the tests, which a
 test computes by hand.
 
 ## Transcript
@@ -66,11 +67,13 @@ field length-framed), with the domain `kafes-akita/v1`. An opening absorbs, in t
 1. `context`: the caller's 32 bytes, which bind the proof to its place in the caller's protocol,
 2. `akita/setup` (the setup's seed), `akita/schedule` (the descriptor below), `akita/commitment`
    (the payload's residues), `akita/point` and `akita/value`,
-3. for every fold: the tensor reduction (`akita/tensor/partials`, the challenge
-   `akita/tensor/eta` of two elements, then its sum-check), `akita/fold/opening`,
-   `akita/fold/nonce` (the nonce as 4 bytes little-endian), the fold challenges under
-   `akita/fold/challenges`, `akita/fold/next`, the challenges `akita/fold/alpha`,
-   `akita/fold/tau0` and `akita/fold/tau1`, the range check (for each product stage its sum-check,
+3. for every fold: at a fold of the evaluation trace the tensor reduction
+   (`akita/tensor/partials`, the challenge `akita/tensor/eta` of two elements, then its
+   sum-check), nothing in its place at a fold that packs by coefficients, then
+   `akita/fold/opening`, `akita/fold/nonce` (the nonce as 4 bytes little-endian), the fold
+   challenges under `akita/fold/challenges` (of the subring's family at a packing fold),
+   `akita/fold/next`, the challenges `akita/fold/alpha`, `akita/fold/tau0` and
+   `akita/fold/tau1`, the range check (for each product stage its sum-check,
    `akita/range/children` and the challenge `akita/range/gamma`, then the last stage's sum-check
    and `akita/range/image`), at a compressed level the challenge `akita/fold/zeta-bin`, the
    challenge `akita/fold/gamma`, the fused sum-check and `akita/fold/value`,
@@ -84,7 +87,8 @@ its format, and the claim), then per round `sumcheck/round` and the challenge
 4 coordinates.
 
 **The schedule's descriptor** is the 64-bit little-endian words *q*, *k*, ℓ<sub>0</sub>, *b* and
-the number of folds, then per fold *d*<sub>A</sub>, *n*<sub>A</sub>, *M*, *b*<sub>1</sub>,
+the number of folds, then per fold *d*<sub>A</sub>, the opening method as two words (0 and 0 for
+the evaluation trace, 1 and *d*<sub>car</sub> for packing), *n*<sub>A</sub>, *M*, *b*<sub>1</sub>,
 *d*<sub>B</sub>, *n*<sub>B</sub>, *S*<sub>B</sub>, the family (its degree, *n*<sub>1</sub> and
 *n*<sub>2</sub>), *b*<sub>*z*</sub>, δ<sub>*f*</sub>, *d*<sub>D</sub>, *n*<sub>D</sub>, the quotient
 base, *b*<sup>⋆</sup>, *N*<sub>try</sub> and 1 for a compressed level (0 otherwise), then for the

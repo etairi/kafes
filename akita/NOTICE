@@ -23,6 +23,9 @@ tables that the reference's code gives.
 Other parts follow the reference's design and data at the same commit without copying its code:
 the shape of the range check's product tree, its leaf polynomials and the batching of its stages
 by powers of one challenge (crates/akita-types/src/proof/stage1.rs, followed in src/range.rs),
+the order of the axes of a point and of the coordinates of a partial at a fold of direct
+coefficient packing (crates/akita-types/src/subring_coefficient_packing.rs, lines 154 to 230 and
+249 to 253, followed in src/packing.rs), which agrees with the paper's Eq. (56) and Section 5.3,
 the families of the fold challenges (crates/akita-challenges/src/config.rs) and the certified
 data of the two filtered families (scripts/operator_norm/d64/cert_d64_a31_b11_gamma18.json and
 scripts/operator_norm/d128/cert_d128_w31_gamma13.json), used in src/challenges.rs, the page size

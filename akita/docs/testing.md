@@ -6,9 +6,12 @@ Part of the documentation of kafes-akita, whose
 ## What is tested
 
 The tests run at *q* = 2<sup>32</sup> − 99 and *k* = 4, on small schedules chosen for speed
-(`src/testing.rs`): one fold with ranks 2 and the terminal, two folds with ranges of 16 and 8,
-and the same with the root compressed, or both levels, or the root only. They carry no security
-claim. All tests are unit tests in `src/`, with the crate's private items in reach.
+(`src/testing.rs`), all in the paper's analysed family: one fold with ranks 2 and the terminal,
+two folds with ranges of 16 and 8, and three folds, the third of the evaluation trace. The folds
+of levels 0 and 1 pack by coefficients with challenges in a subring of degree 16
+(*h*<sub>car</sub> = 2 at the root, 1 at level 1), the root is compressed, and the later levels
+are compressed or not. They carry no security claim. All tests are unit tests in `src/`, with
+the crate's private items in reach.
 
 * **The field** (`src/field/tests.rs`):
   - products against the reference's quartic product (`ext4_mul_coeffs` of jolt-field, copied
@@ -35,28 +38,45 @@ claim. All tests are unit tests in `src/`, with the crate's private items in rea
   bound, the trace weights as the paper's functional on monomials, the partials opening the
   packed vector, the setup paged and prefix-consistent with row-major views, and the field
   challenges as the documented stream.
+* **Direct coefficient packing** (unit tests of `src/packing.rs`): the scalar opening of
+  Eq. (59) equal to the vector's extension at the point, at strides *k h*<sub>car</sub> of 4, 8
+  and 32, each coordinate of a partial equal to Eq. (57) summed term by term, at
+  *t d*<sub>car</sub> + *j*, the identity *L*(ι(*c*)*F*) = *c L*(*F*) of Eq. (61) for challenges of
+  the subring and its failure for a challenge shifted off the stride, ι a ring map that keeps
+  the norms (Lemma 4.2), and the weights refusing other points and the trace.
 * **The range check** (unit tests of `src/range.rs`): the trees have the paper's shapes, digits in
   the range pass for every *b*<sup>⋆</sup> and leave the extension of *s* = *w*(*w* + 1), a digit
   out of the range is rejected, and every message is bound.
 * **Schedules** (unit tests of `src/schedule.rs`): the segments of every successor witness tile
-  it exactly once, with and without compression, the rows in the order of the relation and the
-  slices of **B** on their elements, addresses of the paper's Eqs. (346) and (347) by hand, the
-  certified envelope of Eq. (77) on both sides of *q*/2, the root's base bounded, compressed
-  images at most 8 KiB, and sizes that overflow, too many rows and responses whose sums could
-  leave `i64` refused before anything is allocated.
+  it exactly once, with and without compression, the rows in the order of the relation, the
+  carrier row's quotient of *k* planes at *d*<sub>car</sub> and the slices of **B** on their
+  elements, addresses of the paper's Eqs. (346), (347) and (348) by hand, schedules outside the
+  family (F1) and (F2) refused, the packing geometry (*d*<sub>car</sub>, *k d*<sub>car</sub> |
+  *d*<sub>A</sub>, *d*<sub>D</sub> | *k d*<sub>car</sub>, the family at *d*<sub>car</sub>)
+  checked, the certified envelope of Eq. (77) on both sides of *q*/2, the root's base bounded,
+  compressed images at most 8 KiB, and sizes that overflow, too many rows and responses whose
+  sums could leave `i64` refused before anything is allocated.
 * **The relation** (unit tests of `src/fold.rs`):
   - every row of an honest fold's relation holds, and one entry changed breaks exactly the rows
-    that read it (response, partial, image, quotient and chain digits, and the padding), at levels
-    with and without compression,
+    that read it (response, partial, image, quotient and chain digits, every coordinate plane of
+    a packing partial and of the carrier row's quotient, and the padding), at folds of both
+    methods, with and without compression,
+  - at a packing fold, a false value breaks the scalar row only, partials moved to open it the
+    carrier row only, a changed coordinate of a partial the carrier and scalar rows, and a
+    response folded by a challenge outside the subring the carrier row and the rows of **A**,
   - a chain whose first digits are not binary but recompose its image passes every row and the
-    range check, and only the binariness term sees it,
-  - the weights refuse payloads, challenges and point weights of other lengths, and the response
-    refuses sums beyond `i64`.
+    range check, and only the binariness term sees it, at a packing fold and at a fold of the
+    trace,
+  - the challenges of a packing fold are members of the subring's family and act as ι(*c*), one
+    fold alone rejects a false claim by either method, the weights refuse payloads, challenges
+    and point weights of other lengths, challenges of the whole ring at a packing fold and points
+    of the other method, and the response refuses sums beyond `i64`.
 * **Compression** (unit tests of `src/compress.rs`): the digits are the negated binary expansion
   of −*x* mod *q*, in the order *v* + *su*, recomposing every residue, with zero padding, as the
   reference's convention has it, and the chains have the shapes of the paper's Table 10.
-* **Encodings** (`src/encode/tests.rs`, proptest), on five schedules with one and two folds, with
-  and without compression, and with nonce fields of 0, 4 and 5 bits:
+* **Encodings** (`src/encode/tests.rs`, proptest), on five schedules with one, two and three
+  folds, with and without a tensor reduction, with and without compression after the root, and
+  with nonce fields of 0, 4 and 5 bits:
   - proofs and commitments of those shapes with any values round-trip, at the lengths of the
     formulas, which a test also computes by hand,
   - random bytes and edited encodings never make a decoder panic, and whatever decodes encodes
@@ -64,21 +84,26 @@ claim. All tests are unit tests in `src/`, with the crate's private items in rea
   - changed proofs and commitments (flipped bits, cuts, extensions) fail to decode or fail to
     verify,
   - each refused field (a residue at *q*, a nonce at *N*<sub>try</sub>, a response coefficient
-    beyond the bound, a padding bit, a byte more or less) is refused at its place, and decoded
+    beyond the bound, a padding bit, a byte more or less) is refused at its place, a tensor
+    reduction at a packing fold or none at a fold of the trace gives no proof, and decoded
     proofs verify.
 * **Openings** (`src/pcs/tests.rs`):
-  - openings of one and two folds verify, with and without compression, and proofs are
+  - openings of one, two and three folds verify, packed by coefficients at levels 0 and 1 and
+    by the trace after them, with compression after the root or not, and proofs are
     deterministic,
   - another value, point, context, commitment, setup or schedule is rejected, and so is every
     message of every fold and of the terminal, and every coordinate of a compressed commitment,
     changed in one place, and proofs of another shape are malformed,
   - cheating provers are caught where the paper's checks catch them: an out-of-range response
     digit by the range check, a wrong quotient by the fused sum-check, a false value by the
-    scalar row, and chain digits that are not binary (of the root's commitment, of a successor's
-    commitment and of the opening chains) by the binariness term,
-  - schedules that the crate cannot run are refused,
-  - a root with the largest compressed image of Table 10 (8 KiB, a first map of 1024 elements)
-    commits to 128 bytes and opens.
+    scalar row, partials moved to open it by the carrier row, a changed partial coordinate and a
+    challenge outside the subring by the relation, and chain digits that are not binary (of the
+    root's commitment, of a successor's commitment and of the opening chains) by the binariness
+    term,
+  - schedules that the crate cannot run, or outside the paper's family, are refused,
+  - a root with the largest compressed image of Table 10 (8 KiB, a first map of 1024 elements),
+    packed by coefficients with the paper's subring family at *d*<sub>car</sub> = 64 and
+    *h*<sub>car</sub> = 2, commits to 128 bytes and opens.
 * The README's example and the crate documentation's, as doctests.
 * **Without the feature `parallel`** (`cargo test -p kafes-akita --no-default-features`): the
   same tests on the calling thread.

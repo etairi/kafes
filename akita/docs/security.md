@@ -36,26 +36,57 @@ them. For those it proves:
 
 ## How this crate stands to it
 
-- **Outside the analysed family.** (F1) puts direct coefficient packing at the nonterminal folds
-  of levels 0 and 1. This version opens every level by the evaluation trace, so none of its
-  schedules is in the family, and the paper's theorems do not cover them as stated. Whether the
-  paper's analysis of evaluation-trace folds, which it applies from level 2 on, carries over to
-  levels 0 and 1 unchanged has not been checked here. (F2) asks that the root be compressed and
-  that compression stop at most once: `Schedule::check` allows that but does not require it.
-- **Security conditions not checked.** Without a rule, nothing checks (S1) (the Module-SIS floor
-  of every instance), (S2) (the honest query count) or (S3) (the Fiat-Shamir budget). Of (E1) the
-  crate computes the exact size of every challenge family (`Family::size`, tested against the
-  paper's figures) but checks no bound on it.
-- **What `Schedule::check` does check**, so that the protocol's integers mean what the relation
-  needs: ring degrees that divide where the paper requires (C2), every carried digit base at most
-  *b*<sup>⋆</sup> (C4), the certified response envelope of Eq. (77),
-  (*b*<sup>⋆</sup>/2)(*b*<sub>*z*</sub><sup>δ<sub>*f*</sub></sup> − 1)/(*b*<sub>*z*</sub> − 1),
-  below *q*/2, the terminal's bound below *q*/2, sums of a response that fit `i64`, compressed
-  images of at most 8 KiB, and sizes that fit `usize`. Above *q*/2 the range check would leave
-  **z** unconstrained modulo *q* (two certified digit vectors recompose to integers that agree
-  modulo *q*), and **A** would bind nothing. The paper sizes **A** by this envelope (Eq. (78)),
-  and its Module-SIS floor (S1) cannot hold once the collision radius reaches *q*/2, so in the
-  paper the condition comes with the parameter rule, which this version does not have yet.
+- **Inside the analysed family, as far as a schedule can leave it.** `Schedule::check` refuses
+  every schedule outside (F1) to (F3) that a `Schedule` can express. (F1): direct coefficient
+  packing exactly at the nonterminal folds of levels 0 and 1, with coefficient-ℓ<sub>∞</sub>
+  response bounds, and the evaluation trace with its tensor reduction at every later fold and at
+  the terminal, the policy of the paper's Eq. (127). (F2): a compressed root, and compression that
+  may stop once and never resumes. (F3) holds by construction, as every fold uses the quotient
+  lift. The crate has no Euclidean route, no setup offloading, no response chunking and no
+  quotient-free fold, so the clauses of (F1) to (F3) about them have nothing to refuse.
+- **Packing as the paper describes it.** At a packing fold the commitment puts each run of
+  *d*<sub>A</sub> evaluations in the monomials of one ring element (Eq. (56)), the partials are
+  the contractions *e*<sub>*i*</sub>(*Y*) in *E*[*Y*]/(*Y*<sup>*d*<sub>car</sub></sup> + 1) of
+  Eq. (57) with their *k d*<sub>car</sub> coordinates bound by **D** (Eqs. (58) and (67) to
+  (70)), the claim is opened by the scalar row of Eq. (94) without a tensor reduction, and one
+  challenge *c*<sub>*i*</sub> of the subring acts in the carrier row of Eq. (63) and, embedded as
+  ι(*c*<sub>*i*</sub>), in the rows of **A** (Eq. (64)). The carrier row is lifted with a quotient
+  of *k* planes and the modulus factor α<sup>*d*<sub>car</sub></sup> + 1 (Eq. (113)), and the
+  rows of **A** read the challenge at α<sup>*k h*<sub>car</sub></sup> (Eq. (114)). With one
+  claim there is no scalar-batching draw: the only weight is 1 (Eqs. (71) and (72), Section 5.6).
+  The tests check the identity *L*(ι(*c*)*F*) = *c L*(*F*) of Eq. (61) and that every row of the
+  relation reads exactly the witness entries the paper's App. C.2 assigns to it.
+- **Not shown admissible.** The paper's theorems cover admissible schedules (its Definition 9.2):
+  schedules of the family that also meet the interface, compatibility, extraction and security
+  conditions. The interface conditions I1 to I3 hold by construction (one root group with one
+  claim and no padding, every later source a direct edge, the last edge the terminal's inner
+  state). Of the compatibility conditions, `Schedule::check` checks the dimensions of C1 and C2
+  (*d*<sub>A</sub> = *k h*<sub>car</sub>*d*<sub>car</sub>, *d*<sub>B</sub> | *d*<sub>A</sub>,
+  *d*<sub>D</sub> | *d*<sub>op</sub>, the slices, compressed images of at most 8 KiB) and the
+  bases of C4, C3 holds by construction, and C5 and C6 concern setup offloading, which the crate
+  does not have. Of the extraction conditions, (E2) holds trivially, as no fold filters its
+  challenges and every first draw is accepted. (E1) is met in part: the exact size of every
+  family is computed and its differences of norm at most 4 are invertible (Assumption 3 below),
+  but no bound on the size is checked. The tree size of (E3) is not computed. Without a
+  parameter rule nothing checks (S1) (the Module-SIS floor of every instance), (S2) (the honest
+  query count) or (S3) (the Fiat-Shamir budget). So no schedule of this version is shown
+  admissible, and the paper's theorems do not apply to any as stated.
+- **What `Schedule::check` also checks**, so that the protocol's integers mean what the
+  relation needs: every carried digit base at most *b*<sup>⋆</sup> (C4), the certified response
+  envelope of Eq. (77), (*b*<sup>⋆</sup>/2)(*b*<sub>*z*</sub><sup>δ<sub>*f*</sub></sup> −
+  1)/(*b*<sub>*z*</sub> − 1), below *q*/2, the terminal's bound below *q*/2, sums of a response
+  that fit `i64`, and sizes that fit `usize`. Above *q*/2 the range check would leave **z**
+  unconstrained modulo *q* (two certified digit vectors recompose to integers that agree modulo
+  *q*), and **A** would bind nothing. The paper sizes **A** by this envelope (Eq. (78)), and its
+  Module-SIS floor (S1) cannot hold once the collision radius reaches *q*/2, so in the paper the
+  condition comes with the parameter rule, which this version does not have yet.
+- **Inferred, not read.** The paper fixes the order of a partial's coordinates (block, then
+  extension coordinate *t*, then carrier coordinate *j*, Section 5.3) but not, in words, the order
+  of the variables of a packing point. The crate takes (**r**<sub>pack</sub>,
+  **r**<sub>tail</sub>, **r**<sub>pos</sub>, **r**<sub>blk</sub>), lowest first, which follows
+  from the entry (*iM* + *x*)*d*<sub>A</sub> + *a* + *k h*<sub>car</sub>*j* of Eq. (56), the block
+  split of Eq. (42) and the little-endian addresses of App. B.1, and which the reference
+  implementation uses.
 - **Tested, not proved.** The tests run honest openings and cheating provers on small schedules
   ([docs/testing.md](https://github.com/etairi/kafes/blob/main/akita/docs/testing.md)): evidence
   that the implementation does what the paper describes, not a proof.
@@ -83,7 +114,9 @@ What a parameter rule will rest on, in the paper's model:
    *X*<sup>*d*</sup> + 1 splits into two irreducible factors modulo *q*, and every nonzero element
    with ‖*c*‖<sub>∞</sub> < *q*<sup>1/2</sup>/√2 is invertible (the paper's Section 3.1, after
    Lyubashevsky and Seiler). Two challenges with coefficients in {0, ±1, ±2} differ by at most 4
-   in each coefficient.
+   in each coefficient. This holds in the challenge subring of a packing fold too, a ring of the
+   same form at degree *d*<sub>car</sub>, and ι maps its units to units of the ring of **A**
+   (Lemma 4.2), so the same difference inverts the carrier row and the rows of **A**.
 4. **The field.** *E* = 𝔽<sub>*q*<sup>4</sup></sub> in the paper's ring-subfield basis is
    kafes-math's `Fqk<4>`. The tests check it against the reference's quartic product, against the
    paper's definition through products in the ring, and against the minimal polynomial
@@ -94,7 +127,10 @@ What a parameter rule will rest on, in the paper's model:
 The paper's error of one level (its Eq. (189)) counts the fold challenges, *W*/\|*C*<sup>acc</sup>\|
 for *W* coordinates, and terms of the form *c*/\|*E*\| for the ring switch (2*d*<sub>max</sub>
 under the quotient lift), the row batching, the range point, the binariness point, the stages of
-the range tree, the batching of the fused claims and the rounds of the sum-checks. kafes'
+the range tree, the batching of the fused claims and the rounds of the sum-checks. At a packing
+fold the challenge family is the subring's, at degree *d*<sub>car</sub> (the paper's
+*d*<sub>car</sub> = 64 family has about 2<sup>128.09</sup> elements), the carrier row enters the
+ring switch once, at degree *d*<sub>car</sub>, and there is no tensor reduction to count. kafes'
 convention (as for kafes-hachi) asks that the sum over a whole opening be at most
 2<sup>−λ</sup>, without the factor (*Q*<sub>max</sub> + 1) of the paper's Fiat-Shamir budget
 (Eq. (195)). With \|*E*\| ≈ 2<sup>128</sup>, the ring switch of a level at
@@ -146,7 +182,8 @@ The crate documentation states each choice where it is made:
   paper rates its instances under LGSA, and a rough estimate (not the estimator's output) suggests
   that for tall instances of bound one, such as the compression maps, GSA rates them far above
   LGSA. The rule should compare both with the estimator before it sizes any map.
-- The rest of the paper: direct coefficient packing at levels 0 and 1, the quotient-free check,
-  the exact ℓ<sub>2</sub> route, setup offloading, batches of several claims and groups, the
-  terminal's last-block variant, and the structured evaluation of the verifier's weights
-  (App. B and C), without which the verifier takes time linear in the witness.
+- The rest of the paper: the quotient-free check, the exact ℓ<sub>2</sub> route, setup
+  offloading, response chunking, batches of several claims and groups (with the scalar weights of
+  Eq. (71) for Λ > 1), the terminal's last-block variant, and the structured evaluation of the
+  verifier's weights (App. B and C), without which the verifier takes time linear in the
+  witness.

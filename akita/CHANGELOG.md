@@ -18,11 +18,22 @@ kafes-transcript 0.1.2. No schedule carries a security claim yet.
 - The setup as prefix views of one stream of uniform residues expanded from a 32-byte seed by
   SHAKE128 (Section 4.3), and the two-tier commitment with a ring degree per matrix and a sliced
   outer commitment (Section 4.5).
-- The folds of Section 5 with the evaluation-trace opening: the tensor reduction, the partial
-  evaluations bound by **D**, the sparse fold challenges of Section 3.2 with their exact family
-  sizes and the operator-norm filter of App. H.1, the response with its digits, the successor
-  witness committed, the digit range check by a product tree (Section 6.1), the ring relation by
-  the quotient lift (Section 7.3) and the fused sum-check of degree 3 (Section 7.4).
+- The folds of Section 5: the partial evaluations bound by **D**, the sparse fold challenges of
+  Section 3.2 with their exact family sizes and the operator-norm filter of App. H.1, the
+  response with its digits, the successor witness committed, the digit range check by a product
+  tree (Section 6.1), the ring relation by the quotient lift (Section 7.3) and the fused
+  sum-check of degree 3 (Section 7.4).
+- Both opening methods of the paper's analysed policy, Eq. (127) (`OpeningMethod`,
+  `Level::method`). Direct coefficient packing at the folds of levels 0 and 1 (Sections 4.4 and
+  5.3): commitments that put each run of *d*<sub>A</sub> evaluations in the monomials of one ring
+  element (Eq. (56)), the partials in *E*[*Y*]/(*Y*<sup>*d*<sub>car</sub></sup> + 1) and their
+  *k d*<sub>car</sub> coordinates (Eqs. (57) and (58)), the scalar opening on their digits
+  (Eqs. (59) and (94)), fold challenges in the subring of degree *d*<sub>car</sub> lifted by ι
+  into the ring of **A** (Eqs. (38) and (60)), the carrier row with its quotient of *k* planes
+  and the rows of **A** with ι(*c*<sub>*i*</sub>) (Eqs. (63), (64), (113) and (114)), the
+  binding of all partials by **D** (Eqs. (67) to (70)), and the weight 1 of a single claim
+  (Eqs. (71) and (72)). The evaluation trace with the tensor reduction at every later fold and at
+  the terminal (Sections 5.2 and 5.3).
 - The terminal of Section 8.2, which reveals the partials and the response and checks them.
 - Compression (Sections 2.7 and 4.5, App. G, Table 10, `Level::compressed`): the outer image of a
   level's commitment and its opening image, through two binary maps each at ring degrees 64 and
@@ -30,7 +41,10 @@ kafes-transcript 0.1.2. No schedule carries a security claim yet.
   rows in the fold's relation and the binariness term of Remark 6.2 in the fused sum-check.
 - Canonical encodings of commitments and proofs (`Akita::commitment_to_bytes`,
   `Akita::proof_to_bytes` and their inverses), whose counts and widths the schedule fixes.
-- Checks of the schedule (`Schedule::check`): structural conditions, the certified response
+- Checks of the schedule (`Schedule::check`): the paper's analysed family as far as a schedule
+  can leave it, packing exactly at levels 0 and 1 (F1) and a compressed root with compression
+  that never resumes once it stops (F2), structural conditions (among them *k d*<sub>car</sub> |
+  *d*<sub>A</sub> and *d*<sub>D</sub> dividing the width of a partial), the certified response
   envelope of Eq. (77) and the terminal's bound below *q*/2, responses whose sums fit `i64`, and
   sizes in checked arithmetic.
 - The feature `parallel`, on by default: Rayon's threads. Without it everything runs on the
