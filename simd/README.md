@@ -9,17 +9,21 @@
 The only `unsafe` code of the [kafes](https://github.com/etairi/kafes) crates: vector kernels
 chosen at run time, each returning what the portable code returns.
 
-- Keccak-f[1600] on several states at once, with AVX2 and AVX-512 on x86-64, and SHAKE128 of
-  several messages in lockstep (`Shake128Lanes`).
+- Keccak-f[1600] on several states at once, with AVX2 and AVX-512 on x86-64 and NEON on
+  AArch64 (with the SHA3 instructions on Apple's processors), and SHAKE128 of several messages in
+  lockstep (`Shake128Lanes`).
 - The selection of the words of a SHAKE128 block that lie below a bound, with AVX-512F
   (`keep_below`), for the rejection sampling of uniform residues.
+- `vectorize`: a computation of another crate compiled for AVX-512 or for AVX2 with FMA, the
+  widest that the processor has, so that crates without `unsafe` code get vector instructions
+  beyond their build's. kafes-math's transforms and the sumcheck of kafes-hachi run this way.
 
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
 polynomial commitment schemes. Not audited.
 
 ```toml
 [dependencies]
-kafes-simd = "0.1"
+kafes-simd = "0.2"
 ```
 
 ## Usage
@@ -44,9 +48,36 @@ assert_eq!(blocks[0], first);
 println!("{:?}", kernels()); // the kernels of this processor
 ```
 
-`kernels()` reports the kernels that the processor has, detected once per process. Setting the
-environment variable `KAFES_SCALAR`, to any value, keeps the portable code, which is also what
-runs on other architectures than x86-64.
+`kernels()` reports the kernels that the process uses: those that the processor has and that
+gain there, detected once per process. Setting the environment variable `KAFES_SCALAR`, to any
+value, keeps the portable code, which is also what runs on architectures other than x86-64 and
+AArch64.
+
+A crate without `unsafe` code vectorizes its loops through `vectorize`:
+
+```rust
+use kafes_simd::{Vectorize, vectorize};
+
+// The loop is compiled once per instruction set: `run` and what it calls are inlined into it.
+struct Scale<'a>(&'a mut [f64], f64);
+
+impl Vectorize for Scale<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        for x in self.0.iter_mut() {
+            *x = x.mul_add(self.1, 1.0);
+        }
+    }
+}
+
+let mut values = vec![2.0; 1000];
+vectorize(Scale(&mut values, 3.0));
+assert!(values.iter().all(|x| *x == 7.0));
+```
+
+Every choice gives the same result: the instructions decide only the speed.
 
 ## Security
 
@@ -59,10 +90,12 @@ details.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan, which has AVX2 and not AVX-512, the AVX2 kernel permutes four
-states in 660 ns, against 1.66 µs for the portable code one state after another, and SHAKE128 of
-eight lanes takes 22.0 µs against 53.9 µs for 16 blocks each. For one state the portable code is
-faster there, and kafes keeps it.
+On one thread, the kernels permute eight Keccak-f[1600] states 5.3 times faster than the portable
+code on a Xeon Sapphire Rapids and 4.9 times on an EPYC Genoa (AVX-512), 1.8 times on an EPYC
+Milan (AVX2) and 2.3 times on a Neoverse V2 (NEON), and SHAKE128 of eight lanes gains 2.3 to 5.2
+times. A process uses only the kernels that gain on its processor: none on a Neoverse N1, and for
+one state only the AVX-512VL kernel. The loops that `vectorize` compiles gain in kafes-math and
+kafes-hachi, whose performance notes give their numbers.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/simd/docs/performance.md) gives
 every measurement and its method.
 

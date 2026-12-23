@@ -15,7 +15,7 @@ Fiat-Shamir transcript:
 | [`kafes-math`](math) | modulus-generic arithmetic: ℤ<sub>*q*</sub> for a runtime prime *q*, exact products in *R*<sub>*q*</sub> = ℤ<sub>*q*</sub>\[*X*\]/(*X*<sup>*d*</sup> + 1), gadget decompositions, 𝔽<sub>*q*<sup>*k*</sup></sub> in Hachi's subfield basis, *R*<sub>*q*</sub><sup>*H*</sup> and the maps between field and ring | [![crates.io](https://img.shields.io/crates/v/kafes-math.svg)](https://crates.io/crates/kafes-math) [![docs.rs](https://docs.rs/kafes-math/badge.svg)](https://docs.rs/kafes-math) |
 | [`kafes-sampling`](sampling) | a SHAKE128 PRG, exact uniform and short samplers, ℓ<sub>1</sub>-ball challenges, matrices expanded from a seed, uniform rejection sampling and discrete Gaussians | [![crates.io](https://img.shields.io/crates/v/kafes-sampling.svg)](https://crates.io/crates/kafes-sampling) [![docs.rs](https://docs.rs/kafes-sampling/badge.svg)](https://docs.rs/kafes-sampling) |
 | [`kafes-transcript`](transcript) | a framed, domain-separated Fiat-Shamir transcript on SHAKE128 | [![crates.io](https://img.shields.io/crates/v/kafes-transcript.svg)](https://crates.io/crates/kafes-transcript) [![docs.rs](https://docs.rs/kafes-transcript/badge.svg)](https://docs.rs/kafes-transcript) |
-| [`kafes-simd`](simd) | the only `unsafe` code: vector kernels chosen at run time (several Keccak-f[1600] states at once with AVX2 and AVX-512), each returning what the portable code returns | [![crates.io](https://img.shields.io/crates/v/kafes-simd.svg)](https://crates.io/crates/kafes-simd) [![docs.rs](https://docs.rs/kafes-simd/badge.svg)](https://docs.rs/kafes-simd) |
+| [`kafes-simd`](simd) | the only `unsafe` code: vector kernels chosen at run time (several Keccak-f[1600] states at once with AVX2, AVX-512 and NEON, and the AVX2, AVX-512 and IFMA code of the other crates through `vectorize`), each returning what the portable code returns | [![crates.io](https://img.shields.io/crates/v/kafes-simd.svg)](https://crates.io/crates/kafes-simd) [![docs.rs](https://docs.rs/kafes-simd/badge.svg)](https://docs.rs/kafes-simd) |
 
 Every crate follows the same rules:
 
@@ -46,9 +46,11 @@ cargo bench -p kafes-greyhound
 ```
 
 `cargo docs-<crate>` (for example `cargo docs-greyhound`) builds a crate's documentation with its
-formulas rendered by KaTeX, as on docs.rs. On x86-64 the repository builds for the host's
-processor (`.cargo/config.toml`), and setting `KAFES_SCALAR` keeps the portable code instead of
-the vector kernels.
+formulas rendered by KaTeX, as on docs.rs. The vector kernels (AVX2, AVX-512 and IFMA on x86-64,
+NEON on AArch64) are chosen at run time, so a dependent needs no build flags for them. On x86-64
+the repository builds for x86-64-v3 (`.cargo/config.toml`), for the code of jali's LaBRADOR,
+whose own kernels need AVX-512. Setting `KAFES_SCALAR` keeps the portable code instead of the
+vector kernels.
 
 ## License
 

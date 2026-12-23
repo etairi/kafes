@@ -10,11 +10,11 @@ use crate::table::{ResidueTable, TableRef};
 use crate::{Error, Result};
 use kafes_math::Prepared;
 use kafes_math::decompose::{digit_bound, g_inv, g_inv_rows, num_digits};
+use kafes_math::par::prelude::*;
 use kafes_math::{Fqk, Poly, Ring, Subfield, Zq};
 use kafes_sampling::matrix::expand_columns;
 use kafes_sampling::{ShakePrg, uniform};
 use rand::Rng;
-use rayon::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -442,7 +442,7 @@ pub(crate) const CHUNK_GROUP: usize = 4;
 /// [`CHUNK_GROUP`] chunks per task, fewer when `chunks` would not give every thread of the pool
 /// two tasks.
 fn chunk_group(chunks: usize) -> usize {
-    let threads = rayon::current_num_threads().max(1);
+    let threads = kafes_math::par::current_num_threads().max(1);
     CHUNK_GROUP.min(chunks / (2 * threads)).max(1)
 }
 
@@ -606,7 +606,7 @@ pub fn commit<const K: usize>(
     r: Vec<Vec<Poly>>,
 ) -> Result<Committed> {
     // Each chunk's products run sequentially in the fused form, so it needs chunks for the pool.
-    let fused = message.len() >= 2 * rayon::current_num_threads();
+    let fused = message.len() >= 2 * kafes_math::par::current_num_threads();
     let group = chunk_group(message.len());
     commit_in_blocks(
         ctx,
@@ -636,7 +636,7 @@ pub fn commit_table<const K: usize, T: ResidueTable + ?Sized>(
     layout: Layout,
     table: &T,
 ) -> Result<Committed> {
-    let fused = layout.chunks() >= 2 * rayon::current_num_threads();
+    let fused = layout.chunks() >= 2 * kafes_math::par::current_num_threads();
     commit_table_in_blocks(
         ctx,
         iteration,
@@ -685,7 +685,7 @@ pub fn commit_source_parts<const K: usize>(
     r: Vec<Vec<Poly>>,
     parts: Option<(usize, &PartPrep<'_>)>,
 ) -> Result<Committed> {
-    let fused = layout.chunks() >= 2 * rayon::current_num_threads();
+    let fused = layout.chunks() >= 2 * kafes_math::par::current_num_threads();
     let (t, t_hat, u) = products_in_parts(
         ctx,
         iteration,
@@ -1127,7 +1127,7 @@ mod tests {
                 "2^{r} chunks of {} elements, delta {}, {} threads: fused {fused}, blocks of {} MiB, {group} chunks per task: {:.2} s",
                 layout.chunk_len(),
                 ctx.delta,
-                rayon::current_num_threads(),
+                kafes_math::par::current_num_threads(),
                 bytes >> 20,
                 start.elapsed().as_secs_f64()
             );
@@ -1246,7 +1246,7 @@ mod tests {
 
     #[test]
     fn a_task_takes_a_group_of_chunks_when_there_are_enough() {
-        let threads = rayon::current_num_threads().max(1);
+        let threads = kafes_math::par::current_num_threads().max(1);
         assert_eq!(chunk_group(0), 1);
         assert_eq!(chunk_group(2 * threads), 1);
         assert_eq!(chunk_group(2 * threads * CHUNK_GROUP), CHUNK_GROUP);

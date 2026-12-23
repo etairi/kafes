@@ -12,5 +12,11 @@ docs-simd = ["rustdoc", "-p", "kafes-simd", "--lib", "--", "--html-in-header", "
 # The API documentation of kafes-transcript with KaTeX formulas, as on docs.rs.
 docs-transcript = ["rustdoc", "-p", "kafes-transcript", "--lib", "--", "--html-in-header", "transcript/docs/katex-header.html"]
 
+# x86-64-v3 (AVX2, FMA, BMI2). The vector kernels of kafes-simd and the code that
+# `kafes_simd::vectorize` compiles are chosen at run time (AVX-512 and IFMA where the processor has
+# them), so the crates need no `target-cpu`. jali's LaBRADOR, in kafes-greyhound, has run-time
+# kernels for AVX-512 only, and its other code proves twice as fast with AVX2 and FMA. Generic
+# tuning, unlike `target-cpu=native` on Sapphire Rapids, lets the AVX-512 code use 512-bit
+# registers. The binaries run on every x86-64 processor with AVX2.
 [target.'cfg(target_arch = "x86_64")']
-rustflags = ["-C", "target-cpu=native"]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

@@ -28,9 +28,16 @@ include = [
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
 
+[features]
+default = ["parallel"]
+# Rayon's threads for the products, decompositions and the loops of the crates on this one
+# (`par`). Without it they run on the calling thread, with the same results.
+parallel = ["dep:rayon"]
+
 [dependencies]
 crypto-bigint.workspace = true
-rayon.workspace = true
+kafes-simd.workspace = true
+rayon = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]

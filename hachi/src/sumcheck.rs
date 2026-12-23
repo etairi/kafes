@@ -32,6 +32,10 @@
 //! their $P$ comes from a table of $P(x + r y)$ formed once $r$ is drawn (`PlaneValues`): each
 //! node takes one product in place of about $|D|/2$. The pairs of points run on the Rayon pool;
 //! field sums do not depend on the order, so the messages do not depend on the number of threads.
+//! The later rounds take the pairs of a row several at a time, in lanes (`kafes_math::lanes`):
+//! with AVX-512 IFMA where the processor has it and the modulus admits it, else in doubles for
+//! $q \lt 2^{50}$, compiled for the processor's widest vector instructions, and one at a time
+//! otherwise. The lanes compute the same field elements, so the messages are the same.
 //!
 //! **Prover's memory.** Both weight tables are products of a row and a column factor
 //! ([`Tensor`]): $\tilde g(u \Vert \ell) = m^\ast(u) \alpha^\ell$, and $\widetilde{eq}(\tau_0,
@@ -49,10 +53,12 @@ use crate::fs::Fs;
 use crate::mle::{fold_top, interpolate};
 use crate::table::ResidueTable;
 use crate::{Error, Result};
+use kafes_math::lanes::{Doubles, IfmaField, IfmaLanes, LaneArith, LaneField};
 use kafes_math::montgomery::{Arith, Montgomery};
-use kafes_math::nodes::{NodeScratch, RangeNodes};
+use kafes_math::nodes::{LaneConstants, LaneScratch, NodeScratch, RangeNodes};
+use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
-use rayon::prelude::*;
+use kafes_simd::{Ifma, Vectorize, VectorizeIfma};
 
 /// One round's messages.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,6 +158,9 @@ struct RangeFactors {
     /// Whether the nodes' products may take Montgomery's form ([`node_montgomery`]); `false` for
     /// the canonical products only.
     montgomery: bool,
+    /// Whether the rounds over pairs may run in lanes ([`RangeFactors::lane_nodes`]), `false` for
+    /// one pair at a time only.
+    lanes: bool,
 }
 
 impl RangeFactors {
@@ -180,7 +189,23 @@ impl RangeFactors {
             pairs,
             single,
             montgomery: true,
+            lanes: true,
         }
+    }
+
+    /// The lanes of the field and the nodes with canonical constants, for the rounds that take
+    /// several pairs at a time ([`rows_of_pairs`]), where the modulus admits them
+    /// ([`LaneField::new`]: $q \lt 2^{50}$) and the factors allow them.
+    fn lane_nodes<const K: usize>(
+        &self,
+        field: &Fqk<K>,
+        count: usize,
+    ) -> Option<(LaneField<K>, RangeNodes<K>)> {
+        if !self.lanes {
+            return None;
+        }
+        let lanes = LaneField::new(field)?;
+        Some((lanes, self.nodes(field, field, count)))
     }
 
     /// $P$ at `count` nodes of a pair ([`RangeNodes`]), in the representation
@@ -194,10 +219,19 @@ impl RangeFactors {
         RangeNodes::new(arith, field, self.center, &self.pairs, &self.single, count)
     }
 
-    /// The same factors for the canonical products only (for the tests of both paths).
+    /// The same factors for the canonical products only, one pair at a time (for the tests of
+    /// the paths: the reference).
     #[cfg(test)]
     fn canonical(mut self) -> Self {
         self.montgomery = false;
+        self.lanes = false;
+        self
+    }
+
+    /// The same factors with one pair at a time only (for the tests of both paths).
+    #[cfg(test)]
+    fn one_by_one(mut self) -> Self {
+        self.lanes = false;
         self
     }
 
@@ -271,10 +305,18 @@ struct RowSums<const K: usize> {
     pending: usize,
     capacity: usize,
     scratch: NodeScratch<K>,
+    /// The first round's products of canonical weights by canonical residues (`add_small`),
+    /// summed per coordinate in `u128` and folded below $q$ every `small_chunk` pairs
+    /// ([`kafes_math::fqk::LazySum`]'s rule): the range sums per node, and $F_\alpha$'s at the
+    /// first three nodes.
+    small_range: Vec<[u128; K]>,
+    small_linear: [[u128; K]; 3],
+    small_pending: usize,
+    small_chunk: usize,
 }
 
 impl<const K: usize> RowSums<K> {
-    fn new<A: Arith<K>>(arith: &A, range: &RangeNodes<K>) -> Self {
+    fn new<A: Arith<K>>(arith: &A, range: &RangeNodes<K>, field: &Fqk<K>) -> Self {
         Self {
             range: vec![Ext([0; K]); range.nodes()],
             range_wide: vec![[0; K]; range.nodes()],
@@ -283,6 +325,10 @@ impl<const K: usize> RowSums<K> {
             pending: 0,
             capacity: arith.wide_capacity(),
             scratch: range.scratch(),
+            small_range: vec![[0; K]; range.nodes()],
+            small_linear: [[0; K]; 3],
+            small_pending: 0,
+            small_chunk: kafes_math::fqk::LazySum::new(field).chunk(),
         }
     }
 
@@ -292,6 +338,65 @@ impl<const K: usize> RowSums<K> {
         self.linear = [Ext([0; K]); 2];
         self.linear_wide = [[0; K]; 2];
         self.pending = 0;
+        self.small_range.fill([0; K]);
+        self.small_linear = [[0; K]; 3];
+        self.small_pending = 0;
+    }
+
+    /// Adds the first round's terms of a pair of small digits: $e\,P(w_t)$ at the nodes evaluated,
+    /// with $P(w_t)$ the canonical residue `range(t)`, and $g\,w_t$ at the first three nodes, with
+    /// $w_t$ the canonical residue `value(t)`, for canonical $e$ and $g$: products of residues
+    /// below $q$, summed unreduced ([`RowSums::small_pending`]).
+    #[inline(always)]
+    fn add_small(
+        &mut self,
+        nodes: Nodes,
+        e: &Ext<K>,
+        g: &Ext<K>,
+        range: impl Fn(usize) -> u64,
+        value: impl Fn(usize) -> u64,
+        field: &Fqk<K>,
+    ) {
+        for (t, wide) in self.small_range.iter_mut().enumerate() {
+            if nodes.evaluates(t) {
+                let c = u128::from(range(t));
+                for (w, x) in wide.iter_mut().zip(&e.0) {
+                    *w += u128::from(*x) * c;
+                }
+            }
+        }
+        let first = self.small_range.len().min(3);
+        for (t, wide) in self.small_linear.iter_mut().enumerate().take(first) {
+            let c = u128::from(value(t));
+            for (w, x) in wide.iter_mut().zip(&g.0) {
+                *w += u128::from(*x) * c;
+            }
+        }
+        self.small_pending += 1;
+        if self.small_pending == self.small_chunk {
+            self.fold_small(field);
+        }
+    }
+
+    /// Folds the first round's sums below $q$ ([`RowSums::add_small`]).
+    fn fold_small(&mut self, field: &Fqk<K>) {
+        let zq = field.zq();
+        for wide in self.small_range.iter_mut().chain(&mut self.small_linear) {
+            for w in wide.iter_mut() {
+                *w = u128::from(zq.reduce_u128(*w));
+            }
+        }
+        self.small_pending = 0;
+    }
+
+    /// The first round's sums, reduced: per node, and $F_\alpha$'s at the first three nodes.
+    fn small_sums(&self, field: &Fqk<K>) -> (Vec<Ext<K>>, [Ext<K>; 3]) {
+        let zq = field.zq();
+        let reduce = |wide: &[u128; K]| Ext(core::array::from_fn(|m| zq.reduce_u128(wide[m])));
+        (
+            self.small_range.iter().map(reduce).collect(),
+            core::array::from_fn(|t| reduce(&self.small_linear[t])),
+        )
     }
 
     /// Adds the pair of $\phi(w)$ and $\phi(dw)$, both canonical, with the column factors `e` and
@@ -738,10 +843,9 @@ fn first_round_rows<const K: usize, T: ResidueTable + ?Sized>(
         (0..half_rows)
             .into_par_iter()
             .fold(
-                || (zeros(), RowSums::new(arith, &range)),
+                || (zeros(), RowSums::new(arith, &range, field)),
                 |(mut sums, mut row), u| {
                     row.clear();
-                    let mut small_sa = [field.zero(); 3];
                     for j in 0..cols {
                         let i = u * cols + j;
                         let (ce, cg) = (&eq0.cols[j], &g.cols[j]);
@@ -749,18 +853,18 @@ fn first_round_rows<const K: usize, T: ResidueTable + ?Sized>(
                             .small(field, w[i])
                             .zip(small.small(field, w[i + half]));
                         if let Some((lo, hi)) = pair {
-                            let (mut wt, step) = (lo, hi - lo);
-                            for (t, s) in row.range.iter_mut().enumerate() {
-                                let index = (wt + small.reach) as usize;
-                                if nodes.evaluates(t) {
-                                    *s = field.add(s, &field.scale(ce, small.range[index]));
-                                }
-                                if t < 3 {
-                                    let product = field.scale(cg, small.value[index]);
-                                    small_sa[t] = field.add(&small_sa[t], &product);
-                                }
-                                wt += step;
-                            }
+                            // The nodes' values lo + t (hi - lo) index the tables of P and of the
+                            // values: the products are summed unreduced (`RowSums::add_small`).
+                            let step = hi - lo;
+                            let index = |t: usize| (lo + t as i64 * step + small.reach) as usize;
+                            row.add_small(
+                                nodes,
+                                ce,
+                                cg,
+                                |t| small.range[index(t)],
+                                |t| small.value[index(t)],
+                                field,
+                            );
                         } else {
                             let wt = arith.enter(&field.from_base(w[i]));
                             let dw = arith.sub(&arith.enter(&field.from_base(w[i + half])), &wt);
@@ -768,6 +872,10 @@ fn first_round_rows<const K: usize, T: ResidueTable + ?Sized>(
                         }
                     }
                     row.flush(arith);
+                    let (small_range, small_sa) = row.small_sums(field);
+                    for (s, x) in row.range.iter_mut().zip(&small_range) {
+                        *s = field.add(s, x);
+                    }
                     let linear = row.linear_at(field, nodes.count);
                     let sa: [Ext<K>; 3] =
                         core::array::from_fn(|t| field.add(&small_sa[t], &linear[t]));
@@ -801,21 +909,35 @@ fn round_rows<const K: usize>(
     eq0: &Tensor<K>,
     g: &Tensor<K>,
 ) -> (Vec<Ext<K>>, Vec<Ext<K>>) {
+    let lanes = range.lane_nodes(field, nodes.count);
     with_node_arith!(field, range, |arith| {
         let range = range.nodes(arith, field, nodes.count);
         let (cols, half_rows) = (eq0.cols.len(), eq0.rows.len() / 2);
         let half = half_rows * cols;
-        rows_of_pairs(field, arith, &range, nodes, eq0, g, |j, u| {
-            let i = u * cols + j;
-            let wt = arith.enter(&w[i]);
-            (wt, arith.sub(&arith.enter(&w[i + half]), &wt))
-        })
+        rows_of_pairs(
+            field,
+            arith,
+            &range,
+            lanes.as_ref(),
+            nodes,
+            eq0,
+            g,
+            |j, u| {
+                let i = u * cols + j;
+                (w[i], w[i + half])
+            },
+        )
     })
 }
 
 /// The sums of the rounds over the rows (`round_rows`, `third_round_rows`): for each row $u$ of
-/// the lower half, the [`RowSums`] of its pairs, $\phi(w)$ and $\phi(dw)$ of column $j$ given by
-/// `pair(j, u)`, times the row factors at $t$ ([`add_row`]).
+/// the lower half, the [`RowSums`] of its pairs, the canonical entries `pair(j, u)` $= (w, w')$ of
+/// column $j$ with $dw = w' - w$, times the row factors at $t$ ([`add_row`]). With `lanes` (the
+/// lanes of the field and the nodes with canonical constants, [`RangeFactors::lane_nodes`]) a
+/// row's pairs run several at a time ([`RowLanes`], as many as
+/// [`kafes_math::lanes::width`]), with the processor's widest vector instructions
+/// ([`kafes_simd::vectorize`]): the same field elements, so the same sums.
+#[allow(clippy::too_many_arguments)] // the arithmetic, both kinds of nodes, the weights, the pairs
 fn rows_of_pairs<
     const K: usize,
     A: Arith<K> + Sync,
@@ -824,6 +946,7 @@ fn rows_of_pairs<
     field: &Fqk<K>,
     arith: &A,
     range: &RangeNodes<K>,
+    lanes: Option<&(LaneField<K>, RangeNodes<K>)>,
     nodes: Nodes,
     eq0: &Tensor<K>,
     g: &Tensor<K>,
@@ -831,14 +954,27 @@ fn rows_of_pairs<
 ) -> (Vec<Ext<K>>, Vec<Ext<K>>) {
     let half_rows = eq0.rows.len() / 2;
     let zeros = || (vec![field.zero(); nodes.count], vec![field.zero(); 3]);
+    if let Some(lanes) = lanes {
+        let kernels = kafes_simd::kernels();
+        if kernels.ifma && IfmaField::<K>::admits(field) {
+            return rows_in_ifma(field, &lanes.1, nodes, eq0, g, &pair, kernels);
+        }
+        return match kafes_math::lanes::width(K, kernels) {
+            8 => rows_in_lanes::<K, 8, P>(field, lanes, nodes, eq0, g, &pair, kernels),
+            4 => rows_in_lanes::<K, 4, P>(field, lanes, nodes, eq0, g, &pair, kernels),
+            _ => rows_in_lanes::<K, 2, P>(field, lanes, nodes, eq0, g, &pair, kernels),
+        };
+    }
     (0..half_rows)
         .into_par_iter()
         .fold(
-            || (zeros(), RowSums::new(arith, range)),
+            || (zeros(), RowSums::new(arith, range, field)),
             |(mut sums, mut row), u| {
                 row.clear();
                 for (j, (ce, cg)) in eq0.cols.iter().zip(&g.cols).enumerate() {
-                    let (wt, dw) = pair(j, u);
+                    let (lo, hi) = pair(j, u);
+                    let wt = arith.enter(&lo);
+                    let dw = arith.sub(&arith.enter(&hi), &wt);
                     row.add_pair(arith, range, nodes, &wt, &dw, ce, cg);
                 }
                 row.flush(arith);
@@ -894,7 +1030,7 @@ fn second_round_rows<const K: usize, T: ResidueTable + ?Sized>(
         (0..half_rows)
             .into_par_iter()
             .fold(
-                || (zeros(), RowSums::new(arith, &range)),
+                || (zeros(), RowSums::new(arith, &range, field)),
                 |(mut sums, mut row), u| {
                     row.clear();
                     // F_alpha's sums over the pairs of digits, of g_L[j] times x_0, x_1 - x_0,
@@ -1140,6 +1276,7 @@ fn third_round_rows<const K: usize, T: ResidueTable + ?Sized>(
     eq0: &Tensor<K>,
     g: &Tensor<K>,
 ) -> (Vec<Ext<K>>, Vec<Ext<K>>) {
+    let lanes = range.lane_nodes(field, nodes.count);
     with_node_arith!(field, range, |arith| {
         let range = range.nodes(arith, field, nodes.count);
         let (cols, half_rows) = (eq0.cols.len(), eq0.rows.len() / 2);
@@ -1147,13 +1284,284 @@ fn third_round_rows<const K: usize, T: ResidueTable + ?Sized>(
         let quarter = table.len() / 4;
         debug_assert_eq!(quarter, 2 * half);
         let r01 = field.mul(r0, r1);
-        rows_of_pairs(field, arith, &range, nodes, eq0, g, |j, u| {
-            let i = u * cols + j;
-            let lo = bound_two(field, quads, table, quarter, r0, r1, &r01, i);
-            let next = bound_two(field, quads, table, quarter, r0, r1, &r01, i + half);
-            let wt = arith.enter(&lo);
-            (wt, arith.sub(&arith.enter(&next), &wt))
-        })
+        rows_of_pairs(
+            field,
+            arith,
+            &range,
+            lanes.as_ref(),
+            nodes,
+            eq0,
+            g,
+            |j, u| {
+                let i = u * cols + j;
+                let lo = bound_two(field, quads, table, quarter, r0, r1, &r01, i);
+                let next = bound_two(field, quads, table, quarter, r0, r1, &r01, i + half);
+                (lo, next)
+            },
+        )
+    })
+}
+
+/// [`rows_of_pairs`] with $W$ pairs at a time ([`RowLanes`]), each row's computation compiled for
+/// the vector instructions of `kernels`.
+fn rows_in_lanes<const K: usize, const W: usize, P>(
+    field: &Fqk<K>,
+    (lane_field, lane_range): &(LaneField<K>, RangeNodes<K>),
+    nodes: Nodes,
+    eq0: &Tensor<K>,
+    g: &Tensor<K>,
+    pair: &P,
+    kernels: kafes_simd::Kernels,
+) -> (Vec<Ext<K>>, Vec<Ext<K>>)
+where
+    P: Fn(usize, usize) -> (Ext<K>, Ext<K>) + Sync,
+{
+    let half_rows = eq0.rows.len() / 2;
+    let zeros = || (vec![field.zero(); nodes.count], vec![field.zero(); 3]);
+    let lanes = Doubles::<K, W>(lane_field);
+    let constants = lane_range.lane_constants(&lanes);
+    (0..half_rows)
+        .into_par_iter()
+        .fold(
+            || {
+                let acc = vec![lanes.zero(); lane_range.nodes()];
+                (zeros(), lane_range.lane_scratch(&lanes), acc)
+            },
+            |(mut sums, mut scratch, mut acc), u| {
+                let (range_sums, linear) = kafes_simd::vectorize_with(
+                    kernels,
+                    RowLanes {
+                        lanes,
+                        constants: &constants,
+                        range: lane_range,
+                        nodes,
+                        e: &eq0.cols,
+                        g: &g.cols,
+                        pair,
+                        u,
+                        scratch: &mut scratch,
+                        acc: &mut acc,
+                    },
+                );
+                add_row(
+                    field,
+                    nodes.factored,
+                    &eq0.rows,
+                    &g.rows,
+                    u,
+                    half_rows,
+                    &range_sums,
+                    &linear_at(field, &linear, nodes.count),
+                    &mut sums,
+                );
+                (sums, scratch, acc)
+            },
+        )
+        .map(|(sums, _, _)| sums)
+        .reduce(zeros, |x, y| add_values(field, x, &y))
+}
+
+/// [`rows_of_pairs`] with the lanes of AVX-512 IFMA ([`IfmaField`], eight pairs at a time), each
+/// row's computation compiled for AVX-512 with IFMA ([`kafes_simd::vectorize_ifma`]): the same
+/// sums as [`rows_in_lanes`]. The caller checks that the processor has IFMA and that the modulus
+/// admits the lanes ([`IfmaField::admits`]).
+fn rows_in_ifma<const K: usize, P>(
+    field: &Fqk<K>,
+    lane_range: &RangeNodes<K>,
+    nodes: Nodes,
+    eq0: &Tensor<K>,
+    g: &Tensor<K>,
+    pair: &P,
+    kernels: kafes_simd::Kernels,
+) -> (Vec<Ext<K>>, Vec<Ext<K>>)
+where
+    P: Fn(usize, usize) -> (Ext<K>, Ext<K>) + Sync,
+{
+    let half_rows = eq0.rows.len() / 2;
+    let zeros = || (vec![field.zero(); nodes.count], vec![field.zero(); 3]);
+    let zero = IfmaLanes::<K>([[0; 8]; K]);
+    (0..half_rows)
+        .into_par_iter()
+        .fold(
+            || {
+                let acc = vec![zero; lane_range.nodes()];
+                (zeros(), lane_range.lane_scratch_of(zero), acc)
+            },
+            |(mut sums, mut scratch, mut acc), u| {
+                let (range_sums, linear) = kafes_simd::vectorize_ifma_with(
+                    kernels,
+                    RowIfma {
+                        field,
+                        range: lane_range,
+                        nodes,
+                        e: &eq0.cols,
+                        g: &g.cols,
+                        pair,
+                        u,
+                        scratch: &mut scratch,
+                        acc: &mut acc,
+                    },
+                )
+                .expect("the caller checks IFMA and the modulus");
+                add_row(
+                    field,
+                    nodes.factored,
+                    &eq0.rows,
+                    &g.rows,
+                    u,
+                    half_rows,
+                    &range_sums,
+                    &linear_at(field, &linear, nodes.count),
+                    &mut sums,
+                );
+                (sums, scratch, acc)
+            },
+        )
+        .map(|(sums, _, _)| sums)
+        .reduce(zeros, |x, y| add_values(field, x, &y))
+}
+
+/// A row's sums of [`rows_of_pairs`] with the lanes of `lanes`: its columns as many at a time as
+/// the lanes hold, each lane the pair of one column (the lanes past the last column hold zeros,
+/// with zero weights), $P$ at the nodes ([`RangeNodes::values_lanes`]) times the column factor
+/// $e_j$ summed per node, and $g_j w$ and $g_j\,dw$ summed, then the lanes added: the canonical
+/// sums of [`RowSums`] (the range sums and $F_\alpha$'s two). Written with loops, not closures
+/// given to `collect`, so that all of it is inlined into the computation that runs it.
+#[allow(clippy::too_many_arguments)] // the lanes, the nodes, the weights, the pairs, the buffers
+#[inline(always)]
+fn row_in_lanes<const K: usize, A, P>(
+    lanes: &A,
+    constants: &LaneConstants<A::Base>,
+    range: &RangeNodes<K>,
+    nodes: Nodes,
+    e: &[Ext<K>],
+    g: &[Ext<K>],
+    pair: &P,
+    u: usize,
+    scratch: &mut LaneScratch<A::Elem>,
+    acc: &mut [A::Elem],
+) -> (Vec<Ext<K>>, [Ext<K>; 2])
+where
+    A: LaneArith<K>,
+    P: Fn(usize, usize) -> (Ext<K>, Ext<K>),
+{
+    let width = lanes.width();
+    let cols = e.len();
+    let zero = Ext([0; K]);
+    acc.fill(lanes.zero());
+    let mut linear = [lanes.zero(); 2];
+    for start in (0..cols).step_by(width) {
+        let inside = |l: usize| start + l < cols;
+        let mut pairs = [(zero, zero); 8];
+        for (l, slot) in pairs.iter_mut().enumerate().take(width) {
+            if inside(l) {
+                *slot = pair(start + l, u);
+            }
+        }
+        let weight =
+            |factors: &[Ext<K>]| lanes.load(|l| if inside(l) { factors[start + l] } else { zero });
+        let (ew, gw) = (weight(e), weight(g));
+        let w = lanes.load(|l| pairs[l].0);
+        let dw = lanes.sub(&lanes.load(|l| pairs[l].1), &w);
+        range.values_lanes(lanes, constants, &w, &dw, scratch);
+        for (t, (sum, value)) in acc.iter_mut().zip(scratch.values()).enumerate() {
+            if nodes.evaluates(t) {
+                *sum = lanes.add(sum, &lanes.mul(&ew, value));
+            }
+        }
+        linear[0] = lanes.add(&linear[0], &lanes.mul(&gw, &w));
+        linear[1] = lanes.add(&linear[1], &lanes.mul(&gw, &dw));
+    }
+    let mut range_sums = Vec::with_capacity(acc.len());
+    for sum in acc.iter() {
+        range_sums.push(lanes.sum(sum));
+    }
+    (range_sums, [lanes.sum(&linear[0]), lanes.sum(&linear[1])])
+}
+
+/// [`row_in_lanes`] with the doubles of [`LaneField`], as a computation of
+/// [`kafes_simd::vectorize`].
+struct RowLanes<'a, const K: usize, const W: usize, P> {
+    lanes: Doubles<'a, K, W>,
+    constants: &'a LaneConstants<f64>,
+    range: &'a RangeNodes<K>,
+    nodes: Nodes,
+    e: &'a [Ext<K>],
+    g: &'a [Ext<K>],
+    pair: &'a P,
+    u: usize,
+    scratch: &'a mut LaneScratch<kafes_math::lanes::Lanes<K, W>>,
+    acc: &'a mut Vec<kafes_math::lanes::Lanes<K, W>>,
+}
+
+impl<const K: usize, const W: usize, P: Fn(usize, usize) -> (Ext<K>, Ext<K>)> Vectorize
+    for RowLanes<'_, K, W, P>
+{
+    type Output = (Vec<Ext<K>>, [Ext<K>; 2]);
+
+    #[inline(always)]
+    fn run(self) -> Self::Output {
+        row_in_lanes(
+            &self.lanes,
+            self.constants,
+            self.range,
+            self.nodes,
+            self.e,
+            self.g,
+            self.pair,
+            self.u,
+            self.scratch,
+            self.acc,
+        )
+    }
+}
+
+/// [`row_in_lanes`] with the lanes of AVX-512 IFMA ([`IfmaField`], made from the token with the
+/// nodes' constants), as a computation of [`kafes_simd::vectorize_ifma`].
+struct RowIfma<'a, const K: usize, P> {
+    field: &'a Fqk<K>,
+    range: &'a RangeNodes<K>,
+    nodes: Nodes,
+    e: &'a [Ext<K>],
+    g: &'a [Ext<K>],
+    pair: &'a P,
+    u: usize,
+    scratch: &'a mut LaneScratch<IfmaLanes<K>>,
+    acc: &'a mut Vec<IfmaLanes<K>>,
+}
+
+impl<const K: usize, P: Fn(usize, usize) -> (Ext<K>, Ext<K>)> VectorizeIfma for RowIfma<'_, K, P> {
+    type Output = (Vec<Ext<K>>, [Ext<K>; 2]);
+
+    #[inline(always)]
+    fn run(self, ifma: Ifma) -> Self::Output {
+        let lanes = IfmaField::new(self.field, ifma).expect("the caller checks the modulus");
+        let constants = self.range.lane_constants(&lanes);
+        row_in_lanes(
+            &lanes,
+            &constants,
+            self.range,
+            self.nodes,
+            self.e,
+            self.g,
+            self.pair,
+            self.u,
+            self.scratch,
+            self.acc,
+        )
+    }
+}
+
+/// $F_\alpha$'s sums of a row at the first three of `count` nodes, $\sum_j g_j w_0 + t \sum_j
+/// g_j\,dw$ from `linear` $= (\sum_j g_j w_0, \sum_j g_j\,dw)$, and zero beyond `count`
+/// ([`RowSums::linear_at`]).
+fn linear_at<const K: usize>(field: &Fqk<K>, linear: &[Ext<K>; 2], count: usize) -> [Ext<K>; 3] {
+    core::array::from_fn(|t| {
+        if t < count {
+            field.add(&linear[0], &field.scale(&linear[1], t as u64))
+        } else {
+            field.zero()
+        }
     })
 }
 
@@ -1659,7 +2067,7 @@ mod tests {
             skip: Some(1),
         };
         let plan = range.nodes(arith, field, count);
-        let mut row = RowSums::new(arith, &plan);
+        let mut row = RowSums::new(arith, &plan, field);
         row.clear();
         let (mut range_sums, mut linear) = (vec![field.zero(); count], [field.zero(); 3]);
         for _ in 0..300 {
@@ -1909,6 +2317,121 @@ mod tests {
             .copied()
             .unwrap_or_else(|| field.from_base(table[0]));
         (messages, point, value)
+    }
+
+    /// A computation of [`kafes_simd::vectorize_ifma`] that does nothing: whether IFMA runs here.
+    struct NoOp;
+
+    impl VectorizeIfma for NoOp {
+        type Output = ();
+
+        #[inline(always)]
+        fn run(self, _ifma: Ifma) {}
+    }
+
+    /// The rounds over rows with several pairs at a time ([`RowLanes`]) against one pair at a
+    /// time in Montgomery's form: the same sums, for the later rounds (`round_rows`) and the third
+    /// (`third_round_rows`, with and without the table of `QuadValues`), at the test modulus,
+    /// $2^{32} - 99$, $2^{48} - 59$ and one above $2^{50}$ (where both take one pair at a time),
+    /// for shapes whose columns fill the lanes, leave some empty or fill fewer than one, with the
+    /// plain nodes and with a skipped node and $\widetilde{eq}$ factored.
+    #[test]
+    fn rows_in_lanes_are_rows_one_by_one() {
+        let ext_mod = |q: u64, n: usize, seed: u64| -> Vec<Ext<K>> {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            (0..n)
+                .map(|_| {
+                    Ext(core::array::from_fn(|_| {
+                        x ^= x << 13;
+                        x ^= x >> 7;
+                        x ^= x << 17;
+                        x % q
+                    }))
+                })
+                .collect()
+        };
+        for q in [Q, 4_294_967_197, 281_474_976_710_597, 1_125_899_906_842_829] {
+            let field = Fqk::<K>::new(q).unwrap();
+            let digits = base8(&field);
+            let deg0 = digits.len() + 1;
+            let range = RangeFactors::new(&field, &digits);
+            assert_eq!(range.lane_nodes(&field, deg0).is_some(), q < 1 << 50);
+            let one_by_one = range.clone().one_by_one();
+            for (rows, cols) in [(2, 1), (2, 8), (4, 3), (4, 12), (8, 16), (16, 1), (32, 8)] {
+                let n = rows * cols;
+                let eq0 = Tensor {
+                    rows: ext_mod(q, rows, 2),
+                    cols: ext_mod(q, cols, 3),
+                };
+                let mut g = Tensor {
+                    rows: ext_mod(q, rows, 4),
+                    cols: ext_mod(q, cols, 5),
+                };
+                g.rows[rows - 1] = field.zero();
+                let w = ext_mod(q, n, 6);
+                let table = digit_table(4 * n, &digits, &[1, n + 3]);
+                let (r0, r1) = (ext_mod(q, 1, 7)[0], ext_mod(q, 1, 8)[0]);
+                let quads = QuadValues::new(&field, 4, &r0, &r1);
+                for nodes in [
+                    Nodes::plain(deg0 + 1),
+                    Nodes {
+                        count: deg0 + 1,
+                        factored: true,
+                        skip: Some(1),
+                    },
+                ] {
+                    let case = format!("q {q}, {rows} x {cols}, {nodes:?}");
+                    let want = round_rows(&field, &one_by_one, nodes, &w, &eq0, &g);
+                    assert_eq!(
+                        round_rows(&field, &range, nodes, &w, &eq0, &g),
+                        want,
+                        "round_rows, {case}"
+                    );
+                    // Both widths under every choice of instructions.
+                    if let Some(lanes) = range.lane_nodes(&field, nodes.count) {
+                        let half = (rows / 2) * cols;
+                        let pair = |j: usize, u: usize| (w[u * cols + j], w[u * cols + j + half]);
+                        for kernels in kafes_simd::vectorize_choices() {
+                            let two = rows_in_lanes::<K, 2, _>(
+                                &field, &lanes, nodes, &eq0, &g, &pair, kernels,
+                            );
+                            let four = rows_in_lanes::<K, 4, _>(
+                                &field, &lanes, nodes, &eq0, &g, &pair, kernels,
+                            );
+                            let eight = rows_in_lanes::<K, 8, _>(
+                                &field, &lanes, nodes, &eq0, &g, &pair, kernels,
+                            );
+                            assert_eq!(two, want, "2 lanes, {case}, {kernels:?}");
+                            if IfmaField::<K>::admits(&field) {
+                                let mut ifma = kernels;
+                                ifma.ifma = true;
+                                if kafes_simd::vectorize_ifma_with(ifma, NoOp).is_some() {
+                                    let got = rows_in_ifma(
+                                        &field, &lanes.1, nodes, &eq0, &g, &pair, ifma,
+                                    );
+                                    assert_eq!(got, want, "IFMA, {case}");
+                                }
+                            }
+                            assert_eq!(four, want, "4 lanes, {case}, {kernels:?}");
+                            assert_eq!(eight, want, "8 lanes, {case}, {kernels:?}");
+                        }
+                    }
+                    for quads in [Some(&quads), None] {
+                        let third = |range: &RangeFactors| {
+                            third_round_rows(
+                                &field, range, nodes, quads, &table, &r0, &r1, &eq0, &g,
+                            )
+                        };
+                        assert_eq!(
+                            third(&range),
+                            third(&one_by_one),
+                            "third_round_rows, {case}, quads {}",
+                            quads.is_some()
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -2764,7 +3287,7 @@ mod tests {
             let small = SmallValues::new(&field, &range, &digits, digits.len() + 1);
             println!(
                 "{vars} variables, base {b}, {} threads, plane of {} values ({}): bound copy {:.2} s, from the table {:.2} s",
-                rayon::current_num_threads(),
+                kafes_math::par::current_num_threads(),
                 small.plane_entries(),
                 if small.plane_entries().saturating_mul(PLANE_SHARE) <= n {
                     "used"
@@ -2822,7 +3345,7 @@ mod tests {
         assert_eq!(split, dense);
         println!(
             "{vars} variables, {} threads: dense {:.2} s, split {:.2} s",
-            rayon::current_num_threads(),
+            kafes_math::par::current_num_threads(),
             t_dense.as_secs_f64(),
             t_split.as_secs_f64()
         );

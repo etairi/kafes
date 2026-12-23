@@ -3,6 +3,32 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+### Added
+
+- `vectorize` and the trait `Vectorize`: a computation of another crate compiled for AVX-512 (F,
+  VL, DQ, BW, CD) or for AVX2 with FMA, the widest that the processor has, chosen at run time,
+  and `vectorize_with` and `vectorize_choices` to compare the choices in tests. Every choice
+  returns the same bits.
+- Keccak-f[1600] on two states at once on AArch64, with NEON alone and with the SHA3
+  instructions (EOR3, RAX1, XAR, BCAX), used by `keccak_f1600_many` and `Shake128Lanes` where
+  they gain: the SHA3 kernel on Apple's processors, NEON alone on the other cores that have
+  SHA3, and the portable code on those without (a Neoverse N1 is faster with it).
+- `vectorize_ifma`, the trait `VectorizeIfma` and the token `Ifma`: a computation compiled for
+  AVX-512 with IFMA, given the token, whose methods run VPMADD52LUQ and VPMADD52HUQ on eight
+  words (`U64x8`) and return what their definitions return (`madd52lo_portable`,
+  `madd52hi_portable`). The token exists only where the processor has the instructions.
+- `Kernels::vector_instructions`, the instructions of `vectorize` in this process.
+
+### Changed
+
+- **Breaking**: `Kernels` is `#[non_exhaustive]` and has the fields `vectorize_avx2`,
+  `vectorize_avx512`, `x2_neon`, `x2_sha3` and `ifma`. A choice is formed from `Kernels::PORTABLE`
+  or `kernels()` with its fields set.
+- `kernels()` reports the kernels that the process uses, and the `*_with` functions run any
+  kernel that the processor has, so that the tests compare them all.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

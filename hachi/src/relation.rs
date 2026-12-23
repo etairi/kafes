@@ -43,8 +43,8 @@ use crate::table::DigitTable;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv;
 use kafes_math::fqk::LazySum;
+use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk, Poly, Ring};
-use rayon::prelude::*;
 use std::ops::Range;
 
 /// The size of the blocks of columns in which [`mstar`] expands a [`Mat::Expanded`] matrix: the

@@ -11,12 +11,25 @@ pub(crate) fn mul_mod(a: u64, b: u64, p: u64) -> u64 {
     (u128::from(a) * u128::from(b) % u128::from(p)) as u64
 }
 
-/// $a^e \bmod p$ by square and multiply, with [`mul_mod`]; $a^0 = 1$ (reduced, so $1 \bmod 1 = 0$
-/// is not special-cased: callers pass $p \ge 2$).
+/// $a^e \bmod p$ by square and multiply, with $a^0 = 1$ (reduced, so $1 \bmod 1 = 0$ is not
+/// special-cased: callers pass $p \ge 2$). The products go through a [`Reducer`] for
+/// $2 \le p < 2^{63}$, which replaces the 128-bit division of [`mul_mod`] (the reference, used for
+/// the other moduli) by two products: the same residues.
 #[inline]
 pub(crate) fn pow_mod(mut a: u64, mut e: u64, p: u64) -> u64 {
     let mut r = 1 % p;
     a %= p;
+    if (2..1 << 63).contains(&p) {
+        let reducer = Reducer::new(p);
+        while e != 0 {
+            if e & 1 != 0 {
+                r = reducer.mul(r, a);
+            }
+            a = reducer.mul(a, a);
+            e >>= 1;
+        }
+        return r;
+    }
     while e != 0 {
         if e & 1 != 0 {
             r = mul_mod(r, a, p);
@@ -25,6 +38,20 @@ pub(crate) fn pow_mod(mut a: u64, mut e: u64, p: u64) -> u64 {
         e >>= 1;
     }
     r
+}
+
+/// $w^0, w^1, \dots, w^{n-1} \bmod p$ for $w < p < 2^{63}$, each from the last by a Shoup product
+/// ([`shoup_mul`]): the residues of [`pow_mod`], $n$ products in place of $n$ powers.
+pub(crate) fn powers(w: u64, n: usize, p: u64) -> Vec<u64> {
+    let w_shoup = shoup(w, p);
+    let mut x = 1 % p;
+    (0..n)
+        .map(|_| {
+            let current = x;
+            x = shoup_mul(x, w, w_shoup, p);
+            current
+        })
+        .collect()
 }
 
 /// The Shoup constant $\lfloor w 2^{64} / p \rfloor$ of a multiplier $w < p$.

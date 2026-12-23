@@ -133,19 +133,25 @@ nothing beyond its value is not proved here. The crate makes no claim of constan
 
 ## Performance
 
-On one thread of an AMD EPYC Milan (AVX2, no AVX-512) at a load of about 230 to 270 on its 128
-vCPUs, for 2<sup>20</sup> coefficients over 𝔽<sub>*q*<sup>*K*</sup></sub>, with the choices and the
-Greyhound tail of `GreyhoundTail::derive`:
+On one thread, for 2<sup>20</sup> coefficients over 𝔽<sub>*q*<sup>*K*</sup></sub>, with the choices
+and the Greyhound tail of `GreyhoundTail::derive`, on an AMD EPYC Genoa (AVX-512 with IFMA) and an
+EPYC Milan (AVX2):
 
-| level | *q*, *K* | rule | commit | prove | verify | proof |
-|---|---|---|---|---|---|---|
-| 128 | 2<sup>32</sup> − 99, 8 | 5.90 s | 971 ms | 19.0 s | 1.69 s | 87,560 B |
-| 128 | 2<sup>48</sup> − 59, 4 | 6.31 s | 1.48 s | 7.69 s | 1.39 s | 85,824 B |
-| 100 | 2<sup>32</sup> − 99, 4 | 4.96 s | 519 ms | 3.91 s | 747 ms | 72,472 B |
+| level | *q*, *K* | machine | rule | commit | prove | verify | proof |
+|---|---|---|---|---|---|---|---|
+| 128 | 2<sup>32</sup> − 99, 8 | Genoa | 2.27 s | 516 ms | 6.32 s | 667 ms | 87,560 B |
+| 128 | 2<sup>48</sup> − 59, 4 | Genoa | 2.05 s | 852 ms | 2.89 s | 591 ms | 85,824 B |
+| 100 | 2<sup>32</sup> − 99, 4 | Genoa | 1.76 s | 258 ms | 1.40 s | 291 ms | 72,472 B |
+| 128 | 2<sup>32</sup> − 99, 8 | Milan | 3.46 s | 870 ms | 10.28 s | 1.52 s | 87,560 B |
+| 128 | 2<sup>48</sup> − 59, 4 | Milan | 3.17 s | 1.49 s | 5.82 s | 1.38 s | 85,824 B |
+| 100 | 2<sup>32</sup> − 99, 4 | Milan | 2.73 s | 453 ms | 2.84 s | 726 ms | 72,472 B |
 
 The rule runs once per size and modulus, the tail's matrices included, and in parallel over its
-candidates with more threads. With the tail, proving 2<sup>20</sup> coefficients is faster than
-without it, and verifying slower.
+candidates with more threads. The sumcheck runs several pairs at a time with the processor's
+widest vector instructions (AVX-512 IFMA, AVX2, NEON), chosen at run time, and an opening without
+the tail takes 1.2 to 2.8 times less time than in version 0.2.0 on one thread of the same
+processor. With the tail, proving 2<sup>20</sup> coefficients is faster than without it, and
+verifying slower.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/hachi/docs/performance.md) gives
 every measurement and its method.
 

@@ -19,6 +19,7 @@
 //! and [`sub_base_mod`] select without a branch.
 
 use crate::fqk::{Ext, Fqk};
+use crate::lanes::LaneArith;
 use crate::montgomery::Arith;
 
 /// A product in units of an addition of $\mathbb F_{q^K}$, for the choice of the blocks: a product
@@ -55,6 +56,9 @@ pub struct RangeNodes<const K: usize> {
     one: Ext<K>,
     /// The modulus, for the additions of the nodes and the differences ([`add_mod`]).
     q: u64,
+    /// Whether $\phi$ is the identity, so that the constants are canonical: the nodes of
+    /// [`RangeNodes::values_lanes`].
+    canonical: bool,
 }
 
 /// The working space of [`RangeNodes::values`]: $w_t$, $v_t$, a block's values, its differences,
@@ -66,6 +70,34 @@ pub struct NodeScratch<const K: usize> {
     block: Vec<Ext<K>>,
     diff: Vec<Ext<K>>,
     values: Vec<Ext<K>>,
+}
+
+/// The working space of [`RangeNodes::values_lanes`]: [`NodeScratch`] for the elements `E` of a
+/// [`LaneArith`].
+#[derive(Clone, Debug)]
+pub struct LaneScratch<E> {
+    w: Vec<E>,
+    v: Vec<E>,
+    block: Vec<E>,
+    diff: Vec<E>,
+    values: Vec<E>,
+}
+
+impl<E> LaneScratch<E> {
+    /// $P(w_t)$ from the last [`RangeNodes::values_lanes`], one per node.
+    #[inline(always)]
+    pub fn values(&self) -> &[E] {
+        &self.values
+    }
+}
+
+/// The constants of [`RangeNodes`] in the representation of a [`LaneArith`] (`B`, its
+/// [`LaneArith::Base`]), converted once for the calls of [`RangeNodes::values_lanes`].
+#[derive(Clone, Debug)]
+pub struct LaneConstants<B> {
+    center: B,
+    /// Per block, the constants of its pairs, then those of its single digits.
+    blocks: Vec<(Vec<B>, Vec<B>)>,
 }
 
 impl<const K: usize> NodeScratch<K> {
@@ -134,6 +166,8 @@ impl<const K: usize> RangeNodes<K> {
             nodes,
             one: arith.enter(&field.one()),
             q: field.modulus(),
+            // phi(1) = 1 makes phi the identity: phi(c) = c phi(1) for a base constant.
+            canonical: arith.enter_base(1) == 1,
         }
     }
 
@@ -281,6 +315,174 @@ impl<const K: usize> RangeNodes<K> {
                 *p = arith.settle(p);
             }
         }
+    }
+
+    /// The working space of [`RangeNodes::values_lanes`] with `lanes`.
+    pub fn lane_scratch<A: LaneArith<K>>(&self, lanes: &A) -> LaneScratch<A::Elem> {
+        self.lane_scratch_of(lanes.zero())
+    }
+
+    /// The working space of [`RangeNodes::values_lanes`] for elements of which `zero` is zero.
+    pub fn lane_scratch_of<E: Copy>(&self, zero: E) -> LaneScratch<E> {
+        let degree = self.blocks.iter().map(|b| b.degree).max().unwrap_or(0);
+        LaneScratch {
+            w: vec![zero; self.nodes],
+            v: vec![zero; self.v_nodes],
+            block: vec![zero; self.nodes],
+            diff: vec![zero; degree + 1],
+            values: vec![zero; self.nodes],
+        }
+    }
+
+    /// The constants of these nodes for `lanes` ([`LaneConstants`]). The constants must be
+    /// canonical: nodes made with the field's own arithmetic ([`Fqk`] as `arith`).
+    ///
+    /// # Panics
+    /// If the constants are in another representation.
+    pub fn lane_constants<A: LaneArith<K>>(&self, lanes: &A) -> LaneConstants<A::Base> {
+        assert!(self.canonical, "the nodes of the lanes are canonical");
+        let convert = |cs: &[u64]| cs.iter().map(|c| lanes.base(*c)).collect();
+        LaneConstants {
+            center: lanes.base(self.center),
+            blocks: self
+                .blocks
+                .iter()
+                .map(|b| (convert(&b.pairs), convert(&b.single)))
+                .collect(),
+        }
+    }
+
+    /// [`RangeNodes::values`] for several pairs at once ([`LaneArith`]: the elements of $w$ and
+    /// $dw$ lane by lane): $P(w_t)$ for $t \lt$ `nodes` into the values of `scratch`, each lane the
+    /// value of [`RangeNodes::values`] for that lane's pair, by the same steps (the field's
+    /// identities, so the same elements), with the constants of
+    /// [`RangeNodes::lane_constants`].
+    #[inline(always)]
+    pub fn values_lanes<A: LaneArith<K>>(
+        &self,
+        lanes: &A,
+        constants: &LaneConstants<A::Base>,
+        w: &A::Elem,
+        dw: &A::Elem,
+        scratch: &mut LaneScratch<A::Elem>,
+    ) {
+        let n = self.nodes;
+        let LaneScratch {
+            w: wt,
+            v,
+            block: other,
+            diff,
+            values,
+        } = scratch;
+        if n == 0 {
+            return;
+        }
+        wt[0] = *w;
+        for t in 1..n {
+            wt[t] = lanes.add(&wt[t - 1], dw);
+        }
+        let center = constants.center;
+        for t in 0..self.v_nodes.min(3) {
+            v[t] = lanes.mul(&wt[t], &lanes.sub_base(&wt[t], center));
+        }
+        if self.v_nodes > 3 {
+            let mut d1 = lanes.sub(&v[2], &v[1]);
+            let d2 = lanes.sub(&d1, &lanes.sub(&v[1], &v[0]));
+            for t in 3..self.v_nodes {
+                d1 = lanes.add(&d1, &d2);
+                v[t] = lanes.add(&v[t - 1], &d1);
+            }
+        }
+        if self.blocks.is_empty() {
+            values[..n].fill(lanes.one());
+            return;
+        }
+        for (index, (block, (pairs, single))) in
+            self.blocks.iter().zip(&constants.blocks).enumerate()
+        {
+            let out = if index == 0 {
+                &mut values[..n]
+            } else {
+                &mut other[..n]
+            };
+            for t in 0..block.direct {
+                // v_t exists where a block has pairs (`v_nodes`).
+                let vt = if pairs.is_empty() { None } else { Some(&v[t]) };
+                out[t] = lane_product(lanes, vt, pairs, &wt[t], single);
+            }
+            if block.direct < n {
+                extend_lanes(lanes, out, block.degree, diff);
+            }
+            if index > 0 {
+                for (p, b) in values[..n].iter_mut().zip(&other[..n]) {
+                    *p = lanes.mul(p, b);
+                }
+            }
+        }
+    }
+}
+
+/// The product of the factors $v - a$ for $a$ in `pairs` ($v$ given where there are pairs) and
+/// $w - e$ for $e$ in `single`, in the lanes of a [`LaneArith`], in two chains as [`lazy_product`]
+/// forms them (the factors of even and of odd rank),
+/// reduced products, one for no factors: written as loops over the constants, without an
+/// iterator, so that everything is inlined into the caller's vectorized code.
+#[inline(always)]
+fn lane_product<const K: usize, A: LaneArith<K>>(
+    lanes: &A,
+    v: Option<&A::Elem>,
+    pairs: &[A::Base],
+    w: &A::Elem,
+    single: &[A::Base],
+) -> A::Elem {
+    let count = pairs.len() + single.len();
+    let factor = |i: usize| {
+        if i < pairs.len() {
+            let v = v.expect("v_t where a block has pairs");
+            lanes.sub_base(v, pairs[i])
+        } else {
+            lanes.sub_base(w, single[i - pairs.len()])
+        }
+    };
+    match count {
+        0 => lanes.one(),
+        1 => factor(0),
+        _ => {
+            let (mut even, mut odd) = (factor(0), factor(1));
+            let mut i = 2;
+            while i < count {
+                even = lanes.mul(&even, &factor(i));
+                if i + 1 < count {
+                    odd = lanes.mul(&odd, &factor(i + 1));
+                }
+                i += 2;
+            }
+            lanes.mul(&even, &odd)
+        }
+    }
+}
+
+/// [`extend`] in the lanes of a [`LaneArith`].
+#[inline(always)]
+fn extend_lanes<const K: usize, A: LaneArith<K>>(
+    lanes: &A,
+    values: &mut [A::Elem],
+    degree: usize,
+    diff: &mut [A::Elem],
+) {
+    let d = degree;
+    let diff = &mut diff[..=d];
+    diff.copy_from_slice(&values[..=d]);
+    for k in 1..=d {
+        for i in 0..=d - k {
+            diff[i] = lanes.sub(&diff[i + 1], &diff[i]);
+        }
+    }
+    for y in &mut values[d + 1..] {
+        for i in 1..=d {
+            diff[i] = lanes.add(&diff[i], &diff[i - 1]);
+        }
+        *y = diff[d];
     }
 }
 
@@ -491,6 +693,85 @@ mod tests {
                 assert_eq!(add_mod(&x, &y, q), field.add(&x, &y));
                 assert_eq!(sub_mod(&x, &y, q), field.sub(&x, &y));
                 assert_eq!(sub_base_mod(&x, b, q), field.sub(&x, &field.from_base(b)));
+            }
+        }
+    }
+
+    /// The lanes of [`RangeNodes::values_lanes`] against $P$ from its definition, pair by pair, in
+    /// every number of blocks, for the cases of the scalar test at the moduli that [`LaneField`]
+    /// admits, with lanes of distinct random and boundary pairs.
+    #[test]
+    fn the_lanes_are_the_values_of_their_pairs() {
+        lanes_against_the_definition::<4>();
+        lanes_against_the_definition::<8>();
+    }
+
+    fn lanes_against_the_definition<const WIDTH: usize>() {
+        use crate::lanes::{Doubles, LaneField};
+        for q in [8_388_637u64, 4_294_967_197, 281_474_976_710_597] {
+            let field = Fqk::<K>::new(q).unwrap();
+            let doubles = LaneField::new(&field).unwrap();
+            let lanes = Doubles::<K, WIDTH>(&doubles);
+            let zq = field.zq();
+            let special = [0, 1, q - 1, (q - 1) / 2, q / 3];
+            let mut state = 0x2545_f491_4f6c_dd1du64 ^ q;
+            let mut i = 0usize;
+            let mut ext = || {
+                i += 1;
+                Ext::<K>(core::array::from_fn(|c| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    if i.is_multiple_of(3) {
+                        special[(i / 3 + c) % special.len()]
+                    } else {
+                        state % q
+                    }
+                }))
+            };
+            let hachi: Vec<u64> = (0..8).map(|c: u64| c * (c + 1)).collect();
+            let squares: Vec<u64> = (1..16).map(|c: u64| c * c).collect();
+            let singles: Vec<u64> = [3i64, -5, 0].iter().map(|c| zq.from_i64(*c)).collect();
+            let cases: [(u64, &[u64], &[u64]); 5] = [
+                (q - 1, &hachi, &[]),
+                (0, &squares, &[0]),
+                (0, &squares[..3], &singles),
+                (7, &[], &singles),
+                (0, &[], &[]),
+            ];
+            for (center, pairs, single) in cases {
+                let factors = pairs.len() + single.len();
+                let degree = 2 * pairs.len() + single.len();
+                for nodes in [1usize, 3, degree + 1, degree + 2, 40] {
+                    for count in 1..=factors + 1 {
+                        let plan = RangeNodes::with_blocks(
+                            &field, &field, center, pairs, single, nodes, count,
+                        );
+                        let mut scratch = plan.lane_scratch(&lanes);
+                        let constants = plan.lane_constants(&lanes);
+                        let pairs_of_lanes: Vec<(Ext<K>, Ext<K>)> =
+                            (0..WIDTH).map(|_| (ext(), ext())).collect();
+                        let w = lanes.load(|l| pairs_of_lanes[l].0);
+                        let hi = lanes.load(|l| pairs_of_lanes[l].1);
+                        let dw = lanes.sub(&hi, &w);
+                        plan.values_lanes(&lanes, &constants, &w, &dw, &mut scratch);
+                        for t in 0..nodes {
+                            let got = doubles.store(&scratch.values()[t]);
+                            for (l, (lo, hi)) in pairs_of_lanes.iter().enumerate() {
+                                let step = field.sub(hi, lo);
+                                let mut y = *lo;
+                                for _ in 0..t {
+                                    y = field.add(&y, &step);
+                                }
+                                let want = direct(&field, center, pairs, single, &y);
+                                assert_eq!(
+                                    got[l], want,
+                                    "q {q}, {factors} factors in {count} blocks, {nodes} nodes, t {t}, lane {l}"
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }

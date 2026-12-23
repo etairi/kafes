@@ -11,38 +11,58 @@ Part of the documentation of kafes-simd, whose
 cargo bench -p kafes-simd --bench simd
 ```
 
-| | |
-|---|---|
-| processor | AMD EPYC Milan (`lscpu`: AMD EPYC-Milan Processor), a virtual machine with 128 vCPUs |
-| kernels (`kernels()`) | `x4_avx2` only: the processor has AVX2, not AVX-512 |
-| system | Linux 7.0 (x86-64) |
-| compiler | rustc 1.100.0 with `-C target-cpu=native` (`.cargo/config.toml`), the release profile (fat LTO, one codegen unit) |
-| threads | one, at `nice -n 19` |
-| load | the machine ran other jobs, at a load average of about 126 on its 128 vCPUs |
+on one thread of each of five machines:
 
-A value is criterion's estimate, the middle of its confidence interval, from 100 samples. The
-other jobs share the caches and the memory bus, so the numbers are noisier than on an idle
-machine.
+| | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| processor | AMD EPYC Milan (`lscpu`: AMD EPYC-Milan Processor), a virtual machine with 128 vCPUs | Intel Xeon Platinum 8481C, Google Cloud `c3-standard-8` | AMD EPYC 9B14, Google Cloud `c3d-standard-8` | Google Axion, Google Cloud `c4a-standard-8` | Ampere Altra, Google Cloud `t2a-standard-8` |
+| instructions | AVX2, FMA | AVX-512 with IFMA | AVX-512 with IFMA | NEON, SHA3, SVE2 | NEON |
+| system | Linux 7.0 | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) |
+| compiler | rustc 1.100.0 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 |
+| core | 62, kept free of the machine's other jobs (a load average of about 240 on the others) | 1 of 8 vCPUs, the others idle | 1 of 8 vCPUs, the others idle | 1 of 8 vCPUs, the others idle | 1 of 8 vCPUs, the others idle |
+
+On x86-64 the build is for x86-64-v3 (`.cargo/config.toml`), the release profile (fat LTO, one
+codegen unit), and on AArch64 for the target's baseline. A value is the median of
+criterion's 100 samples (its estimate in `estimates.json`). The kernels of each process
+(`kernels()`, which the bench prints): on the EPYC Milan the four-state AVX2 kernel, on the
+Sapphire Rapids and the Genoa the AVX-512 kernels, on the Neoverse V2 the two-state NEON kernel
+(without the SHA3 instructions, which are slower there), and on the Neoverse N1 none.
 
 ## Results
 
-| benchmark | portable | kernels |
-|---|---|---|
-| Keccak-f\[1600\], one state | 417.8 ns | 417.8 ns (the portable code, see below) |
-| four states | 1.664 µs | 660 ns (AVX2) |
-| eight states | 3.335 µs | 1.300 µs (AVX2, two groups of four) |
-| SHAKE128, one lane, 16 blocks of 168 bytes | 6.846 µs | 6.853 µs |
-| four lanes, 16 blocks each | 26.81 µs | 11.27 µs (AVX2) |
-| eight lanes, 16 blocks each | 53.93 µs | 22.03 µs (AVX2) |
-| `keep_below`, one block | 6.05 ns | 5.84 ns (the portable code: no AVX-512F) |
+| benchmark | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| Keccak-f\[1600\], one state, portable | 443.5 ns | 303.3 ns | 312.7 ns | 515.2 ns | 390.7 ns |
+| one state, with the process's kernels | 442.4 ns | 320.4 ns | 254.7 ns | 515.3 ns | 391.3 ns |
+| four states, portable | 1.712 µs | 1.227 µs | 1.192 µs | 2.060 µs | 1.591 µs |
+| four states, kernels | 953.6 ns | 299.8 ns | 244.9 ns | 885.2 ns | 1.593 µs |
+| eight states, portable | 3.433 µs | 2.458 µs | 2.382 µs | 4.120 µs | 3.167 µs |
+| eight states, kernels | 1.923 µs | 462.1 ns | 489.4 ns | 1.765 µs | 3.169 µs |
+| SHAKE128, one lane, 16 blocks of 168 bytes, portable | 7.005 µs | 4.867 µs | 4.900 µs | 8.316 µs | 6.500 µs |
+| one lane, kernels | 7.024 µs | 4.885 µs | 4.895 µs | 8.315 µs | 6.505 µs |
+| four lanes, 16 blocks each, portable | 27.52 µs | 19.93 µs | 19.45 µs | 33.20 µs | 25.84 µs |
+| four lanes, kernels | 9.662 µs | 4.902 µs | 4.009 µs | 14.39 µs | 25.81 µs |
+| eight lanes, 16 blocks each, portable | 55.13 µs | 40.23 µs | 38.73 µs | 66.39 µs | 51.37 µs |
+| eight lanes, kernels | 19.50 µs | 7.751 µs | 8.291 µs | 28.68 µs | 51.49 µs |
+| `keep_below`, one block, portable | 5.700 ns | 4.100 ns | 3.600 ns | 4.100 ns | 8.700 ns |
+| `keep_below`, AVX-512F where present | 5.700 ns | 4.900 ns | 4.500 ns | 4.200 ns | 8.700 ns |
 
-The AVX2 kernel permutes four states in 2.5 times less time than the portable code takes for
-them one after another. For one state it is slower than the portable code, so
-`keccak_f1600_one` keeps the portable code on processors with AVX2 and without AVX-512VL: the
-transcript and every `ShakePrg` stream run on the portable permutation here. `src/lib.rs` records
-the single-state timings that set this rule: on an EPYC Genoa, 281 ns in the AVX-512VL kernel
-against 540 ns for the portable code, and on an EPYC Milan 872 ns in the AVX2 kernel against
-327 ns.
+**Several states.** The kernels permute eight states 1.8 times faster than the portable code on
+the EPYC Milan (AVX2), 5.3 times on the Sapphire Rapids and 4.9 on the Genoa (AVX-512F), and 2.3
+on the Neoverse V2 (NEON, two states a register), and SHAKE128 of eight lanes 2.8, 5.2, 4.7 and
+2.3 times. On the Neoverse N1 the NEON kernel is slower than the portable code (423 against 399 ns
+a state in the tests' timings), and a process keeps the portable code there. On an Apple M4,
+outside this table, the timings of the tests give 124 ns a state portable, 106 ns with NEON and
+63 ns with the SHA3 instructions, which Apple's processors use.
 
-The AVX-512 kernels (eight states with AVX-512F, four with AVX-512VL, `keep_below` with
-AVX-512F) need a processor with AVX-512, and the numbers above do not cover them.
+**One state.** The transcript and every stream of `ShakePrg` permute one state at a time. The
+AVX-512VL kernel with one state of four is faster than the portable code on the Genoa (255
+against 313 ns) and a little slower on the Sapphire Rapids (320 against 303 ns), and the AVX2 and
+NEON kernels are slower than the portable code for one state, which those processors keep.
+
+**`keep_below`.** The AVX-512F selection took longer than the portable one on both AVX-512
+processors (4.9 against 4.1 ns on the Sapphire Rapids, 4.5 against 3.6 ns on the Genoa), so a
+process does not use it, and the tests still run it.
+
+**`vectorize` and `vectorize_ifma`** run the loops of other crates: their gains are in the
+performance notes of kafes-math and kafes-hachi.

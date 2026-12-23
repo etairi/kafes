@@ -91,21 +91,23 @@ byte formats, the transcript and the expansion of the matrices.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan (AVX2, no AVX-512), with the polynomials of the benchmarks,
-at 128 bits:
+On one thread, with the polynomials of the benchmarks, at 128 bits, on an AMD EPYC Genoa (with
+jali's AVX-512 kernels) and an EPYC Milan (AVX2, no AVX-512):
 
 | degree, *q* | parameters | commit | prove | verify |
 |---|---|---|---|---|
-| 2<sup>16</sup>, 2<sup>32</sup> − 99 | 981 ms | 19.6 ms | 616 ms | 303 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99 | 1.44 s | 209 ms | 1.93 s | 1.02 s |
-| 2<sup>16</sup>, 2<sup>62</sup> − 171 | 1.05 s | 17.0 ms | 654 ms | 283 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 623 ms | 10.1 ms | 223 ms | 114 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 914 ms | 139 ms | 712 ms | 407 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 958 ms | 16.7 ms | 579 ms | 300 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 1.41 s | 201 ms | 1.87 s | 985 ms |
 
 The parameters are the rule's choice, once per length and modulus. jali's LaBRADOR proof and
 its verification take most of the rest. The rule takes the factor of the smallest proof, which
 at 32 bits is not the fastest: there *f* = 3 proves in a quarter less time, with a 20% larger proof
-(`docs/performance.md`). The numbers are those of a build with `-C target-cpu=native`: built for
-baseline x86-64, as a dependency is unless the final build asks for more, committing is 18 times
-slower and proving 2.1 times.
+(`docs/performance.md`). The products of kafes-math choose their vector instructions at run time,
+so committing is as fast in any build, but jali's code outside its AVX-512 kernels proves twice as
+fast built for x86-64-v3 (AVX2, FMA, BMI2) as for baseline x86-64: on a processor without AVX-512,
+build for x86-64-v3 or for the processor.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/performance.md)
 gives every measurement, its method and this comparison.
 

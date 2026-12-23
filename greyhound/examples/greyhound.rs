@@ -42,7 +42,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         return Err("the degree must be at least 2^6".into());
     }
     let len = 1usize << (log_degree - 6);
-    let threads = rayon::current_num_threads();
+    let threads = kafes_math::par::current_num_threads();
     let bits = 64 - q.leading_zeros();
     println!(
         "Greyhound, degree 2^{log_degree} ({len} ring elements), q = {q} ({bits} bits), \

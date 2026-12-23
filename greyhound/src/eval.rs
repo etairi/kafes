@@ -39,8 +39,8 @@ use crate::error::{Error, Result};
 use crate::params::{ATTEMPTS, N, Params};
 use crate::pcs::PublicParams;
 use kafes_math::Poly;
+use kafes_math::par::prelude::*;
 use kafes_transcript::Transcript;
-use rayon::prelude::*;
 
 /// The domain of the transcript.
 pub const TRANSCRIPT_DOMAIN: &[u8] = b"kafes-greyhound/v1";

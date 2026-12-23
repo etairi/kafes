@@ -28,6 +28,18 @@ Part of the documentation of kafes-math, whose
   *q* = 2<sup>32</sup> − 99, 2<sup>52</sup> − 395 and 2<sup>61</sup> − 259 and seven pairs (*d*, *K*).
 * Unit tests of the word arithmetic, the CRT, the FMA transforms, the residue number system, the
   Montgomery forms and the range polynomials (`nodes`), each against a direct computation.
+* **The vector instructions** (unit tests of `fma`): every transform, product and reduction under
+  every choice of `kafes_simd::vectorize` that the processor has (the build's code, AVX2 with FMA,
+  AVX-512) against the build's code, bit for bit, for every prime, every size from 2 to 4096 and
+  every number of lanes, and the tables of the transforms against powers computed one by one.
+* **The lanes** (unit tests of `lanes` and `nodes`): `LaneField` (doubles) and, where the processor
+  has AVX-512 IFMA, `IfmaField` against the field, operation by operation and lane by lane, at the
+  ends of the moduli they admit (from 2<sup>16</sup> to the largest below 2<sup>50</sup>, and the
+  bound of *K* = 8), for *K* = 1, 2, 4, 8, the range polynomial in lanes of 4 and 8 against its
+  definition in every number of blocks, and that `IfmaLanes` and each of its coordinates start on
+  cache lines, in a `Vec` too.
+* **Without the feature `parallel`** (`cargo test -p kafes-math --no-default-features`): the same
+  tests on the calling thread.
 
 The random tests use fixed seeds, so every run checks the same cases.
 

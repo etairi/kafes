@@ -22,16 +22,18 @@ has not been audited.
 
 ## Side channels
 
-None of the arithmetic aims at constant time, and nothing here checks it: assume that its timing
-and memory accesses depend on the values, and that the instructions of the transforms depend on
-the build (`fma`). A prover that runs this arithmetic on secrets, such as the digits of a
-committed polynomial, may leak them to an attacker who can time it. kafes-greyhound documents the
-same for its prover.
+None of the arithmetic aims at constant time, and nothing here checks it: assume that its timing and
+memory accesses depend on the values, and that the instructions of the transforms and the lanes
+depend on the processor (`kafes_simd::vectorize`), which does not depend on the values. A prover
+that runs this arithmetic on secrets, such as the digits of a committed polynomial, may leak them to
+an attacker who can time it. kafes-greyhound documents the same for its prover.
 
 ## No unsafe code
 
 The crate has `#![forbid(unsafe_code)]`. Its vector code comes from the compiler's vectorization
-of safe loops, chosen when the crate is built (`fma::vector_instructions`), not from intrinsics.
+of safe loops, which `kafes_simd::vectorize` compiles for the processor's widest instructions,
+chosen at run time (`fma::vector_instructions`), and from the safe methods of kafes-simd's `Ifma`
+token for the IFMA lanes (`lanes::IfmaField`). The unsafe code of kafes is kafes-simd's.
 
 ## Reporting a vulnerability
 

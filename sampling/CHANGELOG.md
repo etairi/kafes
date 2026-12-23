@@ -3,6 +3,14 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+### Added
+
+- `ShakePrgLanes`: the streams of `ShakePrg::new` for several indices of one seed and domain,
+  squeezed in lockstep by `kafes_simd::Shake128Lanes`, several Keccak-f[1600] states at once:
+  the bytes that `ShakePrg` reads, faster for many streams such as public matrices.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

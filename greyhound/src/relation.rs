@@ -33,8 +33,8 @@ use crate::error::{Error, Result};
 use crate::eval::{FrontProof, FrontWitness, transcript};
 use crate::params::{N, Params};
 use crate::pcs::PublicParams;
+use kafes_math::par::prelude::*;
 use kafes_math::{Poly, Ring};
-use rayon::prelude::*;
 use std::sync::Arc;
 
 /// A term $\langle \varphi, v[o..o + \ell] \rangle$: the vector, the offset $o$ in polynomials

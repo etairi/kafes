@@ -69,7 +69,11 @@ the security levels run at choices that the rules pick.
   `src/commit.rs` and `src/mle.rs`): honest iterations prove and verify, a false next value is
   rejected, the reduction to the next claim is exact, the rejection sampling keeps one attempt in
   *M* and hides the fold, and the optimized kernels (products by blocks, Montgomery's form, split
-  and table-reading provers, the factored rounds) give the results of direct computations.
+  and table-reading provers, the factored rounds) give the results of direct computations. The
+  rounds over the pairs of a row in lanes (doubles in lanes of 2, 4 and 8 under every choice of
+  vector instructions, and AVX-512 IFMA where the processor has it) give the sums of one pair at a
+  time in Montgomery's form, at four moduli from 2<sup>23</sup> to above 2<sup>50</sup> (where the
+  lanes are not taken), with full, partial and empty lanes.
 * **Encodings** (`tests/encodings.rs`, proptest), on eleven honest openings (polynomials over
   𝔽<sub>*q*<sup>*K*</sup></sub> with 0, 1 and 2 iterations at 24, 34 and 63 bits, over ℤ<sub>*q*</sub>,
   vectors, and masked ones) and two schemes with a tail:
@@ -96,6 +100,8 @@ the security levels run at choices that the rules pick.
   `tests/merged.rs`): the SHA-256 of the commitments' and proofs' words at fixed inputs. These are
   regression values of this implementation, not independent known answers.
 * The README's examples, as doctests.
+* **Without the feature `parallel`** (`cargo test -p kafes-hachi --no-default-features --features
+  greyhound`): the same tests on the calling thread, the pinned outputs included.
 
 ## Fuzzing
 

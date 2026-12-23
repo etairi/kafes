@@ -601,7 +601,6 @@ dependencies = [
  "kafes-transcript",
  "proptest",
  "rand",
- "rayon",
  "sha2",
  "thiserror",
 ]
@@ -614,11 +613,11 @@ dependencies = [
  "kafes-greyhound",
  "kafes-math",
  "kafes-sampling",
+ "kafes-simd",
  "kafes-transcript",
  "num-bigint",
  "proptest",
  "rand",
- "rayon",
  "sha2",
  "thiserror",
 ]
@@ -629,6 +628,7 @@ version = "0.1.1"
 dependencies = [
  "criterion",
  "crypto-bigint",
+ "kafes-simd",
  "num-bigint",
  "rand",
  "rand_chacha",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-simd"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "keccak",

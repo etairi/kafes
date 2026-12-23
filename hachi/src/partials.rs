@@ -98,8 +98,8 @@ use crate::fs::Fs;
 use crate::mle::{eq_table, interpolate};
 use crate::table::{DigitTable, ResidueTable};
 use crate::{Error, Result};
+use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
-use rayon::prelude::*;
 
 /// The transcript labels of one run of the batching sumcheck. The same gadget binds the partial
 /// evaluations of a multilinear input ([`INPUT_LABELS`], `pcs`) and of every iteration's next

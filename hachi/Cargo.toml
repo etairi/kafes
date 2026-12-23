@@ -30,19 +30,22 @@ targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
 
 [features]
-default = ["greyhound"]
+default = ["greyhound", "parallel"]
 # Greyhound with LaBRADOR as the tail of the openings (`greyhound_tail`), from kafes-greyhound.
 greyhound = ["dep:kafes-greyhound"]
+# Rayon's threads for the commitments, openings and verification (and the tail's, with
+# `greyhound`). Without it everything runs on the calling thread, with the same results.
+parallel = ["kafes-math/parallel", "kafes-greyhound?/parallel"]
 
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
+kafes-simd.workspace = true
 kafes-transcript.workspace = true
 kafes-greyhound = { workspace = true, optional = true }
 # Exact comparisons of the security levels (the challenge sets' sizes, q^K, the Module-SIS table).
 num-bigint.workspace = true
 rand.workspace = true
-rayon.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

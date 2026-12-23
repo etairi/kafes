@@ -28,15 +28,22 @@
 //!
 //! **Instructions.** [`f64::mul_add`] and [`f64::round_ties_even`] are exact on every target, so
 //! nothing above depends on vectorization or on the machine: the instructions only decide the
-//! speed. Where a build has no fused instructions, which is x86-64 without `target-cpu`, each one
-//! is a library call; `.cargo/config.toml` builds for the CPU of the building machine, and
-//! [`vector_instructions`] tells what a build has.
+//! speed. The transforms, products and reductions are `#[inline(always)]` bodies that
+//! [`crate::rns`] runs inside its computations of [`kafes_simd::vectorize`] (each with its lifts,
+//! layouts and CRT), which compiles them for AVX-512, or AVX2 with FMA, when the processor has
+//! them, chosen at run time: every choice gives the same doubles, which the tests compare through
+//! the dispatching methods of the tests. The build's own code runs otherwise (`KAFES_SCALAR`, a
+//! processor without AVX2): on x86-64 without `target-cpu`, its fused operations are library
+//! calls, and on AArch64 NEON vectorizes it. [`vector_instructions`] tells which instructions a
+//! process uses.
 
 use crate::{
-    arith::pow_mod,
+    arith::{pow_mod, powers},
     error::{Error, Result},
     ntt::root_of_unity,
 };
+#[cfg(test)]
+use kafes_simd::{Kernels, Vectorize};
 
 /// The primes of the transforms, in descending order, each with a primitive $2^{13}$-th root of
 /// unity, as [`crate::ntt::NTT_PRIMES`]: the three largest primes below $2^{50}$ with
@@ -54,8 +61,20 @@ pub const FMA_PRIMES: [(u64, u64); 3] = [
 /// fills a vector of 512 bits, and the loops of narrower vectors run several times.
 pub const LANES: usize = 8;
 
-/// The vector instructions this build was compiled for, to record with measurements.
+/// The vector instructions of the transforms in this process, to record with measurements: those
+/// that [`kafes_simd::vectorize`] compiles them for (`"avx512"`, `"avx2+fma"`), else those of the
+/// build ([`build_instructions`]).
 pub fn vector_instructions() -> &'static str {
+    match kafes_simd::kernels().vector_instructions() {
+        "build" => build_instructions(),
+        chosen => chosen,
+    }
+}
+
+/// The vector instructions this build was compiled for: those of the transforms where
+/// [`kafes_simd::vectorize`] chooses no others (`KAFES_SCALAR`, or a processor without AVX2 and
+/// FMA).
+pub fn build_instructions() -> &'static str {
     if cfg!(target_feature = "avx512f") {
         "avx512"
     } else if cfg!(all(target_feature = "avx2", target_feature = "fma")) {
@@ -139,12 +158,11 @@ impl FmaPlan {
             (w as f64, w as f64 / p)
         };
         let bits = d.trailing_zeros();
+        // psi^rev(i): the powers of the base once, in order, read in bit-reversed order.
         let twiddles = |base: u64| -> Vec<(f64, f64)> {
+            let powers = powers(base, d, prime);
             (0..d)
-                .map(|i| {
-                    let reversed = (i as u32).reverse_bits() >> (32 - bits);
-                    centered(pow_mod(base, u64::from(reversed), prime))
-                })
+                .map(|i| centered(powers[((i as u32).reverse_bits() >> (32 - bits)) as usize]))
                 .collect()
         };
         Ok(Self {
@@ -187,14 +205,26 @@ impl FmaPlan {
     }
 
     /// `a` as residues in $[0, p)$, for doubles of absolute value below $p$.
+    #[inline(always)]
     pub(crate) fn residues(&self, a: &[f64]) -> Vec<u64> {
-        a.iter()
-            .map(|x| {
-                let r = *x as i64;
-                let shifted = r.wrapping_add(self.prime as i64);
-                core::hint::select_unpredictable(r < 0, shifted, r) as u64
-            })
-            .collect()
+        let mut out = vec![0u64; a.len()];
+        for (o, x) in out.iter_mut().zip(a) {
+            *o = self.residue(*x);
+        }
+        out
+    }
+
+    /// [`FmaPlan::forward_body`] with the vector instructions of this process (for the tests).
+    #[cfg(test)]
+    pub(crate) fn forward(&self, a: &mut [f64], lanes: usize) {
+        self.forward_with(kafes_simd::kernels(), a, lanes);
+    }
+
+    /// [`FmaPlan::forward_body`] compiled for the vector instructions of `kernels`
+    /// ([`kafes_simd::vectorize_with`]): the same doubles for every choice.
+    #[cfg(test)]
+    pub(crate) fn forward_with(&self, kernels: Kernels, a: &mut [f64], lanes: usize) {
+        kafes_simd::vectorize_with(kernels, Forward(self, a, lanes));
     }
 
     /// The forward transform of the `lanes` polynomials of `a`, side by side (module
@@ -209,7 +239,8 @@ impl FmaPlan {
     ///
     /// # Panics
     /// If `a` does not have $d$ doubles per lane.
-    pub(crate) fn forward(&self, a: &mut [f64], lanes: usize) {
+    #[inline(always)]
+    pub(crate) fn forward_body(&self, a: &mut [f64], lanes: usize) {
         assert_eq!(a.len(), self.d * lanes);
         let (p, p_inverse) = (self.p, self.p_inverse);
         let (mut half, mut blocks, mut stage) = (self.d, 1, 0);
@@ -262,19 +293,33 @@ impl FmaPlan {
         debug_assert_eq!(1usize << stage, self.d);
     }
 
-    /// The inverse of [`FmaPlan::forward`] of one polynomial, in place, for $d$ integers of
+    /// [`FmaPlan::inverse_body`] with the vector instructions of this process (for the tests).
+    #[cfg(test)]
+    pub(crate) fn inverse(&self, a: &mut [f64]) {
+        self.inverse_with(kafes_simd::kernels(), a);
+    }
+
+    /// [`FmaPlan::inverse_body`] compiled for the vector instructions of `kernels`: the same doubles
+    /// for every choice.
+    #[cfg(test)]
+    pub(crate) fn inverse_with(&self, kernels: Kernels, a: &mut [f64]) {
+        kafes_simd::vectorize_with(kernels, Inverse(self, a));
+    }
+
+    /// The inverse of [`FmaPlan::forward_body`] of one polynomial, in place, for $d$ integers of
     /// absolute value at most $8p$; the results have absolute value at most $0.51 p$.
     ///
-    /// Two stages per pass while two remain, as in [`FmaPlan::forward`]: the operations of
+    /// Two stages per pass while two remain, as in [`FmaPlan::forward_body`]: the operations of
     /// the stage-by-stage inverse (`inverse_levelwise`, kept in the tests) on every entry in the
     /// same order, the same doubles.
     ///
     /// # Panics
     /// If `a` does not have $d$ doubles.
-    pub(crate) fn inverse(&self, a: &mut [f64]) {
+    #[inline(always)]
+    pub(crate) fn inverse_body(&self, a: &mut [f64]) {
         assert_eq!(a.len(), self.d);
         let (p, p_inverse) = (self.p, self.p_inverse);
-        self.reduce(a);
+        self.reduce_body(a);
         let (mut half, mut blocks) = (1, self.d / 2);
         while blocks >= 2 {
             // Stage s (blocks of 2 half entries, twiddles tw0) and stage s + 1 (blocks of 4 half
@@ -349,7 +394,7 @@ impl FmaPlan {
         }
     }
 
-    /// The inverse of [`FmaPlan::forward`] of one polynomial, in place, for $d$ integers of
+    /// The inverse of [`FmaPlan::forward_body`] of one polynomial, in place, for $d$ integers of
     /// absolute value at most $8p$; the results have absolute value at most $0.51 p$.
     ///
     /// # Panics
@@ -383,20 +428,106 @@ impl FmaPlan {
         }
     }
 
-    /// `acc` $\gets$ `acc` $+ xy$ coefficientwise, for $x$ and $y$ from [`FmaPlan::forward`].
+    /// [`FmaPlan::mac_body`] with the vector instructions of this process (for the tests).
+    #[cfg(test)]
     pub(crate) fn mac(&self, acc: &mut [f64], x: &[f64], y: &[f64]) {
+        self.mac_with(kafes_simd::kernels(), acc, x, y);
+    }
+
+    /// [`FmaPlan::mac_body`] compiled for the vector instructions of `kernels`: the same doubles for
+    /// every choice.
+    #[cfg(test)]
+    pub(crate) fn mac_with(&self, kernels: Kernels, acc: &mut [f64], x: &[f64], y: &[f64]) {
+        kafes_simd::vectorize_with(kernels, Mac(self, acc, x, y));
+    }
+
+    /// `acc` $\gets$ `acc` $+ xy$ coefficientwise, for $x$ and $y$ from [`FmaPlan::forward_body`].
+    #[inline(always)]
+    pub(crate) fn mac_body(&self, acc: &mut [f64], x: &[f64], y: &[f64]) {
         let (p, p_inverse) = (self.p, self.p_inverse);
         for ((acc, x), y) in acc.iter_mut().zip(x).zip(y) {
             *acc += mul_residues(*x, *y, p, p_inverse);
         }
     }
 
-    /// [`reduce`] of every entry of `a`, integers of absolute value at most $8p$.
+    /// [`FmaPlan::reduce_body`] with the vector instructions of this process (for the tests).
+    #[cfg(test)]
     pub(crate) fn reduce(&self, a: &mut [f64]) {
+        self.reduce_with(kafes_simd::kernels(), a);
+    }
+
+    /// [`FmaPlan::reduce_body`] compiled for the vector instructions of `kernels`: the same doubles
+    /// for every choice.
+    #[cfg(test)]
+    pub(crate) fn reduce_with(&self, kernels: Kernels, a: &mut [f64]) {
+        kafes_simd::vectorize_with(kernels, Reduce(self, a));
+    }
+
+    /// [`reduce`] of every entry of `a`, integers of absolute value at most $8p$.
+    #[inline(always)]
+    pub(crate) fn reduce_body(&self, a: &mut [f64]) {
         let (p, p_inverse) = (self.p, self.p_inverse);
         for x in a {
             *x = reduce(*x, p, p_inverse);
         }
+    }
+}
+
+/// The loops of [`FmaPlan::forward_body`] as a computation of [`kafes_simd::vectorize`]: the plan, the
+/// doubles and the number of lanes.
+#[cfg(test)]
+struct Forward<'a>(&'a FmaPlan, &'a mut [f64], usize);
+
+#[cfg(test)]
+impl Vectorize for Forward<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.forward_body(self.1, self.2);
+    }
+}
+
+/// The loops of [`FmaPlan::inverse_body`] as a computation of [`kafes_simd::vectorize`].
+#[cfg(test)]
+struct Inverse<'a>(&'a FmaPlan, &'a mut [f64]);
+
+#[cfg(test)]
+impl Vectorize for Inverse<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.inverse_body(self.1);
+    }
+}
+
+/// The loop of [`FmaPlan::mac_body`] as a computation of [`kafes_simd::vectorize`]: the plan, the
+/// accumulator and the two factors.
+#[cfg(test)]
+struct Mac<'a>(&'a FmaPlan, &'a mut [f64], &'a [f64], &'a [f64]);
+
+#[cfg(test)]
+impl Vectorize for Mac<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.mac_body(self.1, self.2, self.3);
+    }
+}
+
+/// The loop of [`FmaPlan::reduce_body`] as a computation of [`kafes_simd::vectorize`].
+#[cfg(test)]
+struct Reduce<'a>(&'a FmaPlan, &'a mut [f64]);
+
+#[cfg(test)]
+impl Vectorize for Reduce<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.reduce_body(self.1);
     }
 }
 
@@ -767,6 +898,85 @@ mod tests {
                         bits(&staged),
                         "inverse p {p} d {d} case {case}"
                     );
+                }
+            }
+        }
+    }
+
+    /// Each operation compiled for every choice of [`kafes_simd::vectorize_with`] (the build's
+    /// code, AVX2 with FMA, AVX-512, each where the processor has it) against the build's code:
+    /// the same doubles, bit for bit, for every prime, every degree from 2 to 4096 and every
+    /// number of lanes, at the extremes of the inputs' ranges and at random inputs.
+    #[test]
+    fn every_choice_of_instructions_gives_the_same_doubles() {
+        let mut rng = SplitMix(31);
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let build = kafes_simd::Kernels::PORTABLE;
+        for index in 0..FMA_PRIMES.len() {
+            for bits_d in 1..=12 {
+                let d = 1usize << bits_d;
+                let plan = FmaPlan::new(index, d).unwrap();
+                let (p, pf) = (plan.prime, plan.p);
+                let below = |rng: &mut SplitMix, top: f64| {
+                    let span = (2.0 * top) as u64 + 1;
+                    (rng.next() % span) as f64 - top
+                };
+                for lanes in [1, 3, LANES] {
+                    let top = pf - 1.0;
+                    let a: Vec<f64> = (0..d * lanes)
+                        .map(|j| match j % 4 {
+                            0 => top,
+                            1 => -top,
+                            _ => below(&mut rng, top),
+                        })
+                        .collect();
+                    let mut want = a.clone();
+                    plan.forward_with(build, &mut want, lanes);
+                    for choice in kafes_simd::vectorize_choices() {
+                        let mut got = a.clone();
+                        plan.forward_with(choice, &mut got, lanes);
+                        assert_eq!(bits(&got), bits(&want), "forward p {p} d {d} {choice:?}");
+                    }
+                }
+                let top = 8.0 * pf;
+                let a: Vec<f64> = (0..d).map(|_| below(&mut rng, top)).collect();
+                let x: Vec<f64> = (0..d).map(|_| below(&mut rng, 0.51 * pf)).collect();
+                let y: Vec<f64> = (0..d).map(|_| below(&mut rng, 0.51 * pf)).collect();
+                let acc: Vec<f64> = (0..d).map(|_| below(&mut rng, 0.51 * pf)).collect();
+                let (mut inv, mut red, mut mac) = (a.clone(), a.clone(), acc.clone());
+                plan.inverse_with(build, &mut inv);
+                plan.reduce_with(build, &mut red);
+                plan.mac_with(build, &mut mac, &x, &y);
+                for choice in kafes_simd::vectorize_choices() {
+                    let (mut i, mut r, mut m) = (a.clone(), a.clone(), acc.clone());
+                    plan.inverse_with(choice, &mut i);
+                    plan.reduce_with(choice, &mut r);
+                    plan.mac_with(choice, &mut m, &x, &y);
+                    assert_eq!(bits(&i), bits(&inv), "inverse p {p} d {d} {choice:?}");
+                    assert_eq!(bits(&r), bits(&red), "reduce p {p} d {d} {choice:?}");
+                    assert_eq!(bits(&m), bits(&mac), "mac p {p} d {d} {choice:?}");
+                }
+            }
+        }
+    }
+
+    /// The twiddles from the powers of [`powers`] are those of [`pow_mod`], entry by entry.
+    #[test]
+    fn the_twiddles_are_the_powers_in_bit_reversed_order() {
+        for (index, (prime, _)) in FMA_PRIMES.iter().enumerate() {
+            for d in [2usize, 64, 4096] {
+                let plan = FmaPlan::new(index, d).unwrap();
+                let psi = root_of_unity(*prime, FMA_PRIMES[index].1, d);
+                let bits = d.trailing_zeros();
+                for (i, (twiddle, _)) in plan.forward_twiddles.iter().enumerate() {
+                    let reversed = (i as u32).reverse_bits() >> (32 - bits);
+                    let w = pow_mod(psi, u64::from(reversed), *prime);
+                    let w = if w > prime / 2 {
+                        w as i64 - *prime as i64
+                    } else {
+                        w as i64
+                    };
+                    assert_eq!(*twiddle, w as f64, "p {prime} d {d} i {i}");
                 }
             }
         }

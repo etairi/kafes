@@ -50,6 +50,10 @@ fn polynomial(log_degree: u32, q: u64) -> Vec<u64> {
 }
 
 fn greyhound(c: &mut Criterion) {
+    eprintln!(
+        "vector instructions of kafes-math in this process: {}",
+        kafes_math::fma::vector_instructions()
+    );
     let mut group = c.benchmark_group("greyhound");
     group.sample_size(10);
     group.measurement_time(Duration::from_secs(20));

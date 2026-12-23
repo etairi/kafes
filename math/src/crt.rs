@@ -179,7 +179,7 @@ impl SmallCrt {
 
     /// [`SmallCrt::reconstruct`] of coefficient `j` of residue vectors `residues[i]`, one per
     /// prime.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn reconstruct_column(&self, residues: &[Vec<u64>], j: usize) -> u64 {
         debug_assert_eq!(residues.len(), self.garner.primes.len());
         self.reconstruct_with(|i| residues[i][j])

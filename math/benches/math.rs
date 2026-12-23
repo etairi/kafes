@@ -18,7 +18,7 @@
 //!
 //! `bits` is that of the modulus: $q = 2^{32} - 99$ or $2^{62} - 171$, primes $\equiv 5 \pmod 8$.
 //! The products run on the transforms of [`kafes_math::fma`], whose instructions are those the
-//! build targets ([`kafes_math::fma::vector_instructions`], printed first). Every input comes
+//! process uses ([`kafes_math::fma::vector_instructions`], printed first). Every input comes
 //! from a fixed generator, so every run measures the same work.
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
@@ -66,7 +66,7 @@ impl Words {
 
 fn ring(c: &mut Criterion) {
     eprintln!(
-        "vector instructions of this build: {}",
+        "vector instructions of the transforms in this process: {}",
         kafes_math::fma::vector_instructions()
     );
     let mut group = c.benchmark_group("ring");

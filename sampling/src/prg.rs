@@ -9,7 +9,7 @@
 // src/rand/key.rs (`derive_key`).
 
 use core::convert::Infallible;
-use kafes_simd::{Shake128, Shake128Reader};
+use kafes_simd::{Shake128, Shake128Lanes, Shake128Reader};
 use rand::{TryCryptoRng, TryRng};
 
 /// Version tag, the first framed field of every PRG input.
@@ -90,6 +90,57 @@ impl ShakePrg {
             self.used += n;
             filled += n;
         }
+    }
+}
+
+/// The streams of [`ShakePrg::new`]`(seed, domain, index)` for several indices of one seed and
+/// domain, squeezed in lockstep by [`Shake128Lanes`], several Keccak-f\[1600\] states at once
+/// with the vector kernels where the processor has them: block $i$ of lane $l$ is bytes $168 i$ to
+/// $168 i + 167$ of the stream of index $l$, the bytes that [`ShakePrg`] reads. For callers that
+/// read many streams of the same length, such as public matrices.
+pub struct ShakePrgLanes {
+    lanes: Shake128Lanes,
+    count: usize,
+}
+
+impl ShakePrgLanes {
+    /// The size of a block, the rate of SHAKE128.
+    pub const BLOCK: usize = SHAKE128_RATE;
+
+    /// The streams of `(seed, domain, index)` for each of `indices`, in order.
+    pub fn new(seed: &[u8; 32], domain: &[u8], indices: &[u64]) -> Self {
+        let messages: Vec<Vec<u8>> = indices
+            .iter()
+            .map(|index| stream_message(seed, domain, *index))
+            .collect();
+        let refs: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
+        // The messages have one length: the seed and domain are shared and an index is 8 bytes.
+        Self {
+            lanes: Shake128Lanes::new(&refs),
+            count: indices.len(),
+        }
+    }
+
+    /// The number of streams.
+    pub fn lanes(&self) -> usize {
+        self.count
+    }
+
+    /// The next block of every stream, lane $l$ into `blocks[l]`.
+    ///
+    /// # Panics
+    /// Unless `blocks` has one block per stream.
+    pub fn squeeze(&mut self, blocks: &mut [[u8; SHAKE128_RATE]]) {
+        assert_eq!(blocks.len(), self.count, "one block per stream");
+        self.lanes.squeeze(blocks);
+    }
+}
+
+impl core::fmt::Debug for ShakePrgLanes {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ShakePrgLanes")
+            .field("lanes", &self.count)
+            .finish_non_exhaustive()
     }
 }
 

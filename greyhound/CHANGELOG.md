@@ -3,6 +3,22 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Parameters, commitments and proofs are those of 0.2.1, byte for byte.
+
+### Added
+
+- The feature `parallel`, on by default: Rayon's threads here and in jali's LaBRADOR (jali's own
+  `parallel`). Without it everything runs on the calling thread, with the same results.
+
+### Changed
+
+- The public matrices read the streams of their blocks eight at a time in lockstep
+  (`kafes_sampling::ShakePrgLanes`), with the vector kernels of kafes-simd: the same entries.
+- The arithmetic of kafes-math runs with the processor's widest vector instructions, chosen at
+  run time, so a build without `-C target-cpu=native` is no longer slower.
+
 ## [0.2.1] - 2026-12-23
 
 Version 0.2.1 adds parameters of degree 8 to the tail. Parameters, commitments and proofs of

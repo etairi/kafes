@@ -29,8 +29,8 @@ use crate::tail::{TailClaim, TailMode, TailOpening, TailProverClaim};
 use crate::{Error, Result, Tail};
 use kafes_greyhound::{Claim, ProverClaim, TailParams, TailSizes};
 use kafes_math::Fqk;
+use kafes_math::par::prelude::*;
 use kafes_transcript::Transcript;
-use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 

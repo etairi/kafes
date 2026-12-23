@@ -25,6 +25,7 @@
 //! pool, and forward transforms take up to [`LANES`] polynomials at a time. The results are exact,
 //! so they depend on neither.
 
+use crate::par::prelude::*;
 use crate::{
     arith::{add_mod, reduce},
     crt::SmallCrt,
@@ -35,7 +36,7 @@ use crate::{
 use core::hint::select_unpredictable;
 use core::ops::Range;
 use crypto_bigint::{U64, U576};
-use rayon::prelude::*;
+use kafes_simd::Vectorize;
 
 /// The number of products accumulated in the NTT domain before one CRT reconstruction (jali,
 /// `src/params/moduli.rs`).
@@ -64,7 +65,7 @@ const LAZY_SUMS: usize = 8;
 
 /// Writes the `lanes` entries `entry(l)`, at most $n$ values each (the others zero), into `out`
 /// side by side, mapped by `f`: value $j$ of entry $l$ at $j \cdot \mathrm{lanes} + l$, the
-/// layout of the forward transforms ([`FmaPlan::forward`]). With [`LANES`] full entries and $n$ a
+/// layout of the forward transforms ([`FmaPlan::forward_body`]). With [`LANES`] full entries and $n$ a
 /// multiple of it, by blocks of [`LANES`] values of every entry, each read as one run and written
 /// into [`LANES`] consecutive positions of each of [`LANES`] consecutive rows, in place of a pass
 /// over `out` per entry with a stride: the same values in the same places.
@@ -253,6 +254,13 @@ impl Plan {
     /// `batch` (read modulo $q$, at most $n$ coefficients, the others zero), at most [`LANES`],
     /// transformed into the NTT form, for the first `primes` primes.
     fn forward_batch<A: AsRef<[u64]>>(&self, batch: &[A], primes: usize) -> Vec<Residues> {
+        kafes_simd::vectorize(ForwardBatch(self, batch, primes))
+    }
+
+    /// The body of [`Plan::forward_batch`], compiled by [`kafes_simd::vectorize`] with the
+    /// transforms' bodies inlined.
+    #[inline(always)]
+    fn forward_batch_body<A: AsRef<[u64]>>(&self, batch: &[A], primes: usize) -> Vec<Residues> {
         let lanes = batch.len();
         debug_assert!((1..=LANES).contains(&lanes));
         let n = self.n;
@@ -272,7 +280,10 @@ impl Plan {
             },
         );
         // A centered value below a prime is its own residue, so one pass serves those primes.
-        let doubles: Vec<f64> = centered.iter().map(|c| *c as f64).collect();
+        let mut doubles = vec![0f64; centered.len()];
+        for (d, c) in doubles.iter_mut().zip(&centered) {
+            *d = *c as f64;
+        }
         let mut buffer = vec![0f64; n * lanes];
         for plan in &self.plans[..primes] {
             if self.half_q < plan.modulus() {
@@ -282,7 +293,7 @@ impl Plan {
                     *slot = plan.lift(*c);
                 }
             }
-            plan.forward(&mut buffer, lanes);
+            plan.forward_body(&mut buffer, lanes);
             let mut lane_values: Vec<Vec<f64>> = (0..lanes).map(|_| vec![0f64; n]).collect();
             from_lanes(&buffer, n, &mut lane_values);
             for (residues, values) in out.iter_mut().zip(lane_values) {
@@ -308,13 +319,19 @@ impl Plan {
 
     /// `acc += x * y` in the NTT domain.
     fn mac(&self, acc: &mut Accumulator, x: &Residues, y: &Residues) {
+        kafes_simd::vectorize(Mac(self, acc, x, y));
+    }
+
+    /// The body of [`Plan::mac`].
+    #[inline(always)]
+    fn mac_body(&self, acc: &mut Accumulator, x: &Residues, y: &Residues) {
         for (((values, x), y), plan) in acc.values.iter_mut().zip(x).zip(y).zip(&self.plans) {
-            plan.mac(values, x, y);
+            plan.mac_body(values, x, y);
         }
         acc.pending += 1;
         if acc.pending == LAZY_SUMS {
             for (values, plan) in acc.values.iter_mut().zip(&self.plans) {
-                plan.reduce(values);
+                plan.reduce_body(values);
             }
             acc.pending = 0;
         }
@@ -323,24 +340,30 @@ impl Plan {
     /// The products of one piece of a sum of `len` products on the Rayon pool: a piece costs one
     /// inverse transform and one CRT, so a few pieces per thread, at most [`NADDS`] products.
     fn piece(len: usize) -> usize {
-        (len / (4 * rayon::current_num_threads())).clamp(16, NADDS)
+        (len / (4 * crate::par::current_num_threads())).clamp(16, NADDS)
     }
 
     /// The accumulator back from the NTT domain, modulo $q$.
-    fn flushed(&self, mut acc: Accumulator) -> Vec<u64> {
-        let residues: Vec<Vec<u64>> = acc
-            .values
-            .iter_mut()
-            .zip(&self.plans)
-            .map(|(values, plan)| {
-                plan.inverse(values);
-                plan.residues(values)
-            })
-            .collect();
+    fn flushed(&self, acc: Accumulator) -> Vec<u64> {
+        kafes_simd::vectorize(Flushed(self, acc))
+    }
+
+    /// The body of [`Plan::flushed`].
+    #[inline(always)]
+    fn flushed_body(&self, mut acc: Accumulator) -> Vec<u64> {
+        // Loops, not closures given to `collect`: a closure inside a function that is not inlined
+        // would be compiled outside the instructions of `vectorize`.
+        let mut residues: Vec<Vec<u64>> = Vec::with_capacity(acc.values.len());
+        for (values, plan) in acc.values.iter_mut().zip(&self.plans) {
+            plan.inverse_body(values);
+            residues.push(plan.residues(values));
+        }
         let crt = &self.crts[residues.len() - 1];
-        (0..self.n)
-            .map(|j| crt.reconstruct_column(&residues, j))
-            .collect()
+        let mut out = vec![0u64; self.n];
+        for (j, o) in out.iter_mut().enumerate() {
+            *o = crt.reconstruct_column(&residues, j);
+        }
+        out
     }
 
     /// $x + y$ coefficientwise, modulo $q$.
@@ -693,6 +716,31 @@ impl Plan {
         transformed: &mut [f64],
         k: usize,
     ) {
+        kafes_simd::vectorize(TransformLanes {
+            plan: self,
+            batch,
+            bound,
+            primes,
+            buffer,
+            doubles,
+            transformed,
+            k,
+        });
+    }
+
+    /// The body of [`Plan::transform_lanes`].
+    #[allow(clippy::too_many_arguments)] // as `transform_lanes`
+    #[inline(always)]
+    fn transform_lanes_body(
+        &self,
+        batch: &[i64],
+        bound: u64,
+        primes: usize,
+        buffer: &mut [f64],
+        doubles: &mut [f64],
+        transformed: &mut [f64],
+        k: usize,
+    ) {
         let n = self.n;
         let lanes = batch.len() / n;
         let entry = |l: usize| &batch[l * n..][..n];
@@ -708,7 +756,7 @@ impl Plan {
             } else {
                 to_lanes(buffer, n, lanes, entry, 0.0, |c| plan.lift(c));
             }
-            plan.forward(buffer, lanes);
+            plan.forward_body(buffer, lanes);
             let first = (k * primes + p) * n;
             let mut outs: Vec<&mut [f64]> = transformed[first..]
                 .chunks_mut(primes * n)
@@ -720,14 +768,20 @@ impl Plan {
 
     /// [`Plan::mac`] with `y` given as the residues of its primes side by side, $n$ each.
     fn mac_flat(&self, acc: &mut Accumulator, x: &Residues, y: &[f64]) {
+        kafes_simd::vectorize(MacFlat(self, acc, x, y));
+    }
+
+    /// The body of [`Plan::mac_flat`].
+    #[inline(always)]
+    fn mac_flat_body(&self, acc: &mut Accumulator, x: &Residues, y: &[f64]) {
         let n = self.n;
         for (p, ((values, x), plan)) in acc.values.iter_mut().zip(x).zip(&self.plans).enumerate() {
-            plan.mac(values, x, &y[p * n..][..n]);
+            plan.mac_body(values, x, &y[p * n..][..n]);
         }
         acc.pending += 1;
         if acc.pending == LAZY_SUMS {
             for (values, plan) in acc.values.iter_mut().zip(&self.plans) {
-                plan.reduce(values);
+                plan.reduce_body(values);
             }
             acc.pending = 0;
         }
@@ -736,8 +790,14 @@ impl Plan {
     /// Adds the value of `acc` modulo $q$ to `out`, as [`Plan::flushed`] forms it (the inverse
     /// transforms, then the CRT of each coefficient), and clears `acc`.
     fn flush_into(&self, acc: &mut Accumulator, out: &mut [u64]) {
+        kafes_simd::vectorize(FlushInto(self, acc, out));
+    }
+
+    /// The body of [`Plan::flush_into`].
+    #[inline(always)]
+    fn flush_into_body(&self, acc: &mut Accumulator, out: &mut [u64]) {
         for (values, plan) in acc.values.iter_mut().zip(&self.plans) {
-            plan.inverse(values);
+            plan.inverse_body(values);
         }
         let crt = &self.crts[acc.values.len() - 1];
         for (j, o) in out.iter_mut().enumerate() {
@@ -814,6 +874,98 @@ impl Plan {
                     .reduce(|| vec![0; self.n], |x, y| self.sum(x, &y))
             })
             .collect())
+    }
+}
+
+/// The helpers of [`Plan`] as computations of [`kafes_simd::vectorize`]: each runs its body, with
+/// the bodies of the transforms (`crate::fma`) inlined, so that the lifts, layouts, products,
+/// reductions and the CRT around the transforms are compiled for the processor's widest vector
+/// instructions too. The same results for every choice.
+struct ForwardBatch<'a, A>(&'a Plan, &'a [A], usize);
+
+impl<A: AsRef<[u64]>> Vectorize for ForwardBatch<'_, A> {
+    type Output = Vec<Residues>;
+
+    #[inline(always)]
+    fn run(self) -> Vec<Residues> {
+        self.0.forward_batch_body(self.1, self.2)
+    }
+}
+
+/// [`Plan::mac`] as a computation of [`kafes_simd::vectorize`].
+struct Mac<'a>(&'a Plan, &'a mut Accumulator, &'a Residues, &'a Residues);
+
+impl Vectorize for Mac<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.mac_body(self.1, self.2, self.3);
+    }
+}
+
+/// [`Plan::mac_flat`] as a computation of [`kafes_simd::vectorize`].
+struct MacFlat<'a>(&'a Plan, &'a mut Accumulator, &'a Residues, &'a [f64]);
+
+impl Vectorize for MacFlat<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.mac_flat_body(self.1, self.2, self.3);
+    }
+}
+
+/// [`Plan::flushed`] as a computation of [`kafes_simd::vectorize`].
+struct Flushed<'a>(&'a Plan, Accumulator);
+
+impl Vectorize for Flushed<'_> {
+    type Output = Vec<u64>;
+
+    #[inline(always)]
+    fn run(self) -> Vec<u64> {
+        self.0.flushed_body(self.1)
+    }
+}
+
+/// [`Plan::flush_into`] as a computation of [`kafes_simd::vectorize`].
+struct FlushInto<'a>(&'a Plan, &'a mut Accumulator, &'a mut [u64]);
+
+impl Vectorize for FlushInto<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.0.flush_into_body(self.1, self.2);
+    }
+}
+
+/// [`Plan::transform_lanes`] as a computation of [`kafes_simd::vectorize`].
+struct TransformLanes<'a> {
+    plan: &'a Plan,
+    batch: &'a [i64],
+    bound: u64,
+    primes: usize,
+    buffer: &'a mut [f64],
+    doubles: &'a mut [f64],
+    transformed: &'a mut [f64],
+    k: usize,
+}
+
+impl Vectorize for TransformLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.plan.transform_lanes_body(
+            self.batch,
+            self.bound,
+            self.primes,
+            self.buffer,
+            self.doubles,
+            self.transformed,
+            self.k,
+        );
     }
 }
 

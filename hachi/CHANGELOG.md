@@ -3,6 +3,26 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Choices, commitments, proofs and statements are those of 0.2.0, byte for byte.
+
+### Added
+
+- The feature `parallel`, on by default: Rayon's threads (and the Greyhound tail's, with
+  `greyhound`). Without it everything runs on the calling thread, with the same results.
+
+### Changed
+
+- The sumcheck's rounds over the pairs of a row run several pairs at a time
+  (`kafes_math::lanes`): with AVX-512 IFMA where the processor has it and *q* admits it, else in
+  doubles for *q* < 2<sup>50</sup>, compiled for AVX-512, or AVX2 with FMA, when the processor has
+  them: the same round messages.
+- The first round sums its products of small digits unreduced, and the evaluation of a table at a
+  point (`table_eval`) sums a row in a `LazySum`: the same field elements, fewer reductions.
+- The parameter rules make each candidate's rings from plans shared per modulus and degree
+  (kafes-math), so they take less time.
+
 ## [0.2.0] - 2026-12-23
 
 Version 0.2.0 adds security levels of 128 and 100 bits, with and without masks, and rules that

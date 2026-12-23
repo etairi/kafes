@@ -16,7 +16,8 @@ Part of the documentation of kafes-sampling, whose
   samplers for tiny (*d*, ω), and an enumeration of every sequence of draws, which shows the
   samplers' output exactly uniform for the parameters listed, given exact uniform draws.
 * **Seeded matrices** (`tests/matrix.rs`): one stream per entry in row-major order, residues, and
-  the separation of seeds and domains.
+  the separation of seeds and domains, and the streams in lockstep (`ShakePrgLanes`) against
+  `ShakePrg`, block by block, for one to nine streams.
 * **Rejection sampling** (`tests/rej.rs`, and the unit tests of `src/rej/tests.rs`): Rej by
   exhaustive enumeration of all masks at tiny (*N*, γ, β<sub>1</sub>), its failure at
   ‖**v**‖<sub>∞</sub> = β<sub>1</sub> + 1, the exact acceptance probability, SimRej's exact output

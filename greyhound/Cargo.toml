@@ -30,6 +30,12 @@ include = [
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
 
+[features]
+default = ["parallel"]
+# Rayon's threads for the commitments, proofs, verification and jali's LaBRADOR (its own
+# `parallel`). Without it everything runs on the calling thread, with the same results.
+parallel = ["kafes-math/parallel", "jali/parallel"]
+
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
@@ -38,9 +44,8 @@ kafes-transcript.workspace = true
 # and 0.3.2 has the same code.
 # 0.4.1 keeps the proofs and transcripts of 0.3.2 (its changelog, release by release) and adds the
 # vectorized transforms of its `simd` feature, on by default.
-jali = { version = "0.4.1", features = ["parallel"] }
+jali = "0.4.1"
 rand.workspace = true
-rayon.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

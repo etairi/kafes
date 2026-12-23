@@ -133,3 +133,33 @@ fn timing() {
         }
     );
 }
+
+/// The streams in lockstep (`ShakePrgLanes`) are the streams of `ShakePrg`, block by block, for
+/// one to nine indices (the groups of the kernels and their rests) and indices at the ends of
+/// their range, over 40 blocks.
+#[test]
+fn streams_in_lockstep_are_the_streams() {
+    use kafes_sampling::{ShakePrg, ShakePrgLanes};
+    use rand::Rng;
+    let seed = [9u8; 32];
+    for count in 1..=9u64 {
+        let indices: Vec<u64> = (0..count)
+            .map(|i| if i % 3 == 2 { u64::MAX - i } else { i * 1000 })
+            .collect();
+        let mut lanes = ShakePrgLanes::new(&seed, b"kafes-test/lanes", &indices);
+        assert_eq!(lanes.lanes(), indices.len());
+        let mut streams: Vec<ShakePrg> = indices
+            .iter()
+            .map(|i| ShakePrg::new(&seed, b"kafes-test/lanes", *i))
+            .collect();
+        let mut blocks = vec![[0u8; ShakePrgLanes::BLOCK]; indices.len()];
+        for block in 0..40 {
+            lanes.squeeze(&mut blocks);
+            for (k, (got, stream)) in blocks.iter().zip(&mut streams).enumerate() {
+                let mut want = [0u8; ShakePrgLanes::BLOCK];
+                stream.fill_bytes(&mut want);
+                assert_eq!(got, &want, "{count} streams, stream {k}, block {block}");
+            }
+        }
+    }
+}

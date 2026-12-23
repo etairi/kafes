@@ -8,32 +8,52 @@
 //! - [`keccak_f1600_one`]: Keccak-f\[1600\] on one state, as one of four in the AVX-512VL
 //!   four-state kernel (the other three idle), which is faster than the scalar code there.
 //! - [`keccak_f1600_many`]: Keccak-f\[1600\] on several states, eight at a time with AVX-512F,
-//!   four with AVX-512VL or AVX2, one at a time otherwise.
+//!   four with AVX-512VL or AVX2, two with NEON on the AArch64 cores where that gains (with the
+//!   SHA3 instructions on Apple's), one at a time otherwise.
 //! - [`Shake128`] and [`Shake128Reader`]: SHAKE128 of one message on [`keccak_f1600_one`], for the
 //!   transcript and the streams of the PRG.
 //! - [`Shake128Lanes`]: SHAKE128 of several messages of the same length in lockstep, for the
 //!   public matrices, whose entries each read their own stream.
 //! - [`keep_below`]: the words of a SHAKE128 block that a rejection sampler keeps, in order, with
-//!   AVX-512F eight at a time and compressed, one by one otherwise.
+//!   AVX-512F eight at a time and compressed, or one by one, which was faster in the benchmarks
+//!   and is what a process uses by default.
+//! - [`vectorize`]: a computation of another crate ([`Vectorize`]) compiled for AVX-512 or for
+//!   AVX2 with FMA, the widest that the processor has, so that the loops of the crates without
+//!   `unsafe` code are vectorized with instructions beyond their build's: the arithmetic of
+//!   kafes-math and the sumcheck of kafes-hachi run this way.
+//! - [`vectorize_ifma`]: the same with AVX-512 IFMA, whose 52-bit multiply-adds a computation
+//!   takes from an [`Ifma`] token, for the integer arithmetic of kafes-math's lanes.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[macro_use]
 mod keccak_lanes;
+mod ifma;
+#[cfg(target_arch = "aarch64")]
+mod keccak_arm;
 #[cfg(target_arch = "x86_64")]
 mod keccak_x86;
 #[cfg(target_arch = "x86_64")]
 mod select_x86;
 mod shake;
+#[cfg(target_arch = "x86_64")]
+mod vectorize_x86;
 
+pub use ifma::{
+    Ifma, U64x8, VectorizeIfma, madd52hi_portable, madd52lo_portable, vectorize_ifma,
+    vectorize_ifma_with,
+};
 pub use shake::{Shake128, Shake128Lanes, Shake128Reader};
 
 use std::sync::OnceLock;
 
 /// The round constants of Keccak-f\[1600\] (FIPS 202), round 0 first.
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_arch = "x86_64", target_arch = "aarch64")),
+    allow(dead_code)
+)]
 pub(crate) const RC: [u64; 24] = [
     0x0000_0000_0000_0001,
     0x0000_0000_0000_8082,
@@ -61,8 +81,10 @@ pub(crate) const RC: [u64; 24] = [
     0x8000_0000_8000_8008,
 ];
 
-/// The kernels a process uses, decided once ([`kernels`]).
+/// The kernels a process uses, decided once ([`kernels`]). Later releases may add kernels, so a
+/// choice is formed from [`Kernels::PORTABLE`] or [`kernels`] and its fields set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Kernels {
     /// Eight states at once with AVX-512F.
     pub x8_avx512: bool,
@@ -72,6 +94,16 @@ pub struct Kernels {
     pub x4_avx2: bool,
     /// The kept words of a block ([`keep_below`]) with AVX-512F.
     pub keep_avx512: bool,
+    /// [`vectorize`] with AVX2, FMA and the other instructions of x86-64-v3.
+    pub vectorize_avx2: bool,
+    /// [`vectorize`] with AVX-512 (F, VL, DQ, BW, CD, the set of x86-64-v4), in place of AVX2.
+    pub vectorize_avx512: bool,
+    /// Two states at once with NEON (AArch64).
+    pub x2_neon: bool,
+    /// Two states at once with NEON and the SHA3 instructions (AArch64), in place of NEON alone.
+    pub x2_sha3: bool,
+    /// [`vectorize_ifma`]: AVX-512 with IFMA.
+    pub ifma: bool,
 }
 
 impl Kernels {
@@ -81,7 +113,26 @@ impl Kernels {
         x4_avx512: false,
         x4_avx2: false,
         keep_avx512: false,
+        vectorize_avx2: false,
+        vectorize_avx512: false,
+        x2_neon: false,
+        x2_sha3: false,
+        ifma: false,
     };
+
+    /// The instructions that [`vectorize`] compiles for with these kernels on this processor:
+    /// `"avx512"`, `"avx2+fma"`, or `"build"` for the code of the build (whose instructions
+    /// depend on its target and `target-cpu`), to record with measurements.
+    pub fn vector_instructions(self) -> &'static str {
+        let have = kernels_present(self);
+        if have.vectorize_avx512 {
+            "avx512"
+        } else if have.vectorize_avx2 {
+            "avx2+fma"
+        } else {
+            "build"
+        }
+    }
 }
 
 /// Whether `KAFES_SCALAR` is set, read once per process.
@@ -90,9 +141,18 @@ fn scalar_forced() -> bool {
     *SET.get_or_init(|| std::env::var_os("KAFES_SCALAR").is_some())
 }
 
-/// The kernels of this process: those whose instructions the processor has, none if
-/// `KAFES_SCALAR` is set. Decided once per process.
+/// The kernels of this process: among those whose instructions the processor has, the ones that
+/// gain there (on x86-64 all but the AVX-512F `keep_below`, on AArch64 the two-state kernels on
+/// the cores with four vector pipelines), none if `KAFES_SCALAR` is set. Decided once per
+/// process. The `*_with` functions run any kernel that the processor has, for the tests.
 pub fn kernels() -> Kernels {
+    static ON: OnceLock<Kernels> = OnceLock::new();
+    *ON.get_or_init(|| preferred(capable()))
+}
+
+/// The kernels whose instructions the processor has, none if `KAFES_SCALAR` is set: those that
+/// the `*_with` functions may run, which the tests compare.
+fn capable() -> Kernels {
     static ON: OnceLock<Kernels> = OnceLock::new();
     *ON.get_or_init(|| {
         if scalar_forced() {
@@ -100,6 +160,27 @@ pub fn kernels() -> Kernels {
         }
         detected()
     })
+}
+
+/// The kernels of `capable` that a process uses by default. On x86-64 all but the AVX-512F
+/// `keep_below` (the dispatch prefers the widest). On AArch64 the two-state kernels only on the
+/// cores with four vector pipelines, which have the SHA3 instructions, and those instructions only
+/// on Apple's cores. The timings of the tests, per state over many: an Apple M4 took 124 ns
+/// portable, 106 ns with NEON and 63 ns with SHA3, a Neoverse V2 515, 220 and 259 ns, and a
+/// Neoverse N1, without SHA3, 399 ns portable and 423 ns with NEON. One state takes the portable
+/// code on AArch64 (130 ns on the M4 with SHA3 or without).
+fn preferred(capable: Kernels) -> Kernels {
+    let mut k = capable;
+    // The selection of `keep_below` with AVX-512F took longer than the portable one in the
+    // benchmarks, on a Sapphire Rapids (4.9 against 4.1 ns a block) and on a Genoa (4.5 against
+    // 3.6 ns): the tests run it, a process does not.
+    k.keep_avx512 = false;
+    if cfg!(target_arch = "aarch64") {
+        let (sha3, apple) = (capable.x2_sha3, cfg!(target_vendor = "apple"));
+        k.x2_neon = capable.x2_neon && sha3 && !apple;
+        k.x2_sha3 = sha3 && apple;
+    }
+    k
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -110,10 +191,24 @@ fn detected() -> Kernels {
         x4_avx512: avx512f && std::is_x86_feature_detected!("avx512vl"),
         x4_avx2: std::is_x86_feature_detected!("avx2"),
         keep_avx512: avx512f,
+        vectorize_avx2: vectorize_x86::has_avx2(),
+        vectorize_avx512: vectorize_x86::has_avx512(),
+        ifma: vectorize_x86::has_ifma(),
+        ..Kernels::PORTABLE
     }
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+/// NEON on every AArch64 processor, and the SHA3 instructions where present.
+#[cfg(target_arch = "aarch64")]
+fn detected() -> Kernels {
+    Kernels {
+        x2_neon: true,
+        x2_sha3: std::arch::is_aarch64_feature_detected!("sha3"),
+        ..Kernels::PORTABLE
+    }
+}
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn detected() -> Kernels {
     Kernels::PORTABLE
 }
@@ -162,7 +257,10 @@ pub fn keccak_f1600_many(states: &mut [[u64; 25]]) {
 /// tests, which compare every choice).
 pub fn keccak_f1600_with(use_kernels: Kernels, states: &mut [[u64; 25]]) {
     let have = kernels_present(use_kernels);
-    #[cfg_attr(not(target_arch = "x86_64"), allow(unused_mut))]
+    #[cfg_attr(
+        not(any(target_arch = "x86_64", target_arch = "aarch64")),
+        allow(unused_mut)
+    )]
     let mut rest = states;
     #[cfg(target_arch = "x86_64")]
     {
@@ -191,6 +289,22 @@ pub fn keccak_f1600_with(use_kernels: Kernels, states: &mut [[u64; 25]]) {
             rest = tail;
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    if have.x2_sha3 || have.x2_neon {
+        let (groups, tail) = core::mem::take(&mut rest).as_chunks_mut::<2>();
+        for group in groups {
+            if have.x2_sha3 {
+                // SAFETY: the processor has the SHA3 instructions (`kernels_present`), and the
+                // kernel reads and writes only the two states of `group`.
+                unsafe { keccak_arm::keccak_f1600_x2_sha3(group) };
+            } else {
+                // SAFETY: NEON is part of the AArch64 baseline, and the kernel reads and writes
+                // only the two states of `group`.
+                unsafe { keccak_arm::keccak_f1600_x2_neon(group) };
+            }
+        }
+        rest = tail;
+    }
     let _ = have;
     for state in rest {
         f1600_portable(state);
@@ -199,13 +313,80 @@ pub fn keccak_f1600_with(use_kernels: Kernels, states: &mut [[u64; 25]]) {
 
 /// The kernels of `wanted` that the processor has (and `KAFES_SCALAR` allows).
 fn kernels_present(wanted: Kernels) -> Kernels {
-    let have = kernels();
+    let have = capable();
     Kernels {
         x8_avx512: wanted.x8_avx512 && have.x8_avx512,
         x4_avx512: wanted.x4_avx512 && have.x4_avx512,
         x4_avx2: wanted.x4_avx2 && have.x4_avx2,
         keep_avx512: wanted.keep_avx512 && have.keep_avx512,
+        vectorize_avx2: wanted.vectorize_avx2 && have.vectorize_avx2,
+        vectorize_avx512: wanted.vectorize_avx512 && have.vectorize_avx512,
+        x2_neon: wanted.x2_neon && have.x2_neon,
+        x2_sha3: wanted.x2_sha3 && have.x2_sha3,
+        ifma: wanted.ifma && have.ifma,
     }
+}
+
+/// A computation that [`vectorize`] compiles for each instruction set it may choose: the build's
+/// own, AVX2 with FMA, and AVX-512.
+///
+/// [`Vectorize::run`] must be `#[inline(always)]`, and so must every function that its loops call:
+/// [`vectorize`] calls `run` inside functions compiled for the chosen instructions, and only what
+/// is inlined there is compiled with them. A call that is not inlined runs the build's code, which
+/// is slower but returns the same. The instructions decide only the speed: integer operations are
+/// exact, and Rust's floating-point operations are the IEEE operations, rounded the same way by
+/// every instruction set, without reassociation, with [`f64::mul_add`] fused and
+/// [`f64::round_ties_even`] exact on every target. Every choice thus returns the same bits, which
+/// the tests of the crates that use it check.
+///
+/// A computation that splits work over threads (Rayon) should call [`vectorize`] inside each
+/// thread's work: a closure that another thread runs is not inlined into the caller's function.
+pub trait Vectorize {
+    /// What the computation returns.
+    type Output;
+
+    /// The computation, `#[inline(always)]` (see the trait's documentation).
+    fn run(self) -> Self::Output;
+}
+
+/// `op.run()` compiled for the widest vector instructions of [`kernels`] that the processor has:
+/// AVX-512, then AVX2 with FMA, else the build's own code ([`Vectorize`]). On AArch64 the build's
+/// code already has NEON, which LLVM vectorizes with. The same result in every case.
+#[inline]
+pub fn vectorize<V: Vectorize>(op: V) -> V::Output {
+    vectorize_with(kernels(), op)
+}
+
+/// [`vectorize`] with the given kernels, those the processor has among them (for the tests, which
+/// compare every choice).
+#[inline]
+pub fn vectorize_with<V: Vectorize>(use_kernels: Kernels, op: V) -> V::Output {
+    let have = kernels_present(use_kernels);
+    #[cfg(target_arch = "x86_64")]
+    {
+        if have.vectorize_avx512 {
+            // SAFETY: the processor has the instructions that the function is compiled for
+            // (`kernels_present`, `vectorize_x86::has_avx512`), and the function only runs `op`.
+            return unsafe { vectorize_x86::avx512(op) };
+        }
+        if have.vectorize_avx2 {
+            // SAFETY: the processor has the instructions that the function is compiled for
+            // (`kernels_present`, `vectorize_x86::has_avx2`), and the function only runs `op`.
+            return unsafe { vectorize_x86::avx2(op) };
+        }
+    }
+    let _ = have;
+    op.run()
+}
+
+/// The choices of [`vectorize_with`] to compare in tests: the build's code, AVX2 alone, and
+/// AVX-512 (each falls back to a narrower one where the processor lacks its instructions).
+pub fn vectorize_choices() -> [Kernels; 3] {
+    let mut avx2 = Kernels::PORTABLE;
+    avx2.vectorize_avx2 = true;
+    let mut avx512 = avx2;
+    avx512.vectorize_avx512 = true;
+    [Kernels::PORTABLE, avx2, avx512]
 }
 
 /// The words of a SHAKE128 block (168 bytes, 21 little-endian 64-bit words) that a rejection

@@ -19,14 +19,17 @@ impl SplitMix {
     }
 }
 
-/// Every subset of the kernels.
+/// Every subset of the Keccak and selection kernels.
 fn choices() -> Vec<Kernels> {
-    (0..16u8)
+    (0..64u8)
         .map(|m| Kernels {
             x8_avx512: m & 1 != 0,
             x4_avx512: m & 2 != 0,
             x4_avx2: m & 4 != 0,
             keep_avx512: m & 8 != 0,
+            x2_neon: m & 16 != 0,
+            x2_sha3: m & 32 != 0,
+            ..Kernels::PORTABLE
         })
         .collect()
 }
@@ -211,7 +214,7 @@ fn timings() {
         x8_avx512,
         x4_avx512,
         x4_avx2,
-        keep_avx512: false,
+        ..Kernels::PORTABLE
     };
     let best_of = |f: &mut dyn FnMut(&mut [u64; 25])| {
         let mut state = states[0];
@@ -219,7 +222,9 @@ fn timings() {
         for _ in 0..7 {
             let start = std::time::Instant::now();
             for _ in 0..1 << 14 {
-                f(&mut state);
+                // Each permutation reads the last one's state, which the compiler cannot see
+                // through, so none is left out.
+                f(std::hint::black_box(&mut state));
             }
             best = best.min(start.elapsed().as_secs_f64());
         }
@@ -234,11 +239,31 @@ fn timings() {
         kernels(),
         best_of(&mut |s: &mut [u64; 25]| keccak_f1600_one(s))
     );
+    let one_sha3 = Kernels {
+        x2_sha3: true,
+        ..Kernels::PORTABLE
+    };
+    if kernels_present(one_sha3) == one_sha3 {
+        println!(
+            "one state, as one of two with SHA3: {:.1} ns",
+            best_of(&mut |s: &mut [u64; 25]| keccak_f1600_one_with(one_sha3, s))
+        );
+    }
+    let neon = Kernels {
+        x2_neon: true,
+        ..Kernels::PORTABLE
+    };
+    let sha3 = Kernels {
+        x2_sha3: true,
+        ..Kernels::PORTABLE
+    };
     for (name, choice) in [
         ("portable", Kernels::PORTABLE),
         ("x4 AVX2", only(false, false, true)),
         ("x4 AVX-512VL", only(false, true, false)),
         ("x8 AVX-512F", only(true, false, false)),
+        ("x2 NEON", neon),
+        ("x2 NEON+SHA3", sha3),
     ] {
         if kernels_present(choice) != choice {
             println!("{name}: not on this processor");
@@ -255,4 +280,131 @@ fn timings() {
             best * 1e9 / states.len() as f64
         );
     }
+}
+
+/// Products of doubles with fused operations and rounding to integers, as kafes-math's transforms
+/// form them, and products of words: loops that LLVM vectorizes.
+struct Mixed<'a> {
+    x: &'a [f64],
+    y: &'a [f64],
+    words: &'a [u64],
+}
+
+impl Vectorize for Mixed<'_> {
+    type Output = (Vec<f64>, Vec<u64>);
+
+    #[inline(always)]
+    fn run(self) -> Self::Output {
+        let p = 1125899906826241.0f64;
+        let p_inverse = 1.0 / p;
+        let doubles = self
+            .x
+            .iter()
+            .zip(self.y)
+            .map(|(a, b)| {
+                let high = a * b;
+                let low = a.mul_add(*b, -high);
+                (-(high * p_inverse).round_ties_even()).mul_add(p, high) + low
+            })
+            .collect();
+        let words = self
+            .words
+            .iter()
+            .map(|w| w.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (w >> 29) ^ u64::from(w.count_ones()))
+            .collect();
+        (doubles, words)
+    }
+}
+
+#[test]
+fn every_choice_of_vectorize_computes_the_same_bits() {
+    let mut rng = SplitMix(4);
+    let p = 1125899906826241i64;
+    // Integers of absolute value at most p/2, as doubles, and random words.
+    let mut residue = || (rng.next() % p as u64) as i64 - p / 2;
+    let x: Vec<f64> = (0..1031).map(|_| residue() as f64).collect();
+    let y: Vec<f64> = (0..1031).map(|_| residue() as f64).collect();
+    let words: Vec<u64> = (0..1031).map(|_| rng.next()).collect();
+    let op = || Mixed {
+        x: &x,
+        y: &y,
+        words: &words,
+    };
+    let want = op().run();
+    // The products are exact residues: below p/2 + p/2 in absolute value, integers.
+    assert!(
+        want.0
+            .iter()
+            .all(|v| v.abs() < p as f64 && v.fract() == 0.0)
+    );
+    for choice in vectorize_choices() {
+        let got = vectorize_with(choice, op());
+        let bits = |v: &[f64]| v.iter().map(|d| d.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&got.0), bits(&want.0), "{choice:?}");
+        assert_eq!(got.1, want.1, "{choice:?}");
+    }
+    assert_eq!(vectorize(op()).1, want.1);
+    println!("vectorize: {}", kernels().vector_instructions());
+}
+
+/// The products of [`Ifma`] against their definitions, on random lanes and at the ends of the
+/// 52-bit range (with bits above it, which the instructions ignore), where the processor has
+/// AVX-512 IFMA.
+struct Madd52(Vec<(U64x8, U64x8, U64x8)>);
+
+impl VectorizeIfma for Madd52 {
+    type Output = Vec<(U64x8, U64x8)>;
+
+    #[inline(always)]
+    fn run(self, ifma: Ifma) -> Self::Output {
+        self.0
+            .iter()
+            .map(|(acc, a, b)| (ifma.madd52lo(*acc, *a, *b), ifma.madd52hi(*acc, *a, *b)))
+            .collect()
+    }
+}
+
+#[test]
+fn ifma_products_are_their_definitions() {
+    let mut rng = SplitMix(5);
+    let top = (1u64 << 52) - 1;
+    let mut cases: Vec<(U64x8, U64x8, U64x8)> = vec![
+        ([0; 8], [top; 8], [top; 8]),
+        ([u64::MAX; 8], [top; 8], [top; 8]),
+        ([1; 8], [u64::MAX; 8], [u64::MAX; 8]),
+        ([0; 8], [1 << 51; 8], [3; 8]),
+    ];
+    for _ in 0..200 {
+        cases.push((
+            core::array::from_fn(|_| rng.next()),
+            core::array::from_fn(|_| rng.next()),
+            core::array::from_fn(|_| rng.next() >> (rng.next() % 64)),
+        ));
+    }
+    let want: Vec<(U64x8, U64x8)> = cases
+        .iter()
+        .map(|(acc, a, b)| {
+            (
+                madd52lo_portable(*acc, *a, *b),
+                madd52hi_portable(*acc, *a, *b),
+            )
+        })
+        .collect();
+    // The definitions against u128 arithmetic.
+    for ((acc, a, b), (lo, hi)) in cases.iter().zip(&want) {
+        for l in 0..8 {
+            let p = u128::from(a[l] & top) * u128::from(b[l] & top);
+            assert_eq!(lo[l], acc[l].wrapping_add(p as u64 & top));
+            assert_eq!(hi[l], acc[l].wrapping_add((p >> 52) as u64));
+        }
+    }
+    let ifma = Kernels {
+        ifma: true,
+        ..Kernels::PORTABLE
+    };
+    match vectorize_ifma_with(ifma, Madd52(cases.clone())) {
+        Some(got) => assert_eq!(got, want),
+        None => assert!(!capable().ifma, "a processor with IFMA runs the kernel"),
+    }
+    assert!(vectorize_ifma_with(Kernels::PORTABLE, Madd52(cases)).is_none());
 }

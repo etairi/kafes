@@ -168,6 +168,11 @@ fn case<const K: usize>(c: &mut Criterion, level: Security, field: &str, q: u64)
 }
 
 fn hachi(c: &mut Criterion) {
+    eprintln!(
+        "kernels {:?}, vector instructions {}",
+        kafes_simd::kernels(),
+        kafes_math::fma::vector_instructions()
+    );
     case::<8>(c, Security::bits128(), "q32k8", Q32);
     case::<4>(c, Security::bits128(), "q48k4", Q48);
     case::<4>(c, Security::bits100(), "q32k4", Q32);

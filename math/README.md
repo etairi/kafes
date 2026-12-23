@@ -57,13 +57,13 @@ details.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan, built with `-C target-cpu=native`, an exact product in
-*R*<sub>*q*</sub> takes 4.8 µs at *d* = 64 and 71 µs at *d* = 1024 for a 32-bit *q*, 7.3 µs and
-126 µs for a 62-bit one, and a product by a matrix kept in the transform domain costs a quarter to
-a third of one that transforms the matrix. The products are vectorized by the compiler, for the
-instructions that the build targets, and a build for baseline x86-64, as a dependency is unless
-the final build asks for more, makes them 6 to 17 times slower: build with
-`-C target-cpu=native`, or for the processors you run on.
+On one thread, an exact product in *R*<sub>*q*</sub> at *d* = 1024 takes 43 µs for a 32-bit *q*
+on an AMD EPYC Genoa (AVX-512), 69 µs on an EPYC Milan (AVX2) and 50 µs on a Neoverse V2 (NEON),
+and a product by a matrix kept in the transform domain costs a quarter to a third of one that
+transforms the matrix. The transforms are compiled for AVX2 or AVX-512 at run time
+(`kafes_simd::vectorize`), so a build for baseline x86-64, as a dependency is unless the final
+build asks for more, multiplies as fast as one for the processor, where it was 7 to 26 times
+slower before this version.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/math/docs/performance.md) gives
 every measurement and its method.
 

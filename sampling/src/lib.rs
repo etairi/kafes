@@ -46,7 +46,7 @@ pub mod rej;
 pub mod uniform;
 
 pub use error::{Error, Result};
-pub use prg::ShakePrg;
+pub use prg::{ShakePrg, ShakePrgLanes};
 
 // The README's examples, compiled and run as doctests, so that CI checks them.
 #[cfg(doctest)]

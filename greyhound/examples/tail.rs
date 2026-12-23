@@ -28,7 +28,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     } else {
         vars
     };
-    let threads = rayon::current_num_threads();
+    let threads = kafes_math::par::current_num_threads();
     let bits = 64 - q.leading_zeros();
     let field = Fqk::<4>::new(q)?;
 

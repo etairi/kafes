@@ -56,9 +56,11 @@ each function, what depends on its values.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan, a stream yields 64 KiB in 186 µs, 4096 uniform residues take
-102 µs, 4096 Gaussian samples 0.5 to 0.7 ms, and an ℓ<sub>1</sub>-ball challenge of degree 64 and
-radius 128 11 µs.
+On one thread of an AMD EPYC Genoa, a stream yields 64 KiB in 109 µs, 4096 uniform residues take
+58 µs, 4096 Gaussian samples 0.3 to 0.4 ms, and an ℓ<sub>1</sub>-ball challenge of degree 64 and
+radius 128 7 µs. Public matrices read eight streams at once with the vector kernels of kafes-simd,
+6.4 ns per coefficient with AVX-512 and 14 ns with AVX2, against 30 ns without a kernel (a
+Neoverse N1).
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/sampling/docs/performance.md)
 gives every measurement and its method.
 

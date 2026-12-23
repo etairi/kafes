@@ -65,7 +65,11 @@ Part of the documentation of kafes-greyhound, whose
 
   `src/params/tests.rs` runs both rules at lengths up to 2<sup>40</sup>, where the reference's
   predicted norm exceeds 2<sup>64</sup>.
-* Unit tests of the decompositions, the encodings, the public matrices and the amortization.
+* Unit tests of the decompositions, the encodings, the public matrices and the amortization. The
+  matrices read in lockstep, eight streams at a time, are those of the streams read one by one,
+  for moduli of every candidate width (1 to 8 bytes) and shapes with full and partial groups.
+* **Without the feature `parallel`** (`cargo test -p kafes-greyhound --no-default-features`): the
+  same tests on the calling thread, the pinned proofs included.
 * The README's example, as a doctest.
 
 ## Fuzzing

@@ -61,10 +61,11 @@ use crate::table::{DigitTable, ResidueTable};
 use crate::tail::{Tail, TailOpening, check_words};
 use crate::{Error, Result};
 use kafes_math::decompose::{digit_bound, digit_range, g_apply, g_inv, g_inv_rows, j_inv};
+use kafes_math::fqk::LazySum;
+use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk, Poly, Ring, Sparse};
 use kafes_sampling::ShakePrg;
 use kafes_sampling::gauss::{WideGaussian, bernoulli_exp};
-use rayon::prelude::*;
 use std::borrow::Cow;
 
 const LABEL_V: &[u8] = b"kafes-hachi/v1/iter/v";
@@ -317,14 +318,17 @@ pub fn table_eval<const K: usize, T: ResidueTable + ?Sized>(
     let (a_u, a_l) = point.split_at(point.len() / 2);
     let (rows, cols) = (eq_table(field, a_u), eq_table(field, a_l));
     let width = cols.len();
+    // A row's sum over its columns in a `LazySum`, reduced once: the same element as the products
+    // reduced one by one.
     Ok(rows
         .par_iter()
         .enumerate()
         .map(|(u, eu)| {
-            let row = cols.iter().enumerate().fold(field.zero(), |acc, (l, el)| {
-                field.add(&acc, &field.scale(el, table[u * width + l]))
-            });
-            field.mul(eu, &row)
+            let mut row = LazySum::new(field);
+            for (l, el) in cols.iter().enumerate() {
+                row.add(table[u * width + l], el);
+            }
+            field.mul(eu, &row.finish())
         })
         .reduce(|| field.zero(), |a, b| field.add(&a, &b)))
 }

@@ -13,76 +13,96 @@ Hachi's subfield maps and the gadget decomposition, on inputs from a fixed gener
 cargo bench -p kafes-math --bench math
 ```
 
-| | |
-|---|---|
-| processor | AMD EPYC Milan (`lscpu`: AMD EPYC-Milan Processor), a virtual machine with 128 vCPUs |
-| vector instructions (`fma::vector_instructions()`) | `avx2+fma` |
-| system | Linux 7.0 (x86-64) |
-| compiler | rustc 1.100.0 with `-C target-cpu=native` (`.cargo/config.toml`), the release profile (fat LTO, one codegen unit) |
-| threads | one (`RAYON_NUM_THREADS=1`), at `nice -n 19` |
-| load | the machine ran other jobs, at a load average of about 126 on its 128 vCPUs |
+on one thread (`RAYON_NUM_THREADS=1`) of each of five machines:
 
-A value is criterion's estimate, the middle of its confidence interval, from 100 samples. The
-moduli are 2<sup>32</sup> − 99 and 2<sup>62</sup> − 171, primes ≡ 5 (mod 8).
+| | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| processor | AMD EPYC Milan (`lscpu`: AMD EPYC-Milan Processor), a virtual machine with 128 vCPUs | Intel Xeon Platinum 8481C, Google Cloud `c3-standard-8` | AMD EPYC 9B14, Google Cloud `c3d-standard-8` | Google Axion, Google Cloud `c4a-standard-8` | Ampere Altra, Google Cloud `t2a-standard-8` |
+| instructions | AVX2, FMA | AVX-512 with IFMA | AVX-512 with IFMA | NEON, SHA3, SVE2 | NEON |
+| system | Linux 7.0 | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) |
+| compiler | rustc 1.100.0 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 |
+| core | 62, kept free of the machine's other jobs (a load average of about 240 on the others) | 1 of 8 vCPUs, the others idle | 1 of 8 vCPUs, the others idle | 1 of 8 vCPUs, the others idle | 1 of 8 vCPUs, the others idle |
 
-The products run on the transforms of `fma`, written so that the compiler vectorizes them: the
-build decides their instructions. The numbers here are those of a build for the processor, and
-the last section those of a build for baseline x86-64.
+On x86-64 the build is for x86-64-v3 (`.cargo/config.toml`), the release profile (fat LTO, one
+codegen unit), and on AArch64 for the target's baseline. A value is the median of
+criterion's 100 samples (its estimate in `estimates.json`). The moduli are 2<sup>32</sup> − 99 and
+2<sup>62</sup> − 171, primes ≡ 5 (mod 8).
+
+The products run on the transforms of `fma` and the helpers of `rns`, which
+`kafes_simd::vectorize` compiles for the processor's widest instructions, chosen at run time
+(`fma::vector_instructions()`, which the bench prints): `avx2+fma` on the EPYC Milan, `avx512` on
+the Sapphire Rapids and the Genoa, and `neon` on the two AArch64 processors, which vectorize the
+build's code with NEON.
 
 ## Results
 
 **Products in *R*<sub>*q*</sub>** (`Ring::mul`, one product):
 
-| *d* | *q* = 2<sup>32</sup> − 99 | *q* = 2<sup>62</sup> − 171 |
-|---|---|---|
-| 64 | 4.81 µs | 7.34 µs |
-| 256 | 17.26 µs | 27.79 µs |
-| 1024 | 70.91 µs | 126.2 µs |
+| product in *R*<sub>*q*</sub> | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| *d* = 64, *q* = 2<sup>32</sup> − 99 | 4.906 µs | 3.614 µs | 3.132 µs | 3.134 µs | 6.174 µs |
+| *d* = 256, *q* = 2<sup>32</sup> − 99 | 16.53 µs | 12.79 µs | 10.84 µs | 11.77 µs | 25.07 µs |
+| *d* = 1024, *q* = 2<sup>32</sup> − 99 | 69.45 µs | 55.27 µs | 42.92 µs | 49.83 µs | 110.0 µs |
+| *d* = 64, *q* = 2<sup>62</sup> − 171 | 7.191 µs | 5.468 µs | 4.471 µs | 4.970 µs | 9.968 µs |
+| *d* = 256, *q* = 2<sup>62</sup> − 171 | 27.56 µs | 19.54 µs | 16.22 µs | 19.45 µs | 41.10 µs |
+| *d* = 1024, *q* = 2<sup>62</sup> − 171 | 121.6 µs | 101.6 µs | 71.34 µs | 82.66 µs | 177.8 µs |
 
-**An 8 × 256 matrix times a vector** over *d* = 64 (2048 products):
+**Matrix times vector** (2048 products):
 
-| | *q* = 2<sup>32</sup> − 99 | *q* = 2<sup>62</sup> − 171 |
-|---|---|---|
-| `mat_vec`, the matrix transformed each time | 1.862 ms | 3.002 ms |
-| `mat_vec_prepared`, the matrix in the transform domain (`prepare`) | 478.7 µs | 937.3 µs |
-| `mat_vec_short`, digits of absolute value at most 2<sup>7</sup> | 1.777 ms | 2.177 ms |
+| 8 × 256 matrix times a vector, *d* = 64 | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| `mat_vec`, *q* = 2<sup>32</sup> − 99 | 1.734 ms | 1.284 ms | 1.003 ms | 1.650 ms | 2.989 ms |
+| `mat_vec_prepared`, *q* = 2<sup>32</sup> − 99 | 493.5 µs | 374.2 µs | 293.0 µs | 401.3 µs | 817.1 µs |
+| `mat_vec_short`, *q* = 2<sup>32</sup> − 99 | 1.732 ms | 1.273 ms | 1.004 ms | 1.642 ms | 2.971 ms |
+| `mat_vec`, *q* = 2<sup>62</sup> − 171 | 2.743 ms | 1.874 ms | 1.411 ms | 2.862 ms | 5.153 ms |
+| `mat_vec_prepared`, *q* = 2<sup>62</sup> − 171 | 715.6 µs | 530.7 µs | 420.4 µs | 641.7 µs | 1.275 ms |
+| `mat_vec_short`, *q* = 2<sup>62</sup> − 171 | 1.994 ms | 1.363 ms | 1.040 ms | 1.989 ms | 3.579 ms |
 
-A matrix that is used more than once (a commitment key) is prepared once: the product then costs
-about a quarter at 32 bits and a third at 62. With short vectors fewer primes suffice, which
-saves more at 62 bits than at 32.
+A matrix used more than once (a commitment key) is prepared once (`prepare`): the product then
+costs a quarter to a third. With short vectors (digits of absolute value at most 2<sup>7</sup>)
+fewer primes suffice, which saves more at 62 bits than at 32.
 
-**The NTT** over the first prime of `ntt::NTT_PRIMES` (`NttPlan`): 732 ns forward and 720 ns
-inverse at *d* = 64, 15.66 µs and 15.54 µs at *d* = 1024.
+**The NTT, the field and the maps:**
 
-**𝔽<sub>*q*<sup>*k*</sup></sub>** at *q* = 2<sup>62</sup> − 171 (`Fqk`):
+| operation | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| NTT forward, *d* = 64 (`NttPlan`) | 666.3 ns | 601.6 ns | 448.3 ns | 410.8 ns | 996.4 ns |
+| NTT inverse, *d* = 64 | 681.3 ns | 610.6 ns | 443.5 ns | 401.8 ns | 1.005 µs |
+| NTT forward, *d* = 1024 | 15.66 µs | 13.75 µs | 10.28 µs | 9.542 µs | 55.00 µs |
+| NTT inverse, *d* = 1024 | 14.73 µs | 13.68 µs | 10.12 µs | 9.390 µs | 37.75 µs |
+| 𝔽<sub>*q*<sup>2</sup></sub> product, *q* = 2<sup>62</sup> − 171 | 14.30 ns | 11.40 ns | 10.20 ns | 7.100 ns | 16.20 ns |
+| 𝔽<sub>*q*<sup>4</sup></sub> product | 37.70 ns | 27.00 ns | 24.60 ns | 22.80 ns | 62.70 ns |
+| 𝔽<sub>*q*<sup>2</sup></sub> inverse | 411.5 ns | 443.5 ns | 283.6 ns | 328.0 ns | 567.8 ns |
+| 𝔽<sub>*q*<sup>4</sup></sub> inverse | 610.3 ns | 556.0 ns | 433.8 ns | 405.1 ns | 778.4 ns |
+| 𝔽<sub>*q*<sup>2</sup></sub> Frobenius | 9.000 ns | 7.000 ns | 6.700 ns | 2.200 ns | 3.400 ns |
+| 𝔽<sub>*q*<sup>4</sup></sub> Frobenius | 15.50 ns | 11.20 ns | 10.80 ns | 4.300 ns | 7.600 ns |
+| ψ, *k* = 4, *d* = 64 (`Subfield`) | 132.8 ns | 101.9 ns | 79.40 ns | 85.50 ns | 162.8 ns |
+| Tr<sub>*H*</sub> | 72.30 ns | 75.90 ns | 59.40 ns | 63.70 ns | 101.9 ns |
+| *E* (an exact product and the trace) | 7.756 µs | 5.712 µs | 4.679 µs | 5.246 µs | 10.33 µs |
+| **G**<sup>−1</sup> of 256 elements, *d* = 64, 4 digits of base 2<sup>8</sup> | 501.3 µs | 349.9 µs | 338.5 µs | 357.4 µs | 516.6 µs |
 
-| | *k* = 2 | *k* = 4 |
-|---|---|---|
-| product | 14.7 ns | 39.5 ns |
-| inverse | 402 ns | 597 ns |
-| Frobenius | 9.5 ns | 15.5 ns |
-
-**Hachi's maps** for *k* = 4 and *d* = 64 at *q* = 2<sup>62</sup> − 171 (`Subfield`): ψ 133 ns,
-the trace Tr<sub>*H*</sub> 99.8 ns, and *E* 7.51 µs (an exact product in *R*<sub>*q*</sub> and the
-trace).
-
-**Gadget decomposition** (`decompose::g_inv`): 256 elements of *d* = 64 coefficients at
-*q* = 2<sup>32</sup> − 99 into 4 digits of base 2<sup>8</sup>, 875 µs.
+The NTT of `ntt` (over the first prime of `ntt::NTT_PRIMES`) and the arithmetic of the field are
+scalar, with 64-bit products: the Neoverse N1's slower multiplier shows in its NTT. The products of
+*R*<sub>*q*</sub> go through the transforms of `fma`, which the vector instructions decide.
 
 ## Built for baseline x86-64
 
-A dependency is built for the target's baseline unless the final build asks for more. For x86-64
-that is SSE2, without AVX2 and FMA: the loops of the transforms vectorize to SSE2 only, each
-fused multiply-add is a library call, and `fma::vector_instructions()` reports `none`. Measured on
-the same machine with `RUSTFLAGS="-C target-cpu=x86-64"` (at a load average of about 130), one
-product in *R*<sub>*q*</sub> takes:
+A dependency is built for the target's baseline unless the final build asks for more: for x86-64,
+SSE2 without AVX2 and FMA, where each fused multiply-add of the build's own code is a library
+call. Since this version the transforms and their helpers are compiled for AVX2 or AVX-512 at run
+time, so a baseline build multiplies as fast as one for the processor. On the EPYC Milan, core 62,
+one thread, each pair from one session (before this version against after):
 
-| *d* | *q* = 2<sup>32</sup> − 99, baseline | `native` | *q* = 2<sup>62</sup> − 171, baseline | `native` |
+| benchmark | 0.1.1, `native` | 0.1.1, baseline | now, `native` | now, baseline |
 |---|---|---|---|---|
-| 64 | 29.94 µs | 4.81 µs | 45.59 µs | 7.34 µs |
-| 256 | 146.5 µs | 17.26 µs | 222.5 µs | 27.79 µs |
-| 1024 | 1.212 ms | 70.91 µs | 1.906 ms | 126.2 µs |
+| `Ring::mul`, *d* = 256, *q* = 2<sup>32</sup> − 99 | 16.4 µs | 116.0 µs | 15.9 µs | 16.1 µs |
+| `Ring::mul`, *d* = 1024, *q* = 2<sup>32</sup> − 99 | 70.5 µs | 971.5 µs | 76.0 µs | 67.3 µs |
+| `Ring::mul`, *d* = 1024, *q* = 2<sup>62</sup> − 171 | 99.8 µs | 1.531 ms | 121.6 µs | 125.1 µs |
+| `mat_vec`, *q* = 2<sup>32</sup> − 99 | 1.694 ms | 30.25 ms | 1.703 ms | 1.710 ms |
+| `mat_vec_prepared`, *q* = 2<sup>32</sup> − 99 | 478.5 µs | 8.073 ms | 490.1 µs | 485.3 µs |
+| `mat_vec`, *q* = 2<sup>62</sup> − 171 | 2.186 ms | 56.92 ms | 2.771 ms | 2.825 ms |
 
-The baseline build is 6 to 17 times slower, and more so the larger *d*. Until the products get
-kernels chosen at run time, build with `-C target-cpu=native`, or for the processors that the
-code will run on.
+A baseline build of 0.1.1 was 7 to 26 times slower than one for the processor. Now the two take
+the same time, within the machine's noise: the columns of 0.1.1 and of this version come from two
+sessions on a machine shared with other jobs, and an alternating run of the two versions in one
+session gave the same 62-bit products (2.72 and 2.73 ms for `mat_vec`).

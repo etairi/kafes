@@ -91,6 +91,51 @@ jobs:
             cargo doc --locked --no-deps --document-private-items --target "$t"
           done
 
+  # The vector kernels against the portable code, in a build for baseline x86-64 (`RUSTFLAGS`
+  # replaces the `target-cpu=x86-64-v3` of .cargo/config.toml), so that the portable code takes no
+  # vector instruction of the runner: natively, where the kernels of kafes-simd and the AVX2 code
+  # of `kafes_simd::vectorize` run, then under Intel's Software Development Emulator as a Sapphire
+  # Rapids, where the AVX-512 ones run, since GitHub's runners need not have AVX-512. The tests
+  # compare every choice of kernels that the processor has.
+  kernels:
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: "-C target-cpu=x86-64"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      - run: cargo test --locked -p kafes-simd -p kafes-math -p kafes-sampling
+      - run: cargo test --locked -p kafes-hachi --lib -- sumcheck
+      # Intel's SDE (its license applies), in SDE_PATH.
+      - uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
+      - name: The AVX-512 kernels under SDE
+        run: |
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SDE_PATH/sde64 -spr --"
+          cargo test --locked -p kafes-simd --lib
+          cargo test --locked -p kafes-math --lib -- fma lanes nodes
+          cargo test --locked -p kafes-sampling --test matrix
+          cargo test --locked -p kafes-hachi --lib -- sumcheck::tests::rows_in_lanes
+
+  # Without the default feature `parallel` (no Rayon), everything runs on the calling thread and
+  # returns the same results, pinned proofs included.
+  sequential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: clippy
+      - run: cargo clippy --locked -p kafes-math --no-default-features --all-targets -- -D warnings
+      - run: cargo clippy --locked -p kafes-greyhound --no-default-features --all-targets -- -D warnings
+      - run: cargo clippy --locked -p kafes-hachi --no-default-features --all-targets -- -D warnings
+      - run: cargo clippy --locked -p kafes-hachi --no-default-features --features greyhound --all-targets -- -D warnings
+      - run: cargo test --locked -p kafes-math --no-default-features
+      - run: cargo test --locked -p kafes-greyhound --no-default-features
+      - run: cargo test --locked -p kafes-hachi --no-default-features --features greyhound
+
   # The benchmarks (benches/ of each crate) build and link on x86-64 and arm64 Linux. Running them
   # is left to a quiet machine (docs/performance.md of each crate).
   bench:

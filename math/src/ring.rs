@@ -13,7 +13,10 @@ use crate::{
     rns::{Plan, Prepared},
     zq::Zq,
 };
-use std::{borrow::Cow, sync::Arc};
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 /// A ring element as its coefficients: entry $j$ is the coefficient of $X^j$, a residue in
 /// $[0, q)$ in canonical form.
@@ -55,6 +58,34 @@ impl Sparse {
 /// adds every term of the challenge: four 256-bit vectors of `i32`, eight of `i64`.
 const SPARSE_BLOCK: usize = 32;
 
+/// The plans that [`shared_plan`] keeps, at most this many: a process uses a few moduli and
+/// degrees, and a parameter rule tries many choices on the same ones.
+const SHARED_PLANS: usize = 32;
+
+/// The multiplication plan of $q$ and $d$, made once per process and shared by the rings of those
+/// $q$ and $d$ (a plan is a function of them, and immutable): a parameter rule that makes a
+/// context per candidate makes its tables once. The [`SHARED_PLANS`] most recent plans are kept.
+///
+/// # Errors
+/// As [`Plan::new`].
+fn shared_plan(q: u64, d: usize) -> Result<Arc<Plan>> {
+    type Plans = Vec<((u64, usize), Arc<Plan>)>;
+    static PLANS: Mutex<Plans> = Mutex::new(Vec::new());
+    let lock = || PLANS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, plan)) = lock().iter().find(|(key, _)| *key == (q, d)) {
+        return Ok(Arc::clone(plan));
+    }
+    // Made outside the lock: two threads may make the same plan, and the second one is kept.
+    let plan = Arc::new(Plan::new(q, d)?);
+    let mut plans = lock();
+    plans.retain(|(key, _)| *key != (q, d));
+    if plans.len() == SHARED_PLANS {
+        plans.remove(0);
+    }
+    plans.push(((q, d), Arc::clone(&plan)));
+    Ok(plan)
+}
+
 /// The ring $\mathcal R_q = \mathbb Z_q\[X\]/(X^d + 1)$ with its exact multiplication plan. Cloning
 /// is cheap (the plan is shared).
 #[derive(Clone, Debug)]
@@ -79,12 +110,8 @@ impl Ring {
     /// [`Error::Modulus`] for an invalid $q$ and [`Error::Parameter`] for an invalid $d$.
     pub fn new(q: u64, d: usize) -> Result<Self> {
         let zq = Zq::new(q)?;
-        let plan = Plan::new(q, d)?;
-        Ok(Self {
-            zq,
-            d,
-            plan: Arc::new(plan),
-        })
+        let plan = shared_plan(q, d)?;
+        Ok(Self { zq, d, plan })
     }
 
     /// The coefficient ring $\mathbb Z_q$.

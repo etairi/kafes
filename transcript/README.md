@@ -52,8 +52,9 @@ the details.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan, an operation on less than one SHAKE128 block takes about
-530 ns, one Keccak-f[1600] permutation and the framing, and a 64 KiB message 173 µs.
+An operation on less than one SHAKE128 block takes one Keccak-f[1600] permutation and the framing,
+from 323 ns on one thread of an AMD EPYC Genoa to 584 ns on a Neoverse V2, and a 64 KiB message
+104 to 203 µs, over five processors from x86-64 with AVX2 or AVX-512 to AArch64.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/transcript/docs/performance.md)
 gives every measurement and its method.
 
