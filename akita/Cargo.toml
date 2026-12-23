@@ -1,0 +1,32 @@
+[package]
+name = "kafes-akita"
+version = "0.1.0"
+description = "Akita (Dao et al., ePrint 2026/1983), first parts: the opening field over the 32-bit prime 2^32 - 99, a sum-check engine with the paper's two message formats, and the sparse fold challenges with their operator-norm filter"
+documentation = "https://docs.rs/kafes-akita"
+keywords = ["lattice", "pcs", "akita", "sumcheck", "post-quantum"]
+categories = ["cryptography"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["parallel"]
+# Rayon's threads for the sum-check rounds, the multilinear tables and the fold challenges.
+# Without it everything runs on the calling thread, with the same results.
+parallel = ["kafes-math/parallel"]
+
+[dependencies]
+kafes-math.workspace = true
+kafes-sampling.workspace = true
+kafes-transcript.workspace = true
+# The exact sizes of the challenge families and the certified floors of the filtered ones.
+num-bigint.workspace = true
+num-traits.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The digest of the operator-norm tables, pinned against the reference implementation's.
+sha2.workspace = true

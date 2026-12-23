@@ -591,6 +591,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kafes-akita"
+version = "0.1.0"
+dependencies = [
+ "kafes-math",
+ "kafes-sampling",
+ "kafes-transcript",
+ "num-bigint",
+ "num-traits",
+ "rand",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "kafes-greyhound"
 version = "0.2.2"
 dependencies = [

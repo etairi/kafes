@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-        crate: [kafes-greyhound, kafes-hachi, kafes-jindo, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
+        crate: [kafes-akita, kafes-greyhound, kafes-hachi, kafes-jindo, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -55,7 +55,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
         toolchain: ["1.95", stable]
-        crate: [kafes-greyhound, kafes-hachi, kafes-jindo, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
+        crate: [kafes-akita, kafes-greyhound, kafes-hachi, kafes-jindo, kafes-math, kafes-sampling, kafes-simd, kafes-transcript]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -130,11 +130,13 @@ jobs:
           toolchain: stable
           components: clippy
       - run: cargo clippy --locked -p kafes-math --no-default-features --all-targets -- -D warnings
+      - run: cargo clippy --locked -p kafes-akita --no-default-features --all-targets -- -D warnings
       - run: cargo clippy --locked -p kafes-greyhound --no-default-features --all-targets -- -D warnings
       - run: cargo clippy --locked -p kafes-hachi --no-default-features --all-targets -- -D warnings
       - run: cargo clippy --locked -p kafes-hachi --no-default-features --features greyhound --all-targets -- -D warnings
       - run: cargo clippy --locked -p kafes-jindo --no-default-features --all-targets -- -D warnings
       - run: cargo test --locked -p kafes-math --no-default-features
+      - run: cargo test --locked -p kafes-akita --no-default-features
       - run: cargo test --locked -p kafes-greyhound --no-default-features
       - run: cargo test --locked -p kafes-hachi --no-default-features --features greyhound
       - run: cargo test --locked -p kafes-jindo --no-default-features
