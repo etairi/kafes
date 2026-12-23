@@ -1,11 +1,8 @@
 use super::*;
-use crate::challenges::D256;
+use crate::challenges::{D64, D128};
 use crate::field::P32;
-use crate::schedule::{Level, Path, Terminal};
-use crate::testing::{
-    SEED, points, residues, terminal, three_levels, three_levels_compressed, two_levels,
-    two_levels_compressed,
-};
+use crate::schedule::{Level, OpeningMethod, Path, Terminal};
+use crate::testing::{SEED, four_levels, points, residues, terminal, three_levels, two_levels};
 
 const CONTEXT: [u8; 32] = [7; 32];
 
@@ -69,49 +66,56 @@ fn fails_at(verdict: core::result::Result<(), VerifyError>, what: &str) -> bool 
 fn the_test_schedules_have_the_documented_shapes() {
     let plan = two_levels().plan().unwrap();
     let fold = &plan.folds[0];
-    // 8 blocks of 8 elements, each of 8 digits of base 16.
-    assert_eq!((fold.input.blocks, fold.input.width), (8, 64));
-    // 4 blocks of 2 rows, 2 native blocks and 8 digits per slice.
-    assert_eq!(fold.outer().width, 128);
+    // 8 blocks of 4 elements of degree 128, each of 8 digits of base 16, packed by coefficients
+    // with d_car = 16: a partial has k d_car = 64 coordinates.
+    assert_eq!((fold.input.blocks, fold.input.width), (8, 32));
+    assert_eq!(fold.input.partial_width(), 64);
+    // 4 blocks of 2 rows, 4 native blocks and 8 digits per slice.
+    assert_eq!(fold.outer().width, 256);
+    // 8 partials of 2 native blocks and 8 digits.
     assert_eq!(fold.d_width, 128);
-    // z: 64 * 4 * 64, e: 8 * 64 * 8, t: 8 * 2 * 64 * 8, quotients: 8 * (64 + 2 * 64 + 4 * 32 +
-    // 2 * 32).
-    assert_eq!(fold.layout.len, 16384 + 4096 + 8192 + 3072);
-    assert_eq!(fold.layout.variables, 15);
-    assert_eq!(
-        (fold.layout.relation_rows, fold.layout.row_variables),
-        (10, 4)
-    );
-    assert_eq!(plan.terminal.input.blocks, 16);
-    assert_eq!(plan.setup_len, 8192);
-    let plan = three_levels().plan().unwrap();
-    assert_eq!(plan.folds[0].layout.len, 16384 + 4096 + 4096 + 8 * 224);
-    assert_eq!(plan.folds[1].input.blocks, 32);
-    // z: 16 * 6 * 64, e and t: 32 * 64 * 11, quotients: 11 * 6 * 64.
-    assert_eq!(plan.folds[1].layout.len, 6144 + 2 * 22528 + 4224);
-    assert_eq!(plan.terminal.input.variables, 16);
-    assert_eq!(plan.terminal.input.blocks, 32);
-    // The chains of the compressed root: 64 + 64 elements of digits for the outer image of 128
+    // z: 32 * 3 * 128, e: 8 * 64 * 8, t: 8 * 2 * 128 * 8, quotients: 8 * (4 * 16 + 2 * 128 + 4
+    // * 32 + 2 * 32), the chains: 64 + 64 elements of digits for the outer image of 128
     // residues, 32 + 64 for the opening image of 64, and four rows with quotients of 8 digits.
-    let plan = two_levels_compressed().plan().unwrap();
-    let fold = &plan.folds[0];
     let [outer, opening] = fold.chains().unwrap();
     assert_eq!((outer.stages[0].width, outer.stages[1].width), (64, 64));
     assert_eq!((opening.stages[0].width, opening.stages[1].width), (32, 64));
     assert_eq!(
         fold.layout.len,
-        31744 + 4096 + 2048 + 2048 + 2048 + 8 * (2 * 64 + 2 * 32)
+        12288 + 4096 + 16384 + 4096 + 4096 + 2048 + 2048 + 2048 + 8 * (2 * 64 + 2 * 32)
     );
     assert_eq!(fold.layout.variables, 16);
-    assert_eq!(fold.layout.relation_rows, 14);
+    assert_eq!(
+        (fold.layout.relation_rows, fold.layout.row_variables),
+        (14, 4)
+    );
     assert_eq!(plan.terminal.input.blocks, 32);
-    for second in [true, false] {
-        let plan = three_levels_compressed(second).plan().unwrap();
-        assert_eq!(plan.folds[0].layout.variables, 16);
-        assert_eq!(plan.folds[1].input.blocks, 64);
+    assert_eq!(plan.setup_len, 16384);
+    for second in [false, true] {
+        let plan = three_levels(second).plan().unwrap();
+        assert_eq!(
+            plan.folds[0].layout.len,
+            12288 + 4096 + 8192 + 2304 + 2048 + 2048 + 1024 + 2048 + 1536
+        );
+        assert_eq!(plan.folds[1].input.blocks, 16);
+        // z: 64 * 4 * 64, e and t: 16 * 64 * 11, quotients: 11 * (4 * 16 + 64 + 2 * 64 + 2 * 64),
+        // and with compression the chains of two images of 128 residues.
+        let chains = if second {
+            4096 + 2048 + 4096 + 2048 + 11 * 192
+        } else {
+            0
+        };
+        assert_eq!(plan.folds[1].layout.len, 16384 + 2 * 11264 + 4224 + chains);
         assert_eq!(plan.folds[1].chains().is_some(), second);
-        assert_eq!(plan.terminal.input.blocks, 64);
+        assert_eq!(plan.terminal.input.variables, 16);
+        assert_eq!(plan.terminal.input.blocks, 32);
     }
+    // The fold of the trace: z: 32 * 4 * 64, e and t: 32 * 64 * 8, quotients: 8 * 4 * 64.
+    let plan = four_levels([false, false]).plan().unwrap();
+    assert_eq!(plan.folds[2].input.blocks, 32);
+    assert_eq!(plan.folds[2].input.method, OpeningMethod::Trace);
+    assert_eq!(plan.folds[2].layout.len, 8192 + 2 * 16384 + 2048);
+    assert_eq!(plan.terminal.input.blocks, 32);
 }
 
 #[test]
@@ -155,12 +159,19 @@ fn two_levels_prove_and_verify() {
     );
 }
 
+/// Two folds packed by coefficients, and then a third of the evaluation trace: the claim that a
+/// packing fold leaves is opened by the next fold's method without a bridge (Section 8.1).
 #[test]
-fn three_levels_prove_and_verify() {
-    let i = instance(&three_levels(), 3);
-    let proof = i.prove(Cheat::None).unwrap();
-    assert_eq!(proof.folds.len(), 2);
-    assert!(i.accepts(&proof));
+fn three_and_four_levels_prove_and_verify() {
+    for (schedule, folds) in [(three_levels(false), 2), (four_levels([false, false]), 3)] {
+        let i = instance(&schedule, 3);
+        let proof = i.prove(Cheat::None).unwrap();
+        assert_eq!(proof.folds.len(), folds);
+        for (h, fold) in proof.folds.iter().enumerate() {
+            assert_eq!(fold.tensor.is_some(), h >= 2, "fold {h}");
+        }
+        assert!(i.accepts(&proof));
+    }
 }
 
 #[test]
@@ -190,16 +201,18 @@ fn tamper_folds(i: &Instance, proof: &Proof) {
             change(&mut bad.folds[h]);
             cases.push((name, bad));
         };
-        for y in 0..DEGREE {
-            case(format!("tensor partial {y}"), &|f| {
-                bump(&mut f.tensor.partials[y])
-            });
-        }
-        for r in [0, fold.tensor.sumcheck.rounds.len() - 1] {
-            for c in 0..2 {
-                case(format!("tensor round {r}, element {c}"), &|f| {
-                    bump(&mut f.tensor.sumcheck.rounds[r][c])
+        if let Some(tensor) = &fold.tensor {
+            for y in 0..DEGREE {
+                case(format!("tensor partial {y}"), &|f| {
+                    bump(&mut f.tensor.as_mut().unwrap().partials[y])
                 });
+            }
+            for r in [0, tensor.sumcheck.rounds.len() - 1] {
+                for c in 0..2 {
+                    case(format!("tensor round {r}, element {c}"), &|f| {
+                        bump(&mut f.tensor.as_mut().unwrap().sumcheck.rounds[r][c])
+                    });
+                }
             }
         }
         for at in [0, fold.opening.len() - 1] {
@@ -313,15 +326,24 @@ fn every_message_is_bound_on_two_levels() {
 
 #[test]
 fn proofs_of_another_shape_are_malformed() {
-    let i = instance(&three_levels(), 11);
+    let i = instance(&four_levels([false, false]), 11);
     let proof = i.prove(Cheat::None).unwrap();
     let malformed = |p: &Proof| matches!(i.verdict(p), Err(VerifyError::Malformed(_)));
     let mut bad = proof.clone();
     bad.folds.pop();
     assert!(malformed(&bad), "a fold missing");
     let mut bad = proof.clone();
-    bad.folds[1].tensor.partials.pop();
+    bad.folds[2].tensor.as_mut().unwrap().partials.pop();
     assert!(malformed(&bad), "three column partials");
+    let mut bad = proof.clone();
+    bad.folds[2].tensor = None;
+    assert!(
+        malformed(&bad),
+        "no tensor reduction at the fold of the trace"
+    );
+    let mut bad = proof.clone();
+    bad.folds[1].tensor = proof.folds[2].tensor.clone();
+    assert!(malformed(&bad), "a tensor reduction at a packing fold");
     let mut bad = proof.clone();
     bad.folds[0].range.stages.pop();
     assert!(malformed(&bad), "a range stage missing");
@@ -337,18 +359,24 @@ fn proofs_of_another_shape_are_malformed() {
 }
 
 #[test]
-fn every_message_is_bound_on_three_levels() {
-    let i = instance(&three_levels(), 6);
-    let proof = i.prove(Cheat::None).unwrap();
-    assert!(i.accepts(&proof));
-    tamper_folds(&i, &proof);
+fn every_message_is_bound_on_three_and_four_levels() {
+    for schedule in [three_levels(false), four_levels([false, false])] {
+        let i = instance(&schedule, 6);
+        let proof = i.prove(Cheat::None).unwrap();
+        assert!(i.accepts(&proof));
+        tamper_folds(&i, &proof);
+    }
 }
 
 /// A response digit out of the range, with the response unchanged: every relation holds, and
 /// the range check of that fold rejects.
 #[test]
 fn the_range_check_rejects_an_out_of_range_digit() {
-    for (schedule, levels) in [(two_levels(), 1), (three_levels(), 2)] {
+    for (schedule, levels) in [
+        (two_levels(), 1),
+        (three_levels(false), 2),
+        (four_levels([false, false]), 3),
+    ] {
         let i = instance(&schedule, 7);
         for h in 0..levels {
             let proof = i.prove(Cheat::Digit(h)).unwrap();
@@ -366,7 +394,11 @@ fn the_range_check_rejects_an_out_of_range_digit() {
 /// the fused sum-check of that fold rejects.
 #[test]
 fn the_ring_relation_rejects_a_wrong_quotient() {
-    for (schedule, levels) in [(two_levels(), 1), (three_levels(), 2)] {
+    for (schedule, levels) in [
+        (two_levels(), 1),
+        (three_levels(false), 2),
+        (four_levels([false, false]), 3),
+    ] {
         let i = instance(&schedule, 8);
         for h in 0..levels {
             let proof = i.prove(Cheat::Quotient(h)).unwrap();
@@ -379,12 +411,12 @@ fn the_ring_relation_rejects_a_wrong_quotient() {
     }
 }
 
-/// A false value at the root with column partials that pass their check: the tensor
-/// reduction's final value is then not theta times the packed polynomial, and the scalar row
-/// makes the fused sum-check of the root fold reject.
+/// A false value at the root, which packs by coefficients: the honest prover refuses it, and a
+/// prover that keeps the partials of the polynomial fails the scalar row of Eq. (94), so the fused
+/// sum-check of the root fold rejects.
 #[test]
 fn a_false_value_is_rejected_by_the_scalar_row() {
-    for schedule in [two_levels(), three_levels()] {
+    for schedule in [two_levels(), three_levels(false)] {
         let mut i = instance(&schedule, 10);
         let field = &i.akita.ctx.field;
         i.value = field.add(&i.value, &field.one());
@@ -398,6 +430,55 @@ fn a_false_value_is_rejected_by_the_scalar_row() {
     }
 }
 
+/// A false value at the root whose partials are moved so that their scalar opening gives it:
+/// the scalar row holds, the opening payload binds the moved partials, and the carrier row of
+/// Eq. (63), which ties them to the response, makes the fused sum-check reject.
+#[test]
+fn a_false_value_with_moved_partials_is_rejected_by_the_carrier_row() {
+    for (schedule, h) in [(two_levels(), 0), (three_levels(false), 0)] {
+        let mut i = instance(&schedule, 12);
+        let field = &i.akita.ctx.field;
+        i.value = field.add(&i.value, &field.one());
+        let proof = i.prove(Cheat::Carrier(h)).unwrap();
+        let verdict = i.verdict(&proof);
+        assert!(
+            fails_at(verdict.clone(), &format!("fold {h}: the fused sum-check")),
+            "{verdict:?}"
+        );
+    }
+}
+
+/// One coordinate of a partial changed before its digits and the opening payload, at every fold
+/// of both methods: the fold row and the scalar row fail, and the fused sum-check rejects.
+#[test]
+fn a_changed_partial_coordinate_is_rejected() {
+    let i = instance(&four_levels([false, false]), 13);
+    for h in 0..3 {
+        let verdict = i.verdict(&i.prove(Cheat::Partial(h)).unwrap());
+        assert!(
+            fails_at(verdict.clone(), &format!("fold {h}: the fused sum-check")),
+            "fold {h}: {verdict:?}"
+        );
+    }
+}
+
+/// A response folded at block 0 by $X \iota(c_0)$, a challenge of the same norms outside the
+/// subring, at both packing folds: the carrier row and the rows of $\mathbf A$, which use the
+/// verifier's $\iota(c_0)$, fail, and the fused sum-check rejects. At a fold of the trace the
+/// cheat does not apply, and the prover refuses it.
+#[test]
+fn a_challenge_outside_the_subring_is_rejected() {
+    let i = instance(&four_levels([false, false]), 14);
+    for h in 0..2 {
+        let verdict = i.verdict(&i.prove(Cheat::Subring(h)).unwrap());
+        assert!(
+            fails_at(verdict.clone(), &format!("fold {h}: the fused sum-check")),
+            "fold {h}: {verdict:?}"
+        );
+    }
+    assert!(i.prove(Cheat::Subring(2)).is_err());
+}
+
 #[test]
 fn schedules_that_cannot_run_are_refused() {
     let base = two_levels();
@@ -409,26 +490,32 @@ fn schedules_that_cannot_run_are_refused() {
     };
     with(&|s| s.levels.clear());
     with(&|s| s.levels[0].d_a = 48);
-    with(&|s| s.levels[0].d_b = 128);
+    with(&|s| s.levels[0].d_b = 256);
     with(&|s| s.levels[0].d_d = 3);
+    // d_D = 128 divides d_A but not the width k d_car = 64 of a partial.
+    with(&|s| s.levels[0].d_d = 128);
+    with(&|s| s.levels[0].method = OpeningMethod::Packing { d_car: 64 });
     with(&|s| s.levels[0].block = 6);
     with(&|s| s.levels[0].block = 128);
     with(&|s| s.levels[0].slices = 3);
     with(&|s| s.levels[0].slices = 16);
-    with(&|s| s.levels[0].family = crate::challenges::D128);
+    with(&|s| s.levels[0].family = D128);
     with(&|s| s.levels[0].b_range = 12);
     with(&|s| s.levels[0].b_fold = 32);
     with(&|s| s.levels[0].b_open = 6);
     with(&|s| s.levels[0].nonces = 0);
     with(&|s| s.variables = 8);
     with(&|s| s.base = 1);
-    with(&|s| s.terminal.block = 1024);
+    with(&|s| s.terminal.block = 2048);
     with(&|s| s.terminal.bound = P32);
     // A compressed outer image of 2 slices of 33 rows of degree 32: 2112 residues.
+    with(&|s| s.levels[0].n_b = 33);
+    // Outside the paper's family: the trace at the root (F1), a root sent as it is (F2).
     with(&|s| {
-        s.levels[0].compressed = true;
-        s.levels[0].n_b = 33;
+        s.levels[0].method = OpeningMethod::Trace;
+        s.levels[0].family = D128;
     });
+    with(&|s| s.levels[0].compressed = false);
     for (k, s) in bad.iter().enumerate() {
         assert!(s.plan().is_err(), "case {k}");
         assert!(Akita::new(s, &SEED).is_err(), "case {k}");
@@ -448,6 +535,18 @@ fn the_schedule_is_bound() {
             .verify(&CONTEXT, &i.commitment, &i.point, &i.value, &proof)
             .is_err()
     );
+    // And under another subring: d_car = 32 with a family of degree 32, whose proofs have the
+    // same shape.
+    let mut other = two_levels();
+    other.levels[0].method = OpeningMethod::Packing { d_car: 32 };
+    other.levels[0].family = crate::challenges::Family::new(32, 8, 4).unwrap();
+    let akita = Akita::new(&other, &SEED).unwrap();
+    assert_eq!(akita.proof_bytes(), i.akita.proof_bytes());
+    assert!(
+        akita
+            .verify(&CONTEXT, &i.commitment, &i.point, &i.value, &proof)
+            .is_err()
+    );
     // And under another setup seed.
     let akita = Akita::new(&two_levels(), &[43; 32]).unwrap();
     assert!(
@@ -458,14 +557,16 @@ fn the_schedule_is_bound() {
 }
 
 /// Openings at compressed levels: the root's commitment and every compressed payload take 32
-/// residues, 128 bytes, and the proofs verify, with the compression stopping after the root or
-/// not.
+/// residues, 128 bytes, and the proofs verify, with the compression stopping after the root, after
+/// the second level, or not at all.
 #[test]
 fn compressed_levels_prove_and_verify() {
     for (schedule, seed) in [
-        (two_levels_compressed(), 21),
-        (three_levels_compressed(true), 22),
-        (three_levels_compressed(false), 23),
+        (two_levels(), 21),
+        (three_levels(true), 22),
+        (three_levels(false), 23),
+        (four_levels([true, false]), 30),
+        (four_levels([true, true]), 31),
     ] {
         let i = instance(&schedule, seed);
         assert_eq!(i.commitment.payload().len() * 4, 128);
@@ -505,22 +606,19 @@ fn compressed_levels_prove_and_verify() {
 
 #[test]
 fn every_message_is_bound_on_compressed_levels() {
-    let i = instance(&two_levels_compressed(), 24);
-    let proof = i.prove(Cheat::None).unwrap();
-    assert!(i.accepts(&proof));
-    tamper_folds(&i, &proof);
-    tamper_terminal(&i, &proof);
-    let i = instance(&three_levels_compressed(true), 25);
-    let proof = i.prove(Cheat::None).unwrap();
-    assert!(i.accepts(&proof));
-    tamper_folds(&i, &proof);
+    for schedule in [three_levels(true), four_levels([true, true])] {
+        let i = instance(&schedule, 25);
+        let proof = i.prove(Cheat::None).unwrap();
+        assert!(i.accepts(&proof));
+        tamper_folds(&i, &proof);
+    }
 }
 
 /// A changed coordinate of a compressed commitment is rejected, and so is a compressed payload
 /// of another length.
 #[test]
 fn every_coordinate_of_a_compressed_commitment_is_bound() {
-    let i = instance(&two_levels_compressed(), 26);
+    let i = instance(&two_levels(), 26);
     let proof = i.prove(Cheat::None).unwrap();
     for at in [0, 13, 31] {
         let mut payload = i.commitment.payload.clone();
@@ -545,14 +643,11 @@ fn every_coordinate_of_a_compressed_commitment_is_bound() {
     assert!(matches!(verdict, Err(VerifyError::Malformed(_))));
 }
 
-/// The cheats of the earlier tests at compressed levels: an out-of-range response digit, a wrong
-/// quotient and a false value are rejected where they are made.
+/// The cheats of the earlier tests at levels compressed throughout: an out-of-range response
+/// digit, a wrong quotient and a false value are rejected where they are made.
 #[test]
 fn the_checks_hold_at_compressed_levels() {
-    for (schedule, levels) in [
-        (two_levels_compressed(), 1),
-        (three_levels_compressed(true), 2),
-    ] {
+    for (schedule, levels) in [(three_levels(true), 2), (four_levels([true, true]), 3)] {
         let i = instance(&schedule, 27);
         for h in 0..levels {
             let verdict = i.verdict(&i.prove(Cheat::Digit(h)).unwrap());
@@ -585,10 +680,12 @@ fn the_checks_hold_at_compressed_levels() {
 #[test]
 fn the_binariness_check_rejects_chain_digits_that_are_not_binary() {
     for (schedule, h, path) in [
-        (two_levels_compressed(), 0, Path::Outer),
-        (two_levels_compressed(), 0, Path::Opening),
-        (three_levels_compressed(true), 1, Path::Outer),
-        (three_levels_compressed(true), 1, Path::Opening),
+        (two_levels(), 0, Path::Outer),
+        (two_levels(), 0, Path::Opening),
+        (three_levels(true), 1, Path::Outer),
+        (three_levels(true), 1, Path::Opening),
+        (four_levels([true, true]), 2, Path::Outer),
+        (four_levels([true, true]), 2, Path::Opening),
     ] {
         let cheat = Cheat::Binary(h, path);
         let i = instance_with(&schedule, 28, cheat);
@@ -601,22 +698,25 @@ fn the_binariness_check_rejects_chain_digits_that_are_not_binary() {
     }
 }
 
-/// The root at the largest image of Table 10: the outer image has $S_B n_B d_B = 8 \cdot 256 =
-/// 2048$ residues, 8 KiB, the first map of its chain takes $m_1 = 1024$ elements of degree 64, as
-/// in the paper's estimate, and the commitment is 128 bytes. The opening verifies.
+/// The root at the largest image of Table 10, packed by coefficients with the paper's subring
+/// family [`D64`] at $d_{car} = 64$ and $d_A = 512$ ($h_{car} = 2$): the outer image has $S_B n_B
+/// d_B = 8 \cdot 256 = 2048$ residues, 8 KiB, the first map of its chain takes $m_1 = 1024$
+/// elements of degree 64, as in the paper's estimate, and the commitment is 128 bytes. The opening
+/// verifies.
 #[test]
 fn a_commitment_takes_128_bytes_at_the_largest_image() {
     let level = Level {
-        d_a: 256,
+        d_a: 512,
+        method: OpeningMethod::Packing { d_car: 64 },
         n_a: 1,
         block: 1,
         b_open: 16,
         d_b: 256,
         n_b: 1,
         slices: 8,
-        family: D256,
+        family: D64,
         b_fold: 16,
-        fold_digits: 3,
+        fold_digits: 4,
         d_d: 256,
         n_d: 1,
         b_quot: 16,
@@ -626,7 +726,7 @@ fn a_commitment_takes_128_bytes_at_the_largest_image() {
     };
     // The successor witness has 2^18 entries, in 64 terminal blocks of 64 elements.
     let schedule = Schedule {
-        variables: 11,
+        variables: 12,
         base: 16,
         levels: vec![level],
         terminal: Terminal {
@@ -638,6 +738,7 @@ fn a_commitment_takes_128_bytes_at_the_largest_image() {
     let [outer, _] = plan.folds[0].chains().unwrap();
     assert_eq!(outer.source(), 2048);
     assert_eq!(outer.stages[0].width, 1024);
+    assert_eq!(plan.folds[0].input.partial_width(), 256);
     assert_eq!(plan.terminal.input.blocks, 64);
     let i = instance(&schedule, 29);
     assert_eq!(i.commitment.payload().len() * 4, 128);

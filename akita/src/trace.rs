@@ -178,6 +178,7 @@ mod tests {
                 base: None,
                 delta_com: 1,
                 width: block,
+                method: crate::schedule::OpeningMethod::Trace,
                 outer: None,
             };
             let f = residues(3, n);

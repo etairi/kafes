@@ -1,17 +1,23 @@
 //! The two-tier commitment (paper, Section 4.5 and Fig. 3), with its outer image sent as it is
 //! ($L_F = 0$) or compressed by the chain of `crate::compress` ($L_F = 2$, Eq. (46)).
 //!
-//! **Packing** (evaluation trace, Sections 2.5 and 3.7). A vector $f$ of $2^\ell$ residues is read
-//! as $\bar f \in E^{2^{\ell - 2}}$, $\bar f\[u\] = \sum_{y < 4} f\[4u + y\] \beta_y$ in the
-//! ring-subfield basis $\beta$ (the head variables of the tensor reduction are the two lowest),
-//! and each run of $d_A/k$ consecutive elements of $\bar f$ becomes one ring element $F_j =
-//! \psi(\bar f\[j d_A/k\], \dots)$ by kafes-math's $\psi$, Hachi's packing map, whose trace identity
-//! (Hachi, Theorem 2) is the paper's Eq. (10). Block $i$ is $\mathbf f_i = (F_{iM + x})_{x < M}$.
+//! **Packing** (Section 4.5), by the opening method of the level:
+//! - Direct coefficient packing (Section 5.3, Eq. (56), [`coefficients`]): each run of $d_A$
+//!   consecutive residues fills the monomials of one ring element, $F_n = \sum_{c < d_A} f\[n d_A +
+//!   c\] X^c$.
+//! - Evaluation trace (Sections 2.5 and 3.7, [`pack`]): the vector is read as $\bar f \in
+//!   E^{2^{\ell - 2}}$, $\bar f\[u\] = \sum_{y < 4} f\[4u + y\] \beta_y$ in the ring-subfield basis
+//!   $\beta$ (the head variables of the tensor reduction are the two lowest), and each run of
+//!   $d_A/k$ consecutive elements of $\bar f$ becomes one ring element $F_j = \psi(\bar f\[j
+//!   d_A/k\], \dots)$ by kafes-math's $\psi$, Hachi's packing map, whose trace identity (Hachi,
+//!   Theorem 2) is the paper's Eq. (10).
+//!
+//! Block $i$ is $\mathbf f_i = (F_{iM + x})_{x < M}$.
 //!
 //! **Sources.** A full-field source is decomposed, $\mathbf s_i = \mathbf G_{b,M}^{-1}(\mathbf
 //! f_i)$, digit $u$ of $F_{iM + x}$ in the column of [`Geometry::column`]. A digit source is used
-//! as it is, $\mathbf s_i = \mathbf f_i$ (its packed coefficients are sums of two digits, Eq.
-//! (22)).
+//! as it is, $\mathbf s_i = \mathbf f_i$: its packed coefficients are its digits under
+//! coefficient packing, and sums of two digits under the trace (Eq. (22)).
 //!
 //! **Images.** $\mathbf t_i = \mathbf A \mathbf s_i$, $\hat{\mathbf t}_i = \mathbf
 //! G_{b_1,n_A}^{-1}(\mathbf t_i)$ in the order of the outer input ([`Outer::element`]), slice $s$ of the
@@ -23,7 +29,7 @@
 use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
-use crate::schedule::{Geometry, Outer};
+use crate::schedule::{Geometry, OpeningMethod, Outer};
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::prelude::*;
@@ -34,7 +40,7 @@ use kafes_math::{Ext, Poly, Ring, Subfield};
 pub(crate) struct Committed {
     /// The committed vector, $2^\ell$ residues.
     pub(crate) vector: Vec<u64>,
-    /// The packed ring elements $F_j$, $N = BM$ of them.
+    /// The packed ring elements $F_j$, $N = BM$ of them, by the level's method.
     pub(crate) packed: Vec<Poly>,
     /// The source blocks $\mathbf s_i$ as signed coefficients: coefficient $k$ of column $j$
     /// ([`Geometry::column`]) at $j d_A + k$ of entry $i$.
@@ -78,6 +84,24 @@ pub(crate) fn pack(sub: &Subfield<DEGREE>, vector: &[u64]) -> Result<Vec<Poly>> 
         .par_chunks(d / DEGREE)
         .map(|run| sub.psi(run))
         .collect::<kafes_math::Result<Vec<_>>>()?)
+}
+
+/// The ring elements $F_n = \sum_{c < d} f\[n d + c\] X^c$ of a vector under direct coefficient
+/// packing (Eq. (56)).
+///
+/// # Errors
+/// [`Error::Shape`] unless the vector fills whole ring elements.
+pub(crate) fn coefficients(vector: &[u64], d: usize) -> Result<Vec<Poly>> {
+    if !vector.len().is_multiple_of(d) {
+        return Err(Error::Shape(format!(
+            "{} entries do not fill ring elements of degree {d}",
+            vector.len()
+        )));
+    }
+    Ok(vector
+        .chunks_exact(d)
+        .map(|run| Poly(run.to_vec()))
+        .collect())
 }
 
 /// The source block $\mathbf s_i$ of the ring elements `block` (module documentation), as signed
@@ -152,7 +176,10 @@ pub(crate) fn commit_with(
         )));
     }
     let ring = ctx.ring(g.d_a)?;
-    let packed = pack(ctx.subfield(g.d_a)?, &vector)?;
+    let packed = match g.method {
+        OpeningMethod::Packing { .. } => coefficients(&vector, g.d_a)?,
+        OpeningMethod::Trace => pack(ctx.subfield(g.d_a)?, &vector)?,
+    };
     let sources = packed
         .par_chunks(g.block)
         .map(|block| source(ring, g, block))

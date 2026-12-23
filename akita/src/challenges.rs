@@ -136,6 +136,15 @@ pub struct Family {
     twos: usize,
 }
 
+/// $d = 16$, $(n_1, n_2) = (8, 4)$, $|C| \approx 2^{31.781}$: a small family for the challenge
+/// subrings of the tests' packing folds, chosen for speed, with no security claim.
+#[cfg(test)]
+pub(crate) const D16: Family = Family {
+    d: 16,
+    ones: 8,
+    twos: 4,
+};
+
 /// $d = 64$, $(n_1, n_2) = (31, 10)$: the subring family of the packing folds (paper, Section 13.2),
 /// $|C| \approx 2^{128.088}$.
 pub const D64: Family = Family {

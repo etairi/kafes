@@ -2,16 +2,14 @@
 //! commitments and proofs of any values round-trip with the lengths of the honest ones, the
 //! decoders never panic on any bytes and accept only what the encoders write (so that no
 //! commitment or proof has two encodings), and the verifier rejects every changed proof and
-//! every changed commitment. The schedules have one and two folds, with and without
-//! compression, with ranges of 8 and 16, and with nonce fields of 0, 4 and 5 bits.
+//! every changed commitment. The schedules have one, two and three folds, packed by coefficients
+//! (without a tensor reduction) and by the evaluation trace (with one), with and without
+//! compression after the root, with ranges of 8 and 16, and with nonce fields of 0, 4 and 5 bits.
 
 use super::*;
 use crate::field::P32;
 use crate::schedule::Schedule;
-use crate::testing::{
-    SEED, points, residues, three_levels, three_levels_compressed, two_levels,
-    two_levels_compressed,
-};
+use crate::testing::{SEED, four_levels, points, residues, three_levels, two_levels};
 use crate::{Commitment, Proof};
 use proptest::prelude::*;
 use std::sync::LazyLock;
@@ -83,7 +81,7 @@ fn random_proof(akita: &Akita, rng: &mut Mix) -> Proof {
         .map(|h| {
             let c = fold_counts(plan, h).unwrap();
             FoldProof {
-                tensor: rng.tensor(c.tensor),
+                tensor: c.tensor.map(|rounds| rng.tensor(rounds)),
                 opening: rng.residues(c.opening),
                 nonce: rng.below(u64::from(c.nonces)) as u32,
                 next: rng.residues(c.next),
@@ -122,18 +120,18 @@ fn random_commitment(akita: &Akita, rng: &mut Mix) -> Commitment {
     Commitment::from_payload(rng.residues(akita.plan.folds[0].outer().payload_len()))
 }
 
-/// The schedules of the decoders: those of the openings, and the two-level one with a single
-/// nonce at the fold (a field of no bits) and 17 at the terminal (5 bits, values from 17 on
-/// refused, and 3 bits of padding).
+/// The schedules of the decoders: those of the openings, the three-level one with its second
+/// fold compressed, and the two-level one with a single nonce at the fold (a field of no bits)
+/// and 17 at the terminal (5 bits, values from 17 on refused, and 3 bits of padding).
 fn schedules() -> Vec<Schedule> {
     let mut nonces = two_levels();
     nonces.levels[0].nonces = 1;
     nonces.terminal.nonces = 17;
     vec![
         two_levels(),
-        two_levels_compressed(),
-        three_levels(),
-        three_levels_compressed(true),
+        three_levels(false),
+        four_levels([false, false]),
+        three_levels(true),
         nonces,
     ]
 }
@@ -187,30 +185,56 @@ impl Opening {
     }
 }
 
-/// The openings of the verifier's properties, built once: two folds and one, with and without
-/// compression.
+/// The openings of the verifier's properties, built once: one, two and three folds, the third of
+/// the evaluation trace.
 static OPENINGS: LazyLock<Vec<Opening>> = LazyLock::new(|| {
     vec![
         Opening::new(&two_levels(), 1),
-        Opening::new(&two_levels_compressed(), 2),
-        Opening::new(&three_levels(), 3),
+        Opening::new(&three_levels(false), 2),
+        Opening::new(&four_levels([false, false]), 3),
     ]
 });
 
-/// The lengths of the encodings, by hand on the two-level schedule: per fold, 163 elements of
-/// $E$ (the tensor reduction's $4 + 10 \cdot 2$, the range check's $15 \cdot 2 + 2$ and $15
-/// \cdot 4 + 1$ with $b^\star = 16$, the fused sum-check's $15 \cdot 3$ and $v_W$), the 64
-/// residues of $\mathbf v$ and the 2048 of the terminal's inner state, and 4 bits of nonce. At
-/// the terminal, 30 elements, 1024 partials, 4 bits of nonce and 2048 coefficients of 15 bits
-/// ($2 \beta = 26112$). Honest proofs and commitments have these lengths, and decode to
-/// themselves.
+/// The lengths of the encodings, by hand on the two-level schedule: per fold, 148 elements of
+/// $E$ (no tensor reduction at a fold that packs by coefficients, the range check's $16 \cdot 2 +
+/// 2$ and $16 \cdot 4 + 1$ with $b^\star = 16$, the fused sum-check's $16 \cdot 3$ and $v_W$), the
+/// 32 residues of the compressed opening payload and the 4096 of the terminal's inner state, and
+/// 4 bits of nonce. At the terminal, 32 elements ($4 + 14 \cdot 2$), 2048 partials, 4 bits of
+/// nonce and 2048 coefficients of 16 bits ($2 \beta = 52224$). Every commitment is compressed, so
+/// 128 bytes. Honest proofs and commitments have these lengths, and decode to themselves.
 #[test]
 fn the_encodings_have_the_documented_lengths() {
     let akita = &SCHEMES[0];
-    let bits = 163 * 128 + (64 + 2048) * 32 + 4 + 30 * 128 + 1024 * 32 + 4 + 2048 * 15;
+    let bits = 148 * 128 + (32 + 4096) * 32 + 4 + 32 * 128 + 2048 * 32 + 4 + 2048 * 16;
     assert_eq!(akita.proof_bytes(), bits / 8);
-    assert_eq!(akita.commitment_bytes(), 128 * 4);
-    assert_eq!(SCHEMES[1].commitment_bytes(), 128);
+    // A fold of the evaluation trace adds its tensor reduction: 4 + 14 * 2 elements at the third
+    // fold of the four-level schedule, on 2^16 entries.
+    let four = &SCHEMES[2];
+    let folds: usize = (0..3)
+        .map(|h| fold_bits(&fold_counts(&four.plan, h).unwrap()))
+        .sum();
+    let mut counts = fold_counts(&four.plan, 2).unwrap();
+    assert_eq!(
+        counts.tensor,
+        Some(Rounds {
+            rounds: 14,
+            message: 2
+        })
+    );
+    counts.tensor = None;
+    let packed = fold_bits(&counts);
+    assert_eq!(
+        fold_bits(&fold_counts(&four.plan, 2).unwrap()) - packed,
+        32 * 128
+    );
+    assert!(fold_counts(&four.plan, 1).unwrap().tensor.is_none());
+    assert_eq!(
+        four.proof_bytes(),
+        (folds + terminal_bits(&terminal_counts(&four.plan))).div_ceil(8)
+    );
+    for akita in SCHEMES.iter() {
+        assert_eq!(akita.commitment_bytes(), 128);
+    }
     for o in OPENINGS.iter() {
         assert_eq!(o.bytes.len(), o.akita.proof_bytes());
         assert_eq!(o.akita.proof_from_bytes(&o.bytes).unwrap(), o.proof);
@@ -227,9 +251,33 @@ fn the_encodings_have_the_documented_lengths() {
             .flat_map(|x| (*x as u32).to_le_bytes())
             .collect();
         assert_eq!(o.commitment_bytes, le);
+        // A fold has a tensor reduction exactly when it opens by the evaluation trace.
+        for (fold, proof) in o.akita.plan.folds.iter().zip(&o.proof.folds) {
+            assert_eq!(fold.input.subring().is_none(), proof.tensor.is_some());
+        }
     }
-    // A compressed commitment is the 128 bytes of its chain's payload.
-    assert_eq!(OPENINGS[1].commitment_bytes.len(), 128);
+}
+
+/// A proof with a tensor reduction at a fold that packs by coefficients, or without one at a
+/// fold of the evaluation trace, has another length, so its bytes decode to nothing, and the
+/// verifier refuses it as malformed.
+#[test]
+fn a_tensor_reduction_goes_with_the_evaluation_trace() {
+    let o = &OPENINGS[2];
+    let mut extra = o.proof.clone();
+    extra.folds[0].tensor = o.proof.folds[2].tensor.clone();
+    let mut missing = o.proof.clone();
+    missing.folds[2].tensor = None;
+    for bad in [extra, missing] {
+        let bytes = o.akita.proof_to_bytes(&bad);
+        assert_ne!(bytes.len(), o.akita.proof_bytes());
+        assert!(o.akita.proof_from_bytes(&bytes).is_err());
+        assert!(matches!(
+            o.akita
+                .verify(&CONTEXT, &o.commitment, &o.point, &o.value, &bad),
+            Err(crate::VerifyError::Malformed(_))
+        ));
+    }
 }
 
 /// Every field the decoders read is checked: a residue at $q$, a nonce at $N_{try}$, a response
@@ -257,7 +305,7 @@ fn the_decoders_refuse_what_is_not_canonical() {
         }
         b
     };
-    // The first residue of the first column partial.
+    // The first residue of the root's opening payload (no tensor reduction at a packing fold).
     assert!(shape(akita.proof_from_bytes(&with(0, 32, P32))));
     assert!(akita.proof_from_bytes(&with(0, 32, P32 - 1)).is_ok());
     // The terminal's nonce: after the fold and the terminal's tensor reduction and partials.

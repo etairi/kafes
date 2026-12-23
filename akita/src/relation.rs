@@ -1,60 +1,83 @@
 //! The relation of one fold on its successor witness (paper, Section 7, Fig. 5), its quotient
-//! lift (Eqs. (111) and (112)) and the batched row of the fused sum-check (Eq. (123)).
+//! lift (Eqs. (111) to (114)) and the batched row of the fused sum-check (Eq. (123)), for both
+//! opening methods.
 //!
 //! **Rows** (in the order of `crate::schedule::Row`), each over its own ring and read on the
-//! witness of `crate::schedule::Layout`:
-//! 1. Fold evaluation in $\mathcal R_{q,d_A}$ (Eq. (103)): $\sum_i c_i e_i - \sum_x a_x \sum_u b^u
-//!    z_{x\delta_{com} + u} = 0$, with $e_i = \sum_\ell b_1^\ell \hat e_{i,\ell}$ and $z_j = \sum_v
-//!    b_z^v \hat z_{j,v}$, $a_x = \widetilde{eq}(\rho_{pos}, x)$ embedded in $\mathcal
-//!    R_{q,d_A}^H$.
-//! 2. Inner consistency, $n_A$ rows in $\mathcal R_{q,d_A}$ (Eq. (104)): $\sum_j \mathbf A\[a\]\[j\]
-//!    z_j - \sum_i c_i t_{i,a} = 0$, with $t_{i,a} = \sum_u b_1^u \hat t_{i,a,u}$.
+//! witness of `crate::schedule::Layout`, with $e_i$ recomposed from its digits $\hat e$ in base
+//! $b_1$ and $z_j = \sum_v b_z^v \hat z_{j,v}$:
+//! 1. Fold evaluation. Under the evaluation trace, in $\mathcal R_{q,d_A}$ (Eq. (103)): $\sum_i c_i
+//!    e_i - \sum_x a_x \sum_u b^u z_{x\delta_{com} + u} = 0$, $a_x = \widetilde{eq}(\rho_{pos}, x)$
+//!    embedded in $\mathcal R_{q,d_A}^H$. Under packing, the carrier row in $S_E =
+//!    E\[Y\]/(Y^{d_{car}} + 1)$ (Eq. (102)): $\sum_i c_i(Y) e_i(Y) - L(\mathbf G \mathbf z)(Y) = 0$,
+//!    with $c_i \in S$, $e_i(Y) = \sum_{t,j} \beta_t e_{i,t,j} Y^j$ and $L(\mathbf G \mathbf z)(Y) =
+//!    \sum_{x,a,j} \widetilde{eq}(\mathbf r_{pos}, x) \widetilde{eq}(\mathbf r_{pack}, a) (\mathbf G
+//!    \mathbf z)_x\[a + s j\] Y^j$, $s = d_A/d_{car}$ (`crate::packing`). Its coefficients lie in
+//!    $E$, and it is held by its $k$ planes over $\mathbb F_q$.
+//! 2. Inner consistency, $n_A$ rows in $\mathcal R_{q,d_A}$ (Eqs. (64) and (104)): $\sum_j \mathbf
+//!    A\[a\]\[j\] z_j - \sum_i c^A_i t_{i,a} = 0$, with $t_{i,a} = \sum_u b_1^u \hat t_{i,a,u}$ and
+//!    $c^A_i = \iota(c_i)$ under packing, $c_i$ under the trace.
 //! 3. Outer consistency, $n_B$ rows per slice in $\mathcal R_{q,d_B}$ (Eq. (105)): $\mathbf B
 //!    \mathbf x_{B,s} = \mathbf u_s$, the input $\mathbf x_{B,s}$ read from $\hat{\mathbf t}$.
 //! 4. Opening consistency, $n_D$ rows in $\mathcal R_{q,d_D}$ (Eq. (106)): $\mathbf D \hat{\mathbf
-//!    e} = \mathbf v$.
+//!    e} = \mathbf v$, $\hat{\mathbf e}$ in the layout of Eq. (346) with $(D, d) = (d_{op}, d_D)$.
 //! 5. At a compressed level, the chains (Eq. (47), `crate::compress`): the targets $\mathbf u_s$
 //!    of the outer rows and $\mathbf v$ of the opening rows become the recompositions $\sum_u 2^u
 //!    \xi_{v + s_0 u}$ of the first digits of their chains, and each chain adds the rows of
 //!    $\mathbf K_1 \hat{\boldsymbol\xi}_1 = \mathbf G \hat{\boldsymbol\xi}_2$ in $\mathcal
 //!    R_{q,d_1}$ and of $\mathbf K_2 \hat{\boldsymbol\xi}_2 = \mathbf p$ in $\mathcal R_{q,d_2}$,
 //!    with the payload $\mathbf p$ as the only public target of its path.
-//! 6. The scalar row, over $E$ (Eq. (101) with one claim): $\theta \sum_{i,\ell,\nu}
-//!    \chi_{blk}(i) b_1^\ell T_{\rho_{pack}}(X^\nu) \hat e_{i,\ell,\nu} = T$, the value that the
-//!    tensor reduction left.
+//! 6. The scalar row, over $E$. Under the trace (Eq. (101) with one claim): $\theta
+//!    \sum_{i,\ell,\nu} \chi_{blk}(i) b_1^\ell T_{\rho_{pack}}(X^\nu) \hat e_{i,\ell,\nu} = T$, the
+//!    value that the tensor reduction left. Under packing (Eqs. (94) and (100) with one claim,
+//!    whose weight is $\vartheta = 1$): $\sum_{i,\ell,t,j} \widetilde{eq}(\mathbf r_{blk}, i)
+//!    b_1^\ell \beta_t \widetilde{eq}(\mathbf r_{tail}, j) \hat e_{i,\ell,t,j} = v_{root}$, the
+//!    claimed value.
 //!
 //! **Normal form and quotients.** Every ring row is $\sum_c A_c(X) W_c(X) - Y(X)$ with public
 //! multipliers $A_c$ of degree below $d_r$ and witness polynomials $W_c$ that read one witness
-//! entry per coefficient (Eqs. (108) to (110)). In row 1 the occurrences are $(i, \ell)$ with
-//! $A = b_1^\ell c_i$ and $W$ the digit plane $\ell$ of $e_i$ across its native blocks, and
-//! $(x, u, v)$ with $A = -b^u b_z^v a_x$ and $W = \hat z_{x\delta_{com} + u, v}$. In row 2 they
-//! are $(j, v)$ with $A = b_z^v \mathbf A\[a\]\[j\]$, and $(i, u)$ with $A = -b_1^u c_i$ and $W$
-//! the digit plane $u$ of $t_{i,a}$. Rows 3 and 4 and the rows of the chains have one occurrence
-//! per column, and the recompositions of the chains' digits enter as $Y$ does, with the weights
-//! $-2^u$. Summed over the digits, the unreduced products are those of the recomposed elements,
-//! and the recompositions are of degree below $d_r$, so the prover computes
-//! $P = \sum_c A_c W_c$ in $\mathbb Z_q\[X\]$ by exact products in the ring of degree $2 d_r$, and
-//! the quotient of Eq. (111), $P - Y = (X^{d_r} + 1) Q$, is the upper half of $P$ (the lower half
-//! minus $Y$ equals it when the row holds). At $\alpha$ the row becomes the field identity of
-//! Eq. (112), whose weight on a witness entry at position $j$ of $W_c$ is $A_c(\alpha) \alpha^j$,
-//! and on quotient digit $u$, coefficient $k$ is $-(\alpha^{d_r} + 1) b_q^u \alpha^k$.
+//! entry per coefficient (Eqs. (108) to (110)). In row 1 under the trace the occurrences are $(i,
+//! \ell)$ with $A = b_1^\ell c_i$ and $W$ the digit plane $\ell$ of $e_i$ across its native blocks,
+//! and $(x, u, v)$ with $A = -b^u b_z^v a_x$ and $W = \hat z_{x\delta_{com} + u, v}$. Under
+//! packing they are $(i, \ell, t)$ with $A = b_1^\ell \beta_t c_i(Y)$ and $W$ the digit plane
+//! $\ell$ of coordinate plane $t$ of $e_i$, and the response enters through $L$, a linear map
+//! from $\mathcal R_{q,d_A}^M$ to $S_E$ rather than a product in one ring: coefficient $a + s j$ of
+//! $(\mathbf G \mathbf z)_x$ has the weight $-\widetilde{eq}(\mathbf r_{pos}, x)
+//! \widetilde{eq}(\mathbf r_{pack}, a) Y^j$. In row 2 the occurrences are $(j, v)$ with $A = b_z^v \mathbf A\[a\]\[j\]$,
+//! and $(i, u)$ with $A = -b_1^u c^A_i$ and $W$ the digit plane $u$ of $t_{i,a}$. Rows 3 and 4 and
+//! the rows of the chains have one occurrence per column, and the recompositions of the chains'
+//! digits enter as $Y$ does, with the weights $-2^u$. Summed over the digits, the unreduced
+//! products are those of the recomposed elements, and the recompositions are of degree below
+//! $d_r$, so the prover computes $P = \sum_c A_c W_c$ in $\mathbb Z_q\[X\]$ by exact products in
+//! the ring of degree $2 d_r$, and the quotient of Eq. (111), $P - Y = (X^{d_r} + 1) Q$, is the
+//! upper half of $P$ (the lower half minus $Y$ equals it when the row holds). The carrier row is
+//! one polynomial over $E$ whose planes are polynomials over $\mathbb F_q$, as $c_i$ has base-field
+//! coefficients: plane $t$ is $P_t = \sum_i c_i e_{i,t} - L(\mathbf G \mathbf z)_t$, $L(\mathbf G
+//! \mathbf z)$ has degree below $d_{car}$, so its quotient $Q_{car} = \sum_t \beta_t Q_t$ has the
+//! planes $Q_t$, the upper halves of $\sum_i c_i e_{i,t}$, and its modulus factor stays
+//! $\alpha^{d_{car}} + 1$ (Eq. (113)). At $\alpha$ each row becomes the field identity of Eqs.
+//! (112) to (114), whose weight on a witness entry at position $j$ of $W_c$ is $A_c(\alpha)
+//! \alpha^j$, with $\iota(c_i)(\alpha) = c_i(\alpha^s)$ in the inner rows under packing, and on
+//! quotient digit $u$, plane $t$, coefficient $k$ is $-(\alpha^{d_r} + 1) b_q^u \beta_t \alpha^k$,
+//! one plane ($\beta_0 = 1$) for every row but the carrier row (App. C.2).
 //!
-//! **Batched row** (Eq. (123)). With $\omega_r = \widetilde{eq}(\tau_1, r)$ over the rows,
-//! $m(x) = \sum_r \omega_r M(\alpha)\[r, x\]$ and $V = \sum_r \omega_r y_r(\alpha)$. Both sides
-//! build the whole vector $m$ ([`Public::weights`]): the verifier's work is linear in the witness
-//! and in the matrices, the brute-force evaluation that the paper's App. B and C replace by a
-//! structured one.
+//! **Batched row** (Eq. (123)). With $\omega_r = \widetilde{eq}(\tau_1, r)$ over the rows, the
+//! carrier row being one row, $m(x) = \sum_r \omega_r M(\alpha)\[r, x\]$ and $V = \sum_r \omega_r
+//! y_r(\alpha)$. Both sides build the whole vector $m$ ([`Public::weights`]): the verifier's work
+//! is linear in the witness and in the matrices, the brute-force evaluation that the paper's App.
+//! B and C replace by a structured one.
 
 use crate::commit;
 use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
 use crate::mle;
+use crate::packing;
 use crate::schedule::{FoldGeometry, Path, Row};
+use crate::trace;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::prelude::*;
-use kafes_math::{Fqk, Poly, Ring, Subfield};
+use kafes_math::{Ext, Fqk, Poly, Ring, Subfield};
 
 /// The public data of one fold's relation (module documentation).
 #[derive(Clone, Debug)]
@@ -67,24 +90,71 @@ pub(crate) struct Public<'a> {
     pub(crate) b: &'a [Vec<Poly>],
     /// $\mathbf D$, $n_D \times m_D$ at $d_D$.
     pub(crate) d: &'a [Vec<Poly>],
-    /// The fold challenges $c_i$, one per block, $d_A$ signed coefficients each.
+    /// The fold challenges $c_i$, one per block: under packing elements of the subring $S$, of
+    /// $d_{car}$ signed coefficients, which act on $\mathcal R_{q,d_A}$ as $\iota(c_i)$, and under
+    /// the trace elements of $\mathcal R_{q,d_A}$, of $d_A$ signed coefficients.
     pub(crate) challenges: &'a [Vec<i64>],
-    /// $\widetilde{eq}(\rho_{pos}, x)$ for $x < M$.
-    pub(crate) positions: &'a [E],
-    /// $\chi_{blk}(i) = \widetilde{eq}(\rho_{blk}, i)$ for $i < B$.
-    pub(crate) blocks: &'a [E],
-    /// $T_{\rho_{pack}}(X^\nu)$ for $\nu < d_A$.
-    pub(crate) trace: &'a [E],
-    /// $\theta$.
-    pub(crate) theta: E,
+    /// The weights of the point that the fold opens.
+    pub(crate) point: Point<'a>,
     /// The payload of the commitment that the fold opens: $\mathbf u$, or its chain's.
     pub(crate) commitment: &'a [u64],
     /// The opening payload: $\mathbf v = \mathbf D \hat{\mathbf e}$, or its chain's.
     pub(crate) opening: &'a [u64],
-    /// The target $T$ of the scalar row.
+    /// The target of the scalar row: $T$ under the trace, $v_{root}$ under packing.
     pub(crate) target: E,
     /// At a compressed level, the maps $\mathbf K_j$ of both chains (`ChainMaps`).
     pub(crate) chains: Option<&'a ChainMaps>,
+}
+
+/// The weights of the point that a fold opens, by its opening method.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Point<'a> {
+    /// Direct coefficient packing: the weights of the claim's point $\mathbf r$ on its four axes.
+    Packing(&'a packing::Weights),
+    /// The evaluation trace: the weights of the reduced point $\rho$, the subfield of $\mathcal
+    /// R_{q,d_A}$ that embeds $a_x$, and $\theta$.
+    Trace {
+        /// $a_x$, $\chi_{blk}(i)$ and $T_{\rho_{pack}}(X^\nu)$.
+        weights: &'a trace::Weights,
+        /// $\mathcal R_{q,d_A}^H$.
+        sub: &'a Subfield<DEGREE>,
+        /// $\theta$.
+        theta: E,
+    },
+}
+
+/// The parts of the weights that the opening method fixes (module documentation, rows 1, 2 and
+/// 6), at $\alpha$.
+struct Factors {
+    /// $c_i(\alpha)$, as $c_i$ acts in the fold row.
+    fold_challenges: Vec<E>,
+    /// $c^A_i(\alpha)$, as $c_i$ acts in the inner rows: $c_i(\alpha^s)$ under packing.
+    inner_challenges: Vec<E>,
+    /// The fold row's weight on position $x$ of the response: $a_x(\alpha)$ under the trace,
+    /// $\widetilde{eq}(\mathbf r_{pos}, x)$ under packing.
+    positions: Vec<E>,
+    /// The fold row's weight on coefficient $\kappa < d_A$ of a response element: $\alpha^\kappa$
+    /// under the trace, $\widetilde{eq}(\mathbf r_{pack}, a) \alpha^j$ for $\kappa = a + s j$ under
+    /// packing.
+    coefficients: Vec<E>,
+    /// The fold row's weight on coordinate $\nu < d_{op}$ of a partial: $\alpha^\nu$ under the
+    /// trace, $\beta_t \alpha^j$ for $\nu = t d_{car} + j$ under packing.
+    fold_partial: Vec<E>,
+    /// The scalar row's weight on coordinate $\nu$ of a partial: $T_{\rho_{pack}}(X^\nu)$ under the
+    /// trace, $\beta_t \widetilde{eq}(\mathbf r_{tail}, j)$ under packing.
+    scalar_partial: Vec<E>,
+    /// The scalar row's weight on partial $i$: $\theta \chi_{blk}(i)$ under the trace,
+    /// $\widetilde{eq}(\mathbf r_{blk}, i)$ under packing.
+    scalar_blocks: Vec<E>,
+}
+
+/// The basis $\beta = (1, e_1, \dots, e_{k-1})$ of $E$ over $\mathbb F_q$, as elements of $E$.
+pub(crate) fn basis(field: &Fqk<DEGREE>) -> [E; DEGREE] {
+    core::array::from_fn(|t| {
+        let mut x = Ext([0u64; DEGREE]);
+        x.0[t] = 1;
+        field.reduce(&x)
+    })
 }
 
 /// The maps of the two chains of a compressed fold, by path (`crate::schedule::Path::ALL`) and
@@ -192,12 +262,30 @@ impl Public<'_> {
             }
         }
         shape("challenges", self.challenges.len(), g.blocks)?;
+        let challenge_degree = g.subring().unwrap_or(g.d_a);
         for c in self.challenges {
-            shape("a challenge", c.len(), g.d_a)?;
+            shape("a challenge", c.len(), challenge_degree)?;
         }
-        shape("position weights", self.positions.len(), g.block)?;
-        shape("block weights", self.blocks.len(), g.blocks)?;
-        shape("trace weights", self.trace.len(), g.d_a)?;
+        match (self.point, g.subring()) {
+            (Point::Packing(w), Some(d_car)) => {
+                shape("low-coefficient weights", w.pack.len(), g.d_a / d_car)?;
+                shape("carrier weights", w.tail.len(), d_car)?;
+                shape("position weights", w.positions.len(), g.block)?;
+                shape("block weights", w.blocks.len(), g.blocks)?;
+            }
+            (Point::Trace { weights, sub, .. }, None) => {
+                shape("position weights", weights.positions.len(), g.block)?;
+                shape("block weights", weights.blocks.len(), g.blocks)?;
+                shape("trace weights", weights.trace.len(), g.d_a)?;
+                shape("the subfield's degree", sub.ring().degree(), g.d_a)?;
+            }
+            _ => {
+                return Err(Error::Shape(
+                    "the relation's weights: a point of another opening method than the fold's"
+                        .into(),
+                ));
+            }
+        }
         shape("row weights", tau1.len(), f.layout.row_variables)?;
         for (name, m, rows, cols) in [
             ("A", self.a, g.n_a, g.width),
@@ -212,17 +300,78 @@ impl Public<'_> {
         Ok(())
     }
 
+    /// The parts of the weights that the opening method fixes, at the powers `apow` of $\alpha$
+    /// (module documentation).
+    fn factors(&self, field: &Fqk<DEGREE>, apow: &[E]) -> Factors {
+        let g = &self.fold.input;
+        let d_a = g.d_a;
+        let fold_challenges: Vec<E> = self
+            .challenges
+            .iter()
+            .map(|c| at_signed(field, apow, c))
+            .collect();
+        match self.point {
+            Point::Trace {
+                weights,
+                sub,
+                theta,
+            } => Factors {
+                inner_challenges: fold_challenges.clone(),
+                fold_challenges,
+                positions: weights
+                    .positions
+                    .iter()
+                    .map(|p| at_residues(field, apow, &sub.embed(p).0))
+                    .collect(),
+                coefficients: apow[..d_a].to_vec(),
+                fold_partial: apow[..d_a].to_vec(),
+                scalar_partial: weights.trace.clone(),
+                scalar_blocks: weights
+                    .blocks
+                    .iter()
+                    .map(|chi| field.mul(&theta, chi))
+                    .collect(),
+            },
+            Point::Packing(w) => {
+                let d_car = w.tail.len();
+                let stride = d_a / d_car;
+                let beta = basis(field);
+                // c_i(alpha^s), the value of iota(c_i) at alpha (Eq. (114)).
+                let inner_challenges = self
+                    .challenges
+                    .iter()
+                    .map(|c| at_signed(field, apow, &packing::embed(c, d_a)))
+                    .collect();
+                Factors {
+                    fold_challenges,
+                    inner_challenges,
+                    positions: w.positions.clone(),
+                    coefficients: (0..d_a)
+                        .map(|kappa| field.mul(&w.pack[kappa % stride], &apow[kappa / stride]))
+                        .collect(),
+                    fold_partial: (0..DEGREE * d_car)
+                        .map(|nu| field.mul(&beta[nu / d_car], &apow[nu % d_car]))
+                        .collect(),
+                    scalar_partial: (0..DEGREE * d_car)
+                        .map(|nu| field.mul(&beta[nu / d_car], &w.tail[nu % d_car]))
+                        .collect(),
+                    scalar_blocks: w.blocks.clone(),
+                }
+            }
+        }
+    }
+
     /// The batched row $m$ ($2^{\mu'}$ entries) and its target $V$ at $\alpha$ and $\tau_1$
-    /// (module documentation), `sub` the subfield of $\mathcal R_{q,d_A}$. Every weight is placed
-    /// at the witness address of its entry (`crate::schedule::Layout`).
+    /// (module documentation). Every weight is placed at the witness address of its entry
+    /// (`crate::schedule::Layout`).
     ///
     /// # Errors
     /// [`Error::Shape`] if a payload, the challenges, the weights of the point, $\tau_1$ or a
-    /// matrix has another length than the fold's ([`Public::check`]).
+    /// matrix has another length than the fold's, or the point is of another opening method
+    /// ([`Public::check`]).
     pub(crate) fn weights(
         &self,
         field: &Fqk<DEGREE>,
-        sub: &Subfield<DEGREE>,
         alpha: &E,
         tau1: &[E],
     ) -> Result<(Vec<E>, E)> {
@@ -235,26 +384,19 @@ impl Public<'_> {
         let omega = mle::eq_table(field, tau1);
         let row = |r: Row| omega[f.row_index(r)];
         let scalar_row = lay.rows.len();
-        let top = lay.rows.iter().map(|(_, d_r, _)| *d_r).max().unwrap_or(d_a);
+        let top = lay.rows.iter().map(|r| r.degree).max().unwrap_or(d_a);
         let apow = powers(field, alpha, top.max(d_a) + 1);
-        let c_at: Vec<E> = self
-            .challenges
-            .iter()
-            .map(|c| at_signed(field, &apow, c))
-            .collect();
+        let factors = self.factors(field, &apow);
         let b_com = base_powers(field, g.base.unwrap_or(1), g.delta_com);
         let b_z = base_powers(field, f.b_fold, f.delta_fold);
         let b_1 = base_powers(field, o.b_open, o.delta_open);
         let b_q = base_powers(field, f.b_quot, f.delta_quot);
         let mut m = vec![field.zero(); 1 << lay.variables];
 
-        // z-hat: digit v of column j = (x, u) of the response, by position x.
+        // z-hat: digit v of column j = (x, u) of the response, by position x. The inner rows read
+        // coefficient kappa with alpha^kappa, the fold row with its own factor (module
+        // documentation).
         let a_at = matrix_at(field, &apow, self.a);
-        let positions_at: Vec<E> = self
-            .positions
-            .iter()
-            .map(|p| at_residues(field, &apow, &sub.embed(p).0))
-            .collect();
         let fold_weight = row(Row::Fold);
         let inner: Vec<E> = (0..g.n_a).map(|a| row(Row::Inner(a))).collect();
         let per_position = g.delta_com * f.delta_fold * d_a;
@@ -263,18 +405,22 @@ impl Public<'_> {
             .enumerate()
             .for_each(|(x, out)| {
                 let first = f.z_at(g.column(x, 0), 0);
-                let fold = field.mul(&fold_weight, &positions_at[x]);
+                let fold = field.mul(&fold_weight, &factors.positions[x]);
                 for (u, bu) in b_com.iter().enumerate() {
                     let j = g.column(x, u);
-                    let mut col = field.neg(&field.mul(&fold, bu));
+                    let mut col = field.zero();
                     for (w, a_row) in inner.iter().zip(&a_at) {
                         col = field.add(&col, &field.mul(w, &a_row[j]));
                     }
+                    let fold_u = field.mul(&fold, bu);
                     for (v, bv) in b_z.iter().enumerate() {
                         let at = f.z_at(j, v) - first;
-                        let cv = field.mul(&col, bv);
-                        for (slot, power) in out[at..at + d_a].iter_mut().zip(&apow) {
-                            *slot = field.mul(&cv, power);
+                        let (cv, fv) = (field.mul(&col, bv), field.mul(&fold_u, bv));
+                        for (k, slot) in out[at..at + d_a].iter_mut().enumerate() {
+                            *slot = field.sub(
+                                &field.mul(&cv, &apow[k]),
+                                &field.mul(&fv, &factors.coefficients[k]),
+                            );
                         }
                     }
                 }
@@ -293,15 +439,15 @@ impl Public<'_> {
                     })
             })
             .collect();
-        let scalar = field.mul(&omega[scalar_row], &self.theta);
+        let scalar = omega[scalar_row];
         let per_partial = f.natives() * o.delta_open * d_d;
         m[f.e_at(0, 0, 0)..f.e_at(g.blocks, 0, 0)]
             .par_chunks_mut(per_partial)
             .enumerate()
             .for_each(|(i, out)| {
                 let first = f.e_at(i, 0, 0);
-                let fold = field.mul(&fold_weight, &c_at[i]);
-                let chi = field.mul(&scalar, &self.blocks[i]);
+                let fold = field.mul(&fold_weight, &factors.fold_challenges[i]);
+                let chi = field.mul(&scalar, &factors.scalar_blocks[i]);
                 for y in 0..f.natives() {
                     for (l, bl) in b_1.iter().enumerate() {
                         let at = f.e_at(i, y, l) - first;
@@ -309,11 +455,11 @@ impl Public<'_> {
                         let fold_l = field.mul(&fold, bl);
                         let chi_l = field.mul(&chi, bl);
                         for (k, slot) in out[at..at + d_d].iter_mut().enumerate() {
-                            // Coefficient nu of the partial: native block y, coefficient k.
+                            // Coordinate nu of the partial: native block y, coefficient k.
                             let nu = y * d_d + k;
-                            let mut w = field.mul(&fold_l, &apow[nu]);
+                            let mut w = field.mul(&fold_l, &factors.fold_partial[nu]);
                             w = field.add(&w, &field.mul(&d_sum[column], &apow[k]));
-                            w = field.add(&w, &field.mul(&chi_l, &self.trace[nu]));
+                            w = field.add(&w, &field.mul(&chi_l, &factors.scalar_partial[nu]));
                             *slot = w;
                         }
                     }
@@ -329,7 +475,7 @@ impl Public<'_> {
                 let first = f.t_at(i, 0, 0, 0);
                 let s = o.slice(i);
                 for (a, w_inner) in inner.iter().enumerate() {
-                    let inner_i = field.neg(&field.mul(w_inner, &c_at[i]));
+                    let inner_i = field.neg(&field.mul(w_inner, &factors.inner_challenges[i]));
                     for y in 0..o.natives {
                         for (u, bu) in b_1.iter().enumerate() {
                             let at = f.t_at(i, a, y, u) - first;
@@ -352,21 +498,26 @@ impl Public<'_> {
                 }
             });
 
-        // The quotient digits of every ring row.
-        for (r, (_, d_r, _)) in lay.rows.iter().enumerate() {
-            let lift = field.add(&apow[*d_r], &field.one());
+        // The quotient digits of every ring row, plane t with the factor beta_t (Eq. (113)).
+        let beta = basis(field);
+        for (r, ring_row) in lay.rows.iter().enumerate() {
+            let d_r = ring_row.degree;
+            let lift = field.add(&apow[d_r], &field.one());
             let w = field.neg(&field.mul(&omega[r], &lift));
             for (u, bq) in b_q.iter().enumerate() {
-                let at = f.quotient_at(r, u);
                 let wu = field.mul(&w, bq);
-                for (slot, power) in m[at..at + d_r].iter_mut().zip(&apow) {
-                    *slot = field.mul(&wu, power);
+                for (t, beta_t) in beta.iter().enumerate().take(ring_row.planes) {
+                    let at = f.quotient_at(r, u) + t * d_r;
+                    let wt = field.mul(&wu, beta_t);
+                    for (slot, power) in m[at..at + d_r].iter_mut().zip(&apow) {
+                        *slot = field.mul(&wt, power);
+                    }
                 }
             }
         }
 
-        // The targets: T, and the payloads, as the outer and opening rows' targets or, at a
-        // compressed level, as the targets of the chains' last rows.
+        // The targets: the scalar row's, and the payloads, as the outer and opening rows' targets
+        // or, at a compressed level, as the targets of the chains' last rows.
         let mut target = field.mul(&omega[scalar_row], &self.target);
         match (f.chains(), self.chains) {
             (Some(chains), Some(maps)) => {
@@ -478,8 +629,10 @@ impl Public<'_> {
 pub(crate) struct Private<'a> {
     /// $\mathbf z$, $m_A$ elements of $d_A$ signed coefficients.
     pub(crate) response: &'a [i64],
-    /// The partial evaluations $e_i$.
-    pub(crate) partials: &'a [Poly],
+    /// The coordinates of the partial evaluations $e_i$, $d_{op}$ residues each: the coefficients
+    /// of $e_i \in \mathcal R_{q,d_A}$ under the trace, $e_{i,t,j}$ at $t d_{car} + j$ under
+    /// packing.
+    pub(crate) partials: &'a [Vec<u64>],
     /// $\hat{\mathbf e}$ in the witness order.
     pub(crate) partial_digits: &'a [i64],
     /// $\mathbf t_i$.
@@ -496,11 +649,12 @@ fn unreduced(ring2: &Ring, a: &[Poly], b: &[Poly]) -> Result<Poly> {
     Ok(ring2.inner_padded(a, b)?)
 }
 
-/// The quotients $Q_r$ of every ring row (module documentation), $d_r$ residues each, in the
-/// order of the rows.
+/// The quotients $Q_r$ of every ring row (module documentation), $p_r d_r$ residues each, plane
+/// $t$ from $t d_r$ on, in the order of the rows.
 ///
 /// # Errors
-/// Arithmetic errors (none for inputs of the fold's shapes).
+/// [`Error::Shape`] for a point of another opening method than the fold's, arithmetic errors
+/// (none for inputs of the fold's shapes).
 pub(crate) fn quotients(
     ctx: &Ctx,
     public: &Public<'_>,
@@ -511,42 +665,74 @@ pub(crate) fn quotients(
     let o = f.outer();
     let (d_a, d_b, d_d) = (g.d_a, o.d_b, f.d_d);
     let ring = ctx.ring(d_a)?;
-    let sub = ctx.subfield(d_a)?;
-    let zq = ctx.zq();
+    let ring2 = ctx.ring(2 * d_a)?;
     let high = |p: Poly, d: usize| p.0[d..2 * d].to_vec();
     let z = commit::polys(ring, private.response)?;
-    let challenges: Vec<Poly> = public
-        .challenges
+    // The challenges as they act on R_{q,d_A}: iota(c_i) under packing.
+    let ambient: Vec<Poly> = f
+        .ambient(public.challenges)
         .iter()
         .map(|c| Ok(ring.from_i64(c)?))
         .collect::<Result<_>>()?;
     let mut out = Vec::with_capacity(f.layout.rows.len());
 
-    // The fold row: sum_i c_i e_i - sum_x a_x (G z)_x.
-    let ring2 = ctx.ring(2 * d_a)?;
-    let b_com: Vec<u64> = (0..g.delta_com)
-        .map(|u| zq.pow(g.base.unwrap_or(1), u as u64))
-        .collect();
-    let gz = (0..g.block)
-        .map(|x| {
-            b_com
-                .iter()
-                .enumerate()
-                .try_fold(ring.zero(), |acc, (u, b)| {
-                    ring.add(&acc, &ring.scalar_mul(*b, &z[g.column(x, u)])?)
+    // The fold row.
+    match (public.point, g.subring()) {
+        (Point::Trace { weights, sub, .. }, None) => {
+            // sum_i c_i e_i - sum_x a_x (G z)_x in R_{q,d_A}.
+            let zq = ctx.zq();
+            let b_com: Vec<u64> = (0..g.delta_com)
+                .map(|u| zq.pow(g.base.unwrap_or(1), u as u64))
+                .collect();
+            let gz = (0..g.block)
+                .map(|x| {
+                    b_com
+                        .iter()
+                        .enumerate()
+                        .try_fold(ring.zero(), |acc, (u, b)| {
+                            ring.add(&acc, &ring.scalar_mul(*b, &z[g.column(x, u)])?)
+                        })
                 })
-        })
-        .collect::<kafes_math::Result<Vec<_>>>()?;
-    let positions: Vec<Poly> = public.positions.iter().map(|p| sub.embed(p)).collect();
-    let left = unreduced(ring2, &challenges, private.partials)?;
-    let right = unreduced(ring2, &positions, &gz)?;
-    out.push(high(ring2.sub(&left, &right)?, d_a));
+                .collect::<kafes_math::Result<Vec<_>>>()?;
+            let positions: Vec<Poly> = weights.positions.iter().map(|p| sub.embed(p)).collect();
+            let partials: Vec<Poly> = private.partials.iter().map(|e| Poly(e.clone())).collect();
+            let left = unreduced(ring2, &ambient, &partials)?;
+            let right = unreduced(ring2, &positions, &gz)?;
+            out.push(high(ring2.sub(&left, &right)?, d_a));
+        }
+        (Point::Packing(_), Some(d_car)) => {
+            // Plane t of sum_i c_i e_i - L(G z), whose quotient is the upper half of sum_i c_i
+            // e_{i,t}, as L(G z) has degree below d_car (module documentation).
+            let ring_c = ctx.ring(d_car)?;
+            let ring_c2 = ctx.ring(2 * d_car)?;
+            let challenges: Vec<Poly> = public
+                .challenges
+                .iter()
+                .map(|c| Ok(ring_c.from_i64(c)?))
+                .collect::<Result<_>>()?;
+            let mut quotient = Vec::with_capacity(DEGREE * d_car);
+            for t in 0..DEGREE {
+                let plane: Vec<Poly> = private
+                    .partials
+                    .iter()
+                    .map(|e| Poly(e[t * d_car..(t + 1) * d_car].to_vec()))
+                    .collect();
+                quotient.extend(high(unreduced(ring_c2, &challenges, &plane)?, d_car));
+            }
+            out.push(quotient);
+        }
+        _ => {
+            return Err(Error::Shape(
+                "the quotients: a point of another opening method than the fold's".into(),
+            ));
+        }
+    }
 
-    // The inner rows: sum_j A[a][j] z_j - sum_i c_i t_{i,a}.
+    // The inner rows: sum_j A[a][j] z_j - sum_i c^A_i t_{i,a}.
     for (a, row) in public.a.iter().enumerate() {
         let images: Vec<Poly> = private.images.iter().map(|t| t[a].clone()).collect();
         let left = unreduced(ring2, row, &z)?;
-        let right = unreduced(ring2, &challenges, &images)?;
+        let right = unreduced(ring2, &ambient, &images)?;
         out.push(high(ring2.sub(&left, &right)?, d_a));
     }
 
@@ -595,7 +781,9 @@ pub(crate) fn quotients(
 }
 
 /// The digits of the quotients, one vector per ring row in the order of the rows: digit $u$ of
-/// the quotient of row $r$ as its element $u$ (`crate::schedule::FoldGeometry::quotient_at`).
+/// residue $v$ of the quotient of row $r$ at $u p_r d_r + v$, so that digit $u$ of coefficient
+/// $k$ of plane $t$ is at $(u p_r + t) d_r + k$ (Eq. (348),
+/// `crate::schedule::FoldGeometry::quotient_at`).
 ///
 /// # Errors
 /// Arithmetic errors (none for the fold's bases).

@@ -23,43 +23,58 @@
 //!   image each go through two binary maps of rank one, at ring degrees 64 and 32, so that a
 //!   commitment and an opening payload take 32 residues, 128 bytes. The fold's relation checks
 //!   both chains, and the fused sum-check restricts their digits to $\lbrace -1, 0 \rbrace$.
-//! - **Folds** (Section 5, Fig. 4): the tensor reduction (Section 5.2), the evaluation-trace
-//!   partial evaluations bound by one $\mathbf D$ commitment, the sparse fold challenges, the
-//!   successor witness committed, the digit range check by a product tree on $s = w(w + 1)$
-//!   (Section 6.1), the ring relation by the quotient lift (Section 7.3) and the fused relation
+//! - **Opening methods** (Sections 5.3 and 8.1, [`OpeningMethod`]): the paper's analysed policy,
+//!   its Eq. (127). The folds of levels 0 and 1 open their claims by direct coefficient packing:
+//!   the commitment puts each run of $d_A$ evaluations in the monomials of one ring element, the
+//!   partial evaluations lie in the carrier ring $E\[Y\]/(Y^{d_{car}} + 1)$, and the fold
+//!   challenges lie in the subring $\mathbb F_q\[Y\]/(Y^{d_{car}} + 1)$, embedded in the ring of
+//!   $\mathbf A$ by $Y \mapsto X^{k h_{car}}$. Every later fold and the terminal open theirs by
+//!   the evaluation trace, after the tensor reduction (Section 5.2).
+//! - **Folds** (Section 5, Fig. 4): the partial evaluations bound by one $\mathbf D$ commitment,
+//!   the sparse fold challenges, the successor witness committed, the digit range check by a
+//!   product tree on $s = w(w + 1)$ (Section 6.1), the ring relation by the quotient lift
+//!   (Section 7.3), with the carrier row of a packing fold over $E$, and the fused relation
 //!   sum-check of degree 3 (Section 7.4).
 //! - **Terminal** (Section 8.2): the last fold binds the inner state of its successor, and the
 //!   terminal reveals the partials and the response and checks them directly.
 //! - **Encodings** (App. L.1 and L.2, [`Akita::proof_to_bytes`], [`Akita::commitment_to_bytes`]):
 //!   canonical bytes whose every count and width the schedule fixes, without a header, which
 //!   decode only from themselves.
+//! - **The analysed family** ([`Schedule::check`]): schedules outside the paper's family (F1) to
+//!   (F3) of its Section 9.3 are refused, as far as a [`Schedule`] can leave it: another opening
+//!   method than Eq. (127)'s, a root that is not compressed, compression that resumes after it
+//!   stopped.
 //!
 //! The parts below them: the field $E$ on kafes-math's `Fqk<4>` in the paper's ring-subfield
 //! basis, multilinear tables in the paper's little-endian variable order, a sum-check engine in
 //! both of the paper's round formats, Fiat-Shamir on kafes-transcript, and the fold challenges
 //! with the operator-norm filter of App. H.1 and the exact sizes of their families.
 //!
-//! **Not yet**: direct coefficient packing at levels 0 and 1, the quotient-free check, the exact
-//! $\ell_2$ route, setup offloading, batches of several claims or groups, the terminal's
-//! last-block variant, a prefix code for the terminal's response (App. L.2), and above all a
-//! parameter rule with security levels. **No schedule carries a security claim.** The verifier
-//! evaluates the relation's public weights by brute force, in time linear in the witness and the
-//! matrices.
+//! **Not yet**: the quotient-free check, the exact $\ell_2$ route, setup offloading, batches of
+//! several claims or groups, the terminal's last-block variant, a prefix code for the terminal's
+//! response (App. L.2), and above all a parameter rule with security levels. **No schedule
+//! carries a security claim**: a schedule inside the analysed family is not shown admissible
+//! (the paper's Definition 9.2), since nothing checks its security conditions (S1) to (S3). The
+//! verifier evaluates the relation's public weights by brute force, in time linear in the witness
+//! and the matrices.
 //!
 //! ## Example
 //!
-//! One fold and the terminal on a polynomial of 12 variables, with parameters chosen for speed
-//! (no security claim): the root's $2^{12}$ evaluations form 8 blocks of 8 ring elements of
-//! degree 64, and the terminal opens the fold's witness of $2^{15}$ entries in 16 blocks.
+//! One compressed fold and the terminal on a polynomial of 12 variables, with parameters chosen
+//! for speed (no security claim): the root's $2^{12}$ evaluations form 8 blocks of 2 ring
+//! elements of degree 256, packed by coefficients, with fold challenges in the subring of degree
+//! 64 of the paper's family [`D64`], and the terminal opens the fold's witness of $2^{16}$
+//! entries in 32 blocks.
 //!
 //! ```
-//! use kafes_akita::{Akita, D64, Ext, Level, MODULUS, Schedule, Terminal};
+//! use kafes_akita::{Akita, D64, Ext, Level, MODULUS, OpeningMethod, Schedule, Terminal};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let level = Level {
-//!     d_a: 64,
+//!     d_a: 256,
+//!     method: OpeningMethod::Packing { d_car: 64 },
 //!     n_a: 1,
-//!     block: 8,
+//!     block: 2,
 //!     b_open: 16,
 //!     d_b: 32,
 //!     n_b: 1,
@@ -72,10 +87,10 @@
 //!     b_quot: 16,
 //!     b_range: 16,
 //!     nonces: 16,
-//!     compressed: false,
+//!     compressed: true,
 //! };
-//! // The terminal's response is at most 16 blocks times |c|_1 = 51 times 16.
-//! let terminal = Terminal { d_a: 64, n_a: 1, block: 32, family: D64, bound: 16 * 51 * 16, nonces: 16 };
+//! // The terminal's response is at most 32 blocks times |c|_1 = 51 times 16.
+//! let terminal = Terminal { d_a: 64, n_a: 1, block: 32, family: D64, bound: 32 * 51 * 16, nonces: 16 };
 //! let schedule = Schedule { variables: 12, base: 16, levels: vec![level], terminal };
 //! let akita = Akita::new(&schedule, &[0; 32])?;
 //!
@@ -91,6 +106,7 @@
 //! assert_eq!(bytes.len(), akita.proof_bytes());
 //! let proof = akita.proof_from_bytes(&bytes)?;
 //! let commitment = akita.commitment_from_bytes(&akita.commitment_to_bytes(&commitment))?;
+//! assert_eq!(akita.commitment_bytes(), 128);
 //! akita.verify(&[1; 32], &commitment, &point, &value, &proof)?;
 //! # Ok(())
 //! # }
@@ -119,6 +135,7 @@ mod field;
 mod fold;
 mod fs;
 mod mle;
+mod packing;
 mod pcs;
 mod range;
 mod relation;
@@ -135,7 +152,7 @@ pub use challenges::{D64, D64_L2, D128, D256, D512, D1024, D2048, Family};
 pub use error::{Error, Result, VerifyError};
 pub use kafes_math::Ext;
 pub use pcs::{Akita, Commitment, EXTENSION_DEGREE, Opening, Proof};
-pub use schedule::{Level, Schedule, Terminal};
+pub use schedule::{Level, OpeningMethod, Schedule, Terminal};
 
 /// The modulus $q = p_{32} = 2^{32} - 99$ of the base field.
 pub const MODULUS: u64 = field::P32;

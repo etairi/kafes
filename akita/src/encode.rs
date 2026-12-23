@@ -16,14 +16,16 @@
 //! coefficient, or at a compressed root the 32 residues of its chain, so 128 bytes. With $L_q =
 //! 32$ these are the bytes that the transcript absorbs, 4 per residue, little-endian.
 //!
-//! **Proof**, in transcript order. For every fold: the tensor reduction (its 4 column partials,
-//! then $\ell - 2$ rounds of 2 elements), the opening payload ($n_D d_D$ residues, or 32 at a
-//! compressed level), the nonce, the successor's payload (or at the last fold the terminal's
-//! inner state of $B n_A d_A$ residues), the range check (each product stage's $\mu'$ rounds of
-//! $a_i$ elements and its children, then the last stage's $\mu'$ rounds of $a_{S-1}$ elements
-//! and $s_{claim}$), the fused sum-check ($\mu'$ rounds of 3 elements) and $v_W$. Then the
-//! terminal: its tensor reduction, its $B d_A$ partials, its nonce and the $M d_A$ coefficients
-//! of its response. Every count comes from the schedule ([`Akita::proof_bytes`] gives the length).
+//! **Proof**, in transcript order. For every fold: at a fold of the evaluation trace the tensor
+//! reduction (its 4 column partials, then $\ell - 2$ rounds of 2 elements), and nothing in its
+//! place at a fold that packs by coefficients, which opens its claim directly. Then the opening
+//! payload ($n_D d_D$ residues, or 32 at a compressed level), the nonce, the successor's payload
+//! (or at the last fold the terminal's inner state of $B n_A d_A$ residues), the range check (each
+//! product stage's $\mu'$ rounds of $a_i$ elements and its children, then the last stage's $\mu'$
+//! rounds of $a_{S-1}$ elements and $s_{claim}$), the fused sum-check ($\mu'$ rounds of 3
+//! elements) and $v_W$. Then the terminal: its tensor reduction, its $B d_A$ partials, its nonce
+//! and the $M d_A$ coefficients of its response. Every count, and whether a fold has a tensor
+//! reduction, comes from the schedule ([`Akita::proof_bytes`] gives the length).
 //!
 //! **Canonical.** A decoder refuses an input of another length, a residue not below $q$, a nonce
 //! not below $N_{try}$, a response coefficient outside $\[-\beta, \beta\]$ and nonzero padding, so
@@ -32,7 +34,7 @@
 
 use crate::fold::FoldProof;
 use crate::range::{self, RangeProof, StageProof};
-use crate::schedule::Plan;
+use crate::schedule::{OpeningMethod, Plan};
 use crate::sumcheck;
 use crate::tensor::TensorProof;
 use crate::terminal::TerminalProof;
@@ -233,7 +235,9 @@ impl Rounds {
 /// The counts of the messages of one fold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FoldCounts {
-    tensor: Rounds,
+    /// The rounds of the tensor reduction at a fold of the evaluation trace, `None` at a fold
+    /// that packs by coefficients.
+    tensor: Option<Rounds>,
     opening: usize,
     nonces: u32,
     next: usize,
@@ -281,9 +285,12 @@ fn fold_counts(plan: &Plan, h: usize) -> Result<FoldCounts> {
         }
     };
     Ok(FoldCounts {
-        tensor: Rounds {
-            rounds: fold.input.variables - crate::tensor::HEAD,
-            message: 2,
+        tensor: match fold.input.method {
+            OpeningMethod::Packing { .. } => None,
+            OpeningMethod::Trace => Some(Rounds {
+                rounds: fold.input.variables - crate::tensor::HEAD,
+                message: 2,
+            }),
         },
         opening: fold.opening_payload_len(),
         nonces: fold.nonces,
@@ -319,7 +326,7 @@ fn terminal_counts(plan: &Plan) -> TerminalCounts {
 /// The bits of one fold's messages.
 fn fold_bits(c: &FoldCounts) -> usize {
     let element = DEGREE * RESIDUE_BITS as usize;
-    let mut elements = DEGREE + c.tensor.elements();
+    let mut elements = c.tensor.map_or(0, |t| DEGREE + t.elements());
     for (rounds, children) in &c.stages {
         elements += rounds.elements() + children;
     }
@@ -350,7 +357,9 @@ fn take_tensor(r: &mut Reader<'_>, rounds: Rounds) -> Result<TensorProof> {
 }
 
 fn put_fold(w: &mut Writer, f: &FoldProof, nonces: u32) {
-    put_tensor(w, &f.tensor);
+    if let Some(t) = &f.tensor {
+        put_tensor(w, t);
+    }
     w.residues(&f.opening);
     w.push(u64::from(f.nonce), nonce_bits(nonces));
     w.residues(&f.next);
@@ -365,7 +374,7 @@ fn put_fold(w: &mut Writer, f: &FoldProof, nonces: u32) {
 }
 
 fn take_fold(r: &mut Reader<'_>, c: &FoldCounts) -> Result<FoldProof> {
-    let tensor = take_tensor(r, c.tensor)?;
+    let tensor = c.tensor.map(|t| take_tensor(r, t)).transpose()?;
     let opening = r.residues(c.opening)?;
     let nonce = r.nonce(c.nonces)?;
     let next = r.residues(c.next)?;

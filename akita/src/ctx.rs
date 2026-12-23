@@ -1,6 +1,6 @@
 //! The arithmetic context of a schedule: the field $E$, the rings of every degree the schedule
 //! uses (and of twice those degrees, for the quotients), the subfields $\mathcal R_{q,d}^H$ of the
-//! trace packing, and the setup.
+//! trace packing at the folds of the evaluation trace and at the terminal, and the setup.
 
 use crate::field::{self, DEGREE};
 use crate::schedule::Plan;
@@ -17,7 +17,7 @@ pub(crate) struct Ctx {
     pub(crate) setup: Setup,
     /// The rings, sorted by degree.
     rings: Vec<Ring>,
-    /// The subfields of the packing degrees, sorted by degree.
+    /// The subfields of the degrees of the trace packing, sorted by degree.
     subfields: Vec<Subfield<DEGREE>>,
 }
 
@@ -37,7 +37,12 @@ impl Ctx {
             .iter()
             .map(|d| Ring::new(q, *d))
             .collect::<kafes_math::Result<Vec<_>>>()?;
-        let mut packing: Vec<usize> = plan.folds.iter().map(|f| f.input.d_a).collect();
+        let mut packing: Vec<usize> = plan
+            .folds
+            .iter()
+            .filter(|f| f.input.subring().is_none())
+            .map(|f| f.input.d_a)
+            .collect();
         packing.push(plan.terminal.input.d_a);
         packing.sort_unstable();
         packing.dedup();
@@ -73,7 +78,7 @@ impl Ctx {
     /// The subfield of the ring of degree `d`.
     ///
     /// # Errors
-    /// [`Error::Parameter`] for a degree that the schedule does not pack at.
+    /// [`Error::Parameter`] for a degree at which the schedule does not pack by the trace.
     pub(crate) fn subfield(&self, d: usize) -> Result<&Subfield<DEGREE>> {
         self.subfields
             .iter()

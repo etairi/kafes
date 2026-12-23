@@ -1,17 +1,26 @@
-//! One nonterminal fold (paper, Section 5 and Fig. 4) for one claim, with the evaluation-trace
-//! opening, the quotient lift, and payloads sent as they are or compressed (`crate::compress`).
+//! One nonterminal fold (paper, Section 5 and Fig. 4) for one claim, opened by direct coefficient
+//! packing or by the evaluation trace (`crate::schedule::OpeningMethod`), with the quotient lift,
+//! and payloads sent as they are or compressed (`crate::compress`).
 //!
 //! **Messages and challenges**, in transcript order:
-//! 0. The tensor reduction of the claim $\tilde f(\mathbf r) = v$ (`crate::tensor`), which leaves
-//!    $\rho$, $\theta$ and the value $T$.
-//! 1. The partial evaluations $e_i = \sum_x a_x F_{iM + x}$ (Eq. (66)) are decomposed in base
-//!    $b_1$, $\hat{\mathbf e}$, and the prover sends the opening payload: $\mathbf v = \mathbf D
-//!    \hat{\mathbf e}$ (Eq. (70)), or at a compressed level the payload of its chain
-//!    $\mathbf H_1, \mathbf H_2$.
-//! 2. The prover sends a nonce $n < N_{try}$, and the fold challenges $c_i \in C_{d_A}$, one per
-//!    block, are drawn from one seed under that nonce (`crate::challenges`). The prover keeps the
-//!    first nonce whose response $\mathbf z = \sum_i c_i \mathbf s_i$ (Eq. (73)) has $\delta_f$
-//!    balanced digits in base $b_z$, $\hat{\mathbf z}$ (Eq. (74)).
+//! 0. Under the evaluation trace, the tensor reduction of the claim $\tilde f(\mathbf r) = v$
+//!    (`crate::tensor`), which leaves $\rho$, $\theta$ and the value $T$. Under packing the claim
+//!    is opened directly, at $\mathbf r$, with nothing sent.
+//! 1. The partial evaluations, $e_i = \sum_x a_x F_{iM + x}$ in $\mathcal R_{q,d_A}$ under the
+//!    trace (Eq. (66), `crate::trace`) and $e_i(Y)$ in $E\[Y\]/(Y^{d_{car}} + 1)$ under packing
+//!    (Eq. (57), `crate::packing`), are decomposed in base $b_1$, $\hat{\mathbf e}$, and the
+//!    prover sends the opening payload: $\mathbf v = \mathbf D \hat{\mathbf e}$ (Eq. (70)), or at a
+//!    compressed level the payload of its chain $\mathbf H_1, \mathbf H_2$.
+//! 2. The scalar weights (Eqs. (71) and (72) under packing, their counterpart of Section 5.4 under
+//!    the trace): with one claim the only weight is $\vartheta = 1$ and no challenge is drawn
+//!    (Section 5.6), so the scalar row's target is $v_{root} = v$ under packing (without padding,
+//!    $\phi = 1$) and $T$ under the trace.
+//!    The prover sends a nonce $n < N_{try}$, and the fold challenges, one per block, are drawn
+//!    from one seed under that nonce (`crate::challenges`): $c_i \in C_{d_{car}}$ in the subring,
+//!    which acts on the source blocks as $c^A_i = \iota(c_i)$, under packing, and $c_i = c^A_i \in
+//!    C_{d_A}$ under the trace. The prover keeps the first nonce whose response $\mathbf z =
+//!    \sum_i c^A_i \mathbf s_i$ (Eq. (73)) has $\delta_f$ balanced digits in base $b_z$,
+//!    $\hat{\mathbf z}$ (Eq. (74)).
 //! 3. The successor witness $w = \hat{\mathbf z} \Vert \hat{\mathbf e} \Vert \hat{\mathbf t}
 //!    \Vert \hat{\mathbf Q}$ and, at a compressed level, the digits of both chains and their
 //!    quotients (`crate::schedule::Layout`), with the quotients of `crate::relation`, is
@@ -29,7 +38,9 @@
 //!    $I_{bin}$ of the chains' digits, which the term restricts to $\lbrace -1, 0 \rbrace$
 //!    (Remark 6.2). The prover sends $v_W = \tilde w(r_2)$, and the verifier checks the last round
 //!    with $m(r_2)$ and the weights of the second term at $r_2$, which it computes.
-//! 5. The claim $\tilde w(r_2) = v_W$ passes to the next level.
+//! 5. The claim $\tilde w(r_2) = v_W$ passes to the next level, which opens it by its own method:
+//!    a packing fold can lead to a fold of the trace or to the terminal without any bridge
+//!    (Section 8.1).
 
 use crate::commit::{self, Committed};
 use crate::compress::{self, ChainWitness};
@@ -38,17 +49,18 @@ use crate::error::VerifyError;
 use crate::field::{self, DEGREE, E};
 use crate::fs::Fs;
 use crate::mle;
+use crate::packing;
 use crate::range::{self, RangeProof};
-use crate::relation::{self, ChainMaps, Private, Public};
-use crate::schedule::{FoldGeometry, Path, Plan};
+use crate::relation::{self, ChainMaps, Point, Private, Public};
+use crate::schedule::{FoldGeometry, OpeningMethod, Path, Plan};
 use crate::sumcheck::{self, Shape, Summand, Term};
 use crate::tensor::{self, TensorProof};
-use crate::trace::{self, Weights};
+use crate::trace;
 use crate::{Error, Result};
 use core::ops::Range;
 use kafes_math::decompose::{g_inv_rows, j_inv_scalar, representable_range};
 use kafes_math::par::prelude::*;
-use kafes_math::{Fqk, Poly, Ring};
+use kafes_math::{Fqk, Poly, Ring, Zq};
 
 /// An opening claim $\tilde f(\mathbf r) = v$ on the vector that a level's commitment binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,8 +74,8 @@ pub(crate) struct Claim {
 /// The prover's messages of one fold (module documentation).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FoldProof {
-    /// Step 0.
-    pub(crate) tensor: TensorProof,
+    /// Step 0: the tensor reduction under the evaluation trace, `None` under packing.
+    pub(crate) tensor: Option<TensorProof>,
     /// The opening payload: $\mathbf v = \mathbf D \hat{\mathbf e}$, $n_D d_D$ residues by row
     /// and coefficient, or at a compressed level the 32 residues of its chain's payload.
     pub(crate) opening: Vec<u64>,
@@ -81,39 +93,89 @@ pub(crate) struct FoldProof {
     pub(crate) value: E,
 }
 
-/// A deviation of a cheating prover, for the tests: at fold `h`, keep the response but move one
-/// digit of it out of the range while the recomposition stays ([`Cheat::Digit`]), add one to a
-/// coefficient of the fold row's quotient ([`Cheat::Quotient`]), open a false claim with column
-/// partials that pass their check ([`Cheat::Value`]), or give a chain first digits that are not
-/// binary but recompose its image, with every row of the relation holding ([`Cheat::Binary`]).
-/// The cheating fold runs its sum-checks without checking their claims.
+/// A deviation of a cheating prover, for the tests, at fold `h`. Every cheating fold runs its
+/// sum-checks without checking their claims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum Cheat {
     /// The honest prover.
     None,
-    /// Out-of-range response digits at fold `h`.
+    /// The response kept, but one digit of it moved out of the range while the recomposition
+    /// stays.
     Digit(usize),
-    /// A wrong quotient at fold `h`.
+    /// One added to a coefficient of the fold row's quotient: the carrier row's under packing.
     Quotient(usize),
-    /// A false claim at fold `h`.
+    /// A false claim. Under the trace the column partials are moved to pass their check, and the
+    /// scalar row rejects. Under packing the partials stay those of the vector, and the scalar
+    /// row rejects.
     Value(usize),
-    /// Digits of the chain of the path that are not binary at fold `h`: the chain of the
-    /// commitment that fold `h` opens, made when that commitment is, or fold `h`'s opening chain.
+    /// Digits of the chain of the path that are not binary: the chain of the commitment that fold
+    /// `h` opens, made when that commitment is, or fold `h`'s opening chain. Every row of the
+    /// relation holds.
     Binary(usize, Path),
+    /// One added to a coordinate of partial 0 before its digits and the opening payload are
+    /// formed, which breaks the fold row and the scalar row.
+    Partial(usize),
+    /// A false claim at a packing fold, with the coordinates of carrier coefficient 0 of partial
+    /// 0 moved so that the scalar opening gives it: the scalar row holds and the carrier row
+    /// rejects.
+    Carrier(usize),
+    /// The response of a packing fold folds block 0 by $X \iota(c_0)$, a challenge of the same
+    /// norms outside $\iota(S)$, instead of $\iota(c_0)$.
+    Subring(usize),
 }
 
 impl Cheat {
     /// Whether the cheat deviates at fold `h`, whose sum-checks then do not check their claims.
     fn at(self, h: usize) -> bool {
-        matches!(self, Cheat::Digit(c) | Cheat::Quotient(c) | Cheat::Value(c) | Cheat::Binary(c, _) if c == h)
+        match self {
+            Cheat::None => false,
+            Cheat::Digit(c)
+            | Cheat::Quotient(c)
+            | Cheat::Value(c)
+            | Cheat::Binary(c, _)
+            | Cheat::Partial(c)
+            | Cheat::Carrier(c)
+            | Cheat::Subring(c) => c == h,
+        }
     }
 }
 
-/// $\hat{\mathbf e}$: every partial cut into native blocks of $d_D$ coefficients, each decomposed
-/// in base $b_1$, digit $\ell$ of native block $y$ of partial $i$ as the element
+/// The weights of the point that a fold opens, by its opening method.
+enum Opened {
+    /// The weights of the claim's point (`crate::packing`).
+    Packing(packing::Weights),
+    /// The weights of the reduced point and $\theta$ (`crate::trace`, `crate::tensor`).
+    Trace {
+        /// The weights of $\rho$.
+        weights: trace::Weights,
+        /// $\theta$.
+        theta: E,
+    },
+}
+
+impl Opened {
+    /// The point of the relation (`crate::relation::Point`).
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] if the context has no subfield of degree $d_A$ for a fold of the
+    /// trace.
+    fn point<'a>(&'a self, ctx: &'a Ctx, d_a: usize) -> Result<Point<'a>> {
+        Ok(match self {
+            Opened::Packing(w) => Point::Packing(w),
+            Opened::Trace { weights, theta } => Point::Trace {
+                weights,
+                sub: ctx.subfield(d_a)?,
+                theta: *theta,
+            },
+        })
+    }
+}
+
+/// $\hat{\mathbf e}$: the coordinates of every partial cut into native blocks of $d_D$, each
+/// decomposed in base $b_1$, digit $\ell$ of native block $y$ of partial $i$ as the element
 /// [`FoldGeometry::partial_element`].
-fn partial_digits(ring: &Ring, fold: &FoldGeometry, partials: &[Poly]) -> Result<Vec<i64>> {
+fn partial_digits(zq: &Zq, fold: &FoldGeometry, partials: &[Vec<u64>]) -> Result<Vec<i64>> {
     let o = fold.outer();
     let (d_d, delta) = (fold.d_d, o.delta_open);
     // The elements of one partial: its native blocks and their digits, consecutive.
@@ -126,10 +188,10 @@ fn partial_digits(ring: &Ring, fold: &FoldGeometry, partials: &[Poly]) -> Result
             let first = fold.partial_element(i, 0, 0);
             debug_assert_eq!(first, i * per, "the partials are consecutive");
             let mut scratch = vec![0i64; d_d];
-            for (y, chunk) in e.0.chunks_exact(d_d).enumerate() {
+            for (y, chunk) in e.chunks_exact(d_d).enumerate() {
                 let at = (fold.partial_element(i, y, 0) - first) * d_d;
                 g_inv_rows(
-                    ring.zq(),
+                    zq,
                     o.b_open,
                     delta,
                     chunk,
@@ -200,13 +262,24 @@ pub(crate) fn response(
     Ok(z)
 }
 
+/// $X c$ in $\mathcal R_{q,d}$, the negacyclic shift of the signed coefficients `c` by one.
+fn shift(c: &[i64]) -> Vec<i64> {
+    let d = c.len();
+    (0..d)
+        .map(|k| if k == 0 { -c[d - 1] } else { c[k - 1] })
+        .collect()
+}
+
 /// The nonce, the fold challenges and the response (step 2): the first nonce below $N_{try}$
 /// whose response has $\delta_f$ digits in base $b_z$, with `fs` advanced past its challenges.
+/// The challenges are returned as drawn, in the subring under packing, and the response is that
+/// of $c^A_i$ ([`FoldGeometry::ambient`]), with block 0 folded by $X c^A_0$ when `off_subring`.
 fn respond(
     ring: &Ring,
     fold: &FoldGeometry,
     fs: &mut Fs,
     sources: &[Vec<i64>],
+    off_subring: bool,
 ) -> Result<(u32, Vec<Vec<i64>>, Vec<i64>)> {
     let (min, max) = representable_range(fold.b_fold, fold.delta_fold);
     for nonce in 0..fold.nonces {
@@ -218,7 +291,11 @@ fn respond(
             None,
             fold.input.blocks,
         )?;
-        let z = response(ring, &challenges, sources)?;
+        let mut ambient = fold.ambient(&challenges);
+        if off_subring {
+            ambient[0] = shift(&ambient[0]);
+        }
+        let z = response(ring, &ambient, sources)?;
         if z.iter().all(|c| (min..=max).contains(&i128::from(*c))) {
             *fs = trial;
             return Ok((nonce, challenges, z));
@@ -367,7 +444,7 @@ pub(crate) fn witness(
     for (r, q) in quotients.iter().enumerate() {
         debug_assert_eq!(
             q.len(),
-            fold.delta_quot * lay.rows[r].1,
+            fold.delta_quot * lay.rows[r].planes * lay.rows[r].degree,
             "a quotient fills its row"
         );
         put(fold.quotient_at(r, 0), q);
@@ -394,6 +471,31 @@ fn next_len(plan: &Plan, h: usize) -> usize {
     }
 }
 
+/// The coordinates of carrier coefficient 0 of partial 0 moved so that the scalar opening gives
+/// `value` (for [`Cheat::Carrier`]).
+///
+/// # Errors
+/// [`Error::Protocol`] if the weight of that coefficient is zero.
+fn move_partials(
+    field: &Fqk<DEGREE>,
+    w: &packing::Weights,
+    partials: &mut [Vec<u64>],
+    value: &E,
+) -> Result<()> {
+    let d_car = w.tail.len();
+    let now = packing::scalar_opening(field, w, partials);
+    let weight = field.mul(&w.blocks[0], &w.tail[0]);
+    let inverse = field
+        .inv(&weight)
+        .ok_or_else(|| Error::Protocol("a weight of zero".into()))?;
+    let shift = field.mul(&field.sub(value, &now), &inverse);
+    let zq = field.zq();
+    for (t, c) in shift.0.iter().enumerate() {
+        partials[0][t * d_car] = zq.add(partials[0][t * d_car], *c);
+    }
+    Ok(())
+}
+
 /// Fold `h` of the prover on the commitment `input` and the claim (module documentation): its
 /// messages, the successor's commitment (or the terminal's state) and the next claim.
 ///
@@ -415,17 +517,58 @@ pub(crate) fn prove(
     let field = &ctx.field;
     let zq = ctx.zq();
     let ring = ctx.ring(g.d_a)?;
-    let sub = ctx.subfield(g.d_a)?;
     let strict = !cheat.at(h);
 
-    // 0. The tensor reduction.
-    let (tensor, reduced) =
-        tensor::prove(field, fs, &input.vector, &claim.point, &claim.value, strict)?;
-    let weights = Weights::new(field, sub, g, &reduced.point)?;
+    // 0 and 1. The opening of the claim and the partial evaluations.
+    let (tensor, opened, mut partials, target) = match g.method {
+        OpeningMethod::Packing { .. } => {
+            let weights = packing::Weights::new(field, g, &claim.point)?;
+            let partials = packing::partials(field, g, &input.packed, &weights);
+            let opens = packing::scalar_opening(field, &weights, &partials);
+            if strict && opens != field.reduce(&claim.value) {
+                return Err(Error::Protocol(
+                    "the claimed value is not the polynomial's at the point".into(),
+                ));
+            }
+            // One claim: the weight 1 and the target v_root = v (Eqs. (71) and (72)).
+            (
+                None,
+                Opened::Packing(weights),
+                partials,
+                field.reduce(&claim.value),
+            )
+        }
+        OpeningMethod::Trace => {
+            let (tensor, reduced) =
+                tensor::prove(field, fs, &input.vector, &claim.point, &claim.value, strict)?;
+            let sub = ctx.subfield(g.d_a)?;
+            let weights = trace::Weights::new(field, sub, g, &reduced.point)?;
+            let partials = trace::partials(sub, &input.packed, &weights.positions)?
+                .into_iter()
+                .map(|p| p.0)
+                .collect();
+            let opened = Opened::Trace {
+                weights,
+                theta: reduced.theta,
+            };
+            (Some(tensor), opened, partials, reduced.value)
+        }
+    };
+    match (cheat, &opened) {
+        (Cheat::Partial(c), _) if c == h => partials[0][1] = zq.add(partials[0][1], 1),
+        (Cheat::Carrier(c), Opened::Packing(w)) if c == h => {
+            move_partials(field, w, &mut partials, &target)?;
+        }
+        (Cheat::Carrier(c) | Cheat::Subring(c), Opened::Trace { .. }) if c == h => {
+            return Err(Error::Protocol(
+                "a cheat of the subring at a fold of the evaluation trace".into(),
+            ));
+        }
+        _ => {}
+    }
 
-    // 1. The partial evaluations, bound by D and, at a compressed level, by its chain.
-    let partials = trace::partials(sub, &input.packed, &weights.positions)?;
-    let e_digits = partial_digits(ring, fold, &partials)?;
+    // 1. The partials bound by D and, at a compressed level, by its chain.
+    let e_digits = partial_digits(zq, fold, &partials)?;
     let [a, b, d] = matrices(ctx, fold)?;
     let image = opening_image(ctx.ring(fold.d_d)?, &d, &e_digits)?;
     let opening_chain = match &fold.opening_chain {
@@ -442,7 +585,8 @@ pub(crate) fn prove(
     fs.absorb_residues(b"akita/fold/opening", zq.modulus(), &opening);
 
     // 2. The nonce, the fold challenges and the response.
-    let (nonce, challenges, z) = respond(ring, fold, fs, &input.sources)?;
+    let off_subring = cheat == Cheat::Subring(h);
+    let (nonce, challenges, z) = respond(ring, fold, fs, &input.sources, off_subring)?;
     let mut z_digits = response_digits(fold, &z)?;
 
     // 3. The successor witness and its commitment.
@@ -457,13 +601,10 @@ pub(crate) fn prove(
         b: &b,
         d: &d,
         challenges: &challenges,
-        positions: &weights.positions,
-        blocks: &weights.blocks,
-        trace: &weights.trace,
-        theta: reduced.theta,
+        point: opened.point(ctx, g.d_a)?,
         commitment: &input.payload,
         opening: &opening,
-        target: reduced.value,
+        target,
         chains: maps.as_ref(),
     };
     let private = Private {
@@ -515,18 +656,18 @@ pub(crate) fn prove(
     let (range, r_virt, image) = range::prove(field, fs, fold.b_range, &w, &tau0, strict)?;
     let zeta = binariness(fs, field, fold)?;
     let gamma = fs.field_challenge(b"akita/fold/gamma", field)?;
-    let (m, target) = public.weights(field, sub, &alpha, &tau1)?;
-    let sum = field.add(&target, &field.mul(&gamma, &image));
+    let (m, row_target) = public.weights(field, &alpha, &tau1)?;
+    let sum = field.add(&row_target, &field.mul(&gamma, &image));
     let table: Vec<E> = w.par_iter().map(|x| field::from_i64(field, *x)).collect();
     let k = range_weights(field, fold, &r_virt, &gamma, zeta.as_ref());
     let summand = Summand::new(vec![table, m, k], fused_terms(field))?;
     let shape = Shape::standard(lay.variables, 3);
-    let (relation, opened) = if strict {
+    let (relation, fused) = if strict {
         sumcheck::prove(field, fs, &shape, &sum, summand)?
     } else {
         sumcheck::prove_relaxed(field, fs, &shape, &sum, summand)?
     };
-    let value = opened.evaluations[0];
+    let value = fused.evaluations[0];
     fs.absorb(b"akita/fold/value", field, &[value]);
     Ok((
         FoldProof {
@@ -540,7 +681,7 @@ pub(crate) fn prove(
         },
         successor,
         Claim {
-            point: opened.reduction.point,
+            point: fused.reduction.point,
             value,
         },
     ))
@@ -585,7 +726,6 @@ fn replay(
     let lay = &fold.layout;
     let field = &ctx.field;
     let q = ctx.zq().modulus();
-    let sub = ctx.subfield(g.d_a)?;
     let malformed = |m: &str| Err(VerifyError::Malformed(m.into()));
     if claim.point.len() != g.variables {
         return malformed("a claim at a point of the wrong length");
@@ -594,9 +734,29 @@ fn replay(
         return malformed("a commitment payload of the wrong shape");
     }
 
-    // 0. The tensor reduction.
-    let reduced = tensor::verify(field, fs, &claim.point, &claim.value, &proof.tensor)?;
-    let weights = Weights::new(field, sub, g, &reduced.point)?;
+    // 0. The opening of the claim: directly under packing, by the tensor reduction under the
+    // trace. With one claim the scalar row's target is v under packing and T under the trace.
+    let (opened, target) = match (g.method, &proof.tensor) {
+        (OpeningMethod::Packing { .. }, None) => {
+            let weights = packing::Weights::new(field, g, &claim.point)?;
+            (Opened::Packing(weights), field.reduce(&claim.value))
+        }
+        (OpeningMethod::Trace, Some(tensor)) => {
+            let reduced = tensor::verify(field, fs, &claim.point, &claim.value, tensor)?;
+            let weights = trace::Weights::new(field, ctx.subfield(g.d_a)?, g, &reduced.point)?;
+            let opened = Opened::Trace {
+                weights,
+                theta: reduced.theta,
+            };
+            (opened, reduced.value)
+        }
+        (OpeningMethod::Packing { .. }, Some(_)) => {
+            return malformed("a tensor reduction at a fold that packs by coefficients");
+        }
+        (OpeningMethod::Trace, None) => {
+            return malformed("a fold of the evaluation trace without its tensor reduction");
+        }
+    };
 
     // 1. The opening payload.
     if proof.opening.len() != fold.opening_payload_len() || !canonical(q, &proof.opening) {
@@ -632,17 +792,14 @@ fn replay(
         b: &b,
         d: &d,
         challenges: &challenges,
-        positions: &weights.positions,
-        blocks: &weights.blocks,
-        trace: &weights.trace,
-        theta: reduced.theta,
+        point: opened.point(ctx, g.d_a)?,
         commitment,
         opening: &proof.opening,
-        target: reduced.value,
+        target,
         chains: maps.as_ref(),
     };
-    let (m, target) = public.weights(field, sub, &alpha, &tau1)?;
-    let sum = field.add(&target, &field.mul(&gamma, &image));
+    let (m, row_target) = public.weights(field, &alpha, &tau1)?;
+    let sum = field.add(&row_target, &field.mul(&gamma, &image));
     let shape = Shape::standard(lay.variables, 3);
     let reduction = sumcheck::verify(field, fs, &shape, &sum, &proof.relation)?;
     if !field::is_canonical(field, &proof.value) {
@@ -682,10 +839,7 @@ mod tests {
     use super::*;
     use crate::challenges::draw_coordinates;
     use crate::schedule::{Row, Schedule};
-    use crate::testing::{
-        SEED, digits, points, residues, three_levels, three_levels_compressed, two_levels,
-        two_levels_compressed,
-    };
+    use crate::testing::{SEED, digits, four_levels, points, residues, three_levels, two_levels};
 
     /// An honest fold `h` of a schedule, built step by step without the transcript (random point,
     /// theta and challenges).
@@ -695,11 +849,10 @@ mod tests {
         h: usize,
         matrices: [Vec<Vec<Poly>>; 3],
         challenges: Vec<Vec<i64>>,
-        weights: Weights,
-        theta: E,
+        opened: Opened,
         target: E,
         input: Committed,
-        partials: Vec<Poly>,
+        partials: Vec<Vec<u64>>,
         e_digits: Vec<i64>,
         /// The opening payload.
         opening: Vec<u64>,
@@ -718,7 +871,6 @@ mod tests {
             let field = &ctx.field;
             let zq = ctx.zq();
             let ring = ctx.ring(g.d_a).unwrap();
-            let sub = ctx.subfield(g.d_a).unwrap();
             let n = 1 << g.variables;
             let vector: Vec<u64> = match h {
                 0 => residues(1, n),
@@ -728,16 +880,35 @@ mod tests {
                     .collect(),
             };
             let input = commit::commit(&ctx, g, vector).unwrap();
-            let weights = Weights::new(field, sub, g, &points(3, g.variables - 2)).unwrap();
-            let theta = points(4, 1)[0];
-            let partials = trace::partials(sub, &input.packed, &weights.positions).unwrap();
-            let row = partials
-                .iter()
-                .zip(&weights.blocks)
-                .fold(field.zero(), |acc, (e, chi)| {
-                    field.add(&acc, &field.mul(chi, &weights.trace_of(field, e)))
-                });
-            let e_digits = partial_digits(ring, fold, &partials).unwrap();
+            let (opened, partials, target) = match g.method {
+                OpeningMethod::Packing { .. } => {
+                    let w = packing::Weights::new(field, g, &points(3, g.variables)).unwrap();
+                    let partials = packing::partials(field, g, &input.packed, &w);
+                    let target = packing::scalar_opening(field, &w, &partials);
+                    (Opened::Packing(w), partials, target)
+                }
+                OpeningMethod::Trace => {
+                    let sub = ctx.subfield(g.d_a).unwrap();
+                    let weights =
+                        trace::Weights::new(field, sub, g, &points(3, g.variables - 2)).unwrap();
+                    let theta = points(4, 1)[0];
+                    let partials = trace::partials(sub, &input.packed, &weights.positions).unwrap();
+                    let row =
+                        partials
+                            .iter()
+                            .zip(&weights.blocks)
+                            .fold(field.zero(), |acc, (e, chi)| {
+                                field.add(&acc, &field.mul(chi, &weights.trace_of(field, e)))
+                            });
+                    let partials = partials.into_iter().map(|p| p.0).collect();
+                    (
+                        Opened::Trace { weights, theta },
+                        partials,
+                        field.mul(&theta, &row),
+                    )
+                }
+            };
+            let e_digits = partial_digits(zq, fold, &partials).unwrap();
             let matrices = matrices(&ctx, fold).unwrap();
             let image =
                 opening_image(ctx.ring(fold.d_d).unwrap(), &matrices[2], &e_digits).unwrap();
@@ -750,17 +921,15 @@ mod tests {
                 .map_or(image, |c| c.payload().to_vec());
             let maps = chain_maps(&ctx, fold).unwrap();
             let challenges = draw_coordinates(&[5; 32], &fold.family, None, g.blocks).unwrap();
-            let z = response(ring, &challenges, &input.sources).unwrap();
+            let z = response(ring, &fold.ambient(&challenges), &input.sources).unwrap();
             let z_digits = response_digits(fold, &z).unwrap();
-            let target = field.mul(&theta, &row);
             Self {
                 ctx,
                 plan,
                 h,
                 matrices,
                 challenges,
-                weights,
-                theta,
+                opened,
                 target,
                 input,
                 partials,
@@ -777,6 +946,33 @@ mod tests {
             &self.plan.folds[self.h]
         }
 
+        /// The digits of the partials and the opening payload again, after the partials changed.
+        fn rebind(&mut self) {
+            let fold = &self.plan.folds[self.h];
+            self.e_digits = partial_digits(self.ctx.zq(), fold, &self.partials).unwrap();
+            let ring_d = self.ctx.ring(fold.d_d).unwrap();
+            let image = opening_image(ring_d, &self.matrices[2], &self.e_digits).unwrap();
+            self.opening_chain = fold
+                .opening_chain
+                .as_ref()
+                .map(|c| compress::compress(&self.ctx, c, &image).unwrap());
+            self.opening = self
+                .opening_chain
+                .as_ref()
+                .map_or(image, |c| c.payload().to_vec());
+        }
+
+        /// The rows of the relation that do not hold on the witness, at one $\alpha$.
+        fn broken(&self) -> Vec<usize> {
+            let w = self.witness();
+            self.rows_held(&self.public(), &w, &points(6, 1)[0])
+                .iter()
+                .enumerate()
+                .filter(|(_, held)| !**held)
+                .map(|(r, _)| r)
+                .collect()
+        }
+
         fn public(&self) -> Public<'_> {
             let [a, b, d] = &self.matrices;
             Public {
@@ -785,10 +981,7 @@ mod tests {
                 b,
                 d,
                 challenges: &self.challenges,
-                positions: &self.weights.positions,
-                blocks: &self.weights.blocks,
-                trace: &self.weights.trace,
-                theta: self.theta,
+                point: self.opened.point(&self.ctx, self.fold().input.d_a).unwrap(),
                 commitment: &self.input.payload,
                 opening: &self.opening,
                 target: self.target,
@@ -834,31 +1027,40 @@ mod tests {
         fn rows_held(&self, public: &Public<'_>, w: &[i64], alpha: &E) -> Vec<bool> {
             let field = &self.ctx.field;
             let fold = public.fold;
-            let sub = self.ctx.subfield(fold.input.d_a).unwrap();
             let table: Vec<E> = w.iter().map(|x| field::from_i64(field, *x)).collect();
             (0..fold.layout.relation_rows)
                 .map(|r| {
                     let tau1: Vec<E> = (0..fold.layout.row_variables)
                         .map(|j| field.from_base(((r >> j) & 1) as u64))
                         .collect();
-                    let (m, v) = public.weights(field, sub, alpha, &tau1).unwrap();
+                    let (m, v) = public.weights(field, alpha, &tau1).unwrap();
                     mle::inner(field, &table, &m) == v
                 })
                 .collect()
         }
     }
 
+    /// The folds of the tests: both packing folds of the test schedules, at $h_{car} = 2$ and 1,
+    /// with and without compression, and the fold of the evaluation trace at level 2, with and
+    /// without compression.
+    fn honest_folds() -> Vec<(Schedule, usize)> {
+        vec![
+            (two_levels(), 0),
+            (three_levels(false), 0),
+            (three_levels(false), 1),
+            (three_levels(true), 1),
+            (four_levels([false, false]), 2),
+            (four_levels([true, true]), 2),
+        ]
+    }
+
     /// The witness of an honest fold: every row of the relation holds on it, and one entry changed
-    /// breaks exactly the rows that read it, at levels with and without compression.
+    /// breaks exactly the rows that read it, at folds of both methods, with and without
+    /// compression. Under packing a partial digit of any coordinate plane and a quotient digit of
+    /// any plane of the carrier row are read where Eqs. (94), (113) and App. C.2 read them.
     #[test]
     fn every_row_holds_and_reads_exactly_its_entries() {
-        for (schedule, h) in [
-            (two_levels(), 0),
-            (three_levels(), 0),
-            (three_levels(), 1),
-            (two_levels_compressed(), 0),
-            (three_levels_compressed(true), 1),
-        ] {
+        for (schedule, h) in honest_folds() {
             let honest = Honest::new(&schedule, h);
             let fold = honest.fold();
             let (g, o, lay) = (&fold.input, fold.outer(), &fold.layout);
@@ -902,6 +1104,12 @@ mod tests {
                 "a digit of partial 1",
             );
             expect(lay.t - 1, &partial_rows, "the last partial digit");
+            if let Some(d_car) = g.subring() {
+                // Coordinate (t, j) = (3, 5) of partial 2: native block (3 d_car + 5) / d_D.
+                let nu = 3 * d_car + 5;
+                let at = fold.e_at(2, nu / fold.d_d, 1) + nu % fold.d_d;
+                expect(at, &partial_rows, "a digit of the last coordinate plane");
+            }
             // Block i, row a of the images: the inner row a and the outer rows of i's slice.
             for (i, a) in [(0usize, 0usize), (g.blocks - 1, g.n_a - 1)] {
                 let mut broken = vec![inner[a]];
@@ -912,11 +1120,18 @@ mod tests {
                     &format!("an image digit of block {i}, row {a}"),
                 );
             }
-            for r in 0..lay.rows.len() {
+            for (r, row) in lay.rows.iter().enumerate() {
                 expect(
                     fold.quotient_at(r, 1) + 1,
                     &[r],
                     &format!("a quotient digit of row {r}"),
+                );
+                // The last plane of the last digit: one plane but at the carrier row.
+                let last = fold.quotient_at(r, fold.delta_quot - 1) + (row.planes - 1) * row.degree;
+                expect(
+                    last + row.degree - 1,
+                    &[r],
+                    &format!("the last quotient digit of row {r}"),
                 );
             }
             if let Some(chains) = fold.chains() {
@@ -966,9 +1181,14 @@ mod tests {
     /// $\sum_{x \in I_{bin}} \widetilde{eq}(r, x) w(x)(w(x) + 1) \ne 0$.
     #[test]
     fn only_the_binariness_term_sees_digits_that_are_not_binary() {
-        for path in Path::ALL {
-            let mut honest = Honest::new(&two_levels_compressed(), 0);
-            let fold = honest.plan.folds[0].clone();
+        for (schedule, h, path) in [
+            (two_levels(), 0, Path::Outer),
+            (two_levels(), 0, Path::Opening),
+            (four_levels([true, true]), 2, Path::Outer),
+            (four_levels([true, true]), 2, Path::Opening),
+        ] {
+            let mut honest = Honest::new(&schedule, h);
+            let fold = honest.plan.folds[h].clone();
             let field = honest.ctx.field.clone();
             let r = points(9, fold.layout.variables);
             let binary = |w: &[i64]| {
@@ -1030,15 +1250,16 @@ mod tests {
 
     /// The weights read the payloads' rows by index, so they refuse payloads, challenges and
     /// weights of other lengths: a longer payload would add to the targets of other rows and a
-    /// shorter one would leave targets at zero.
+    /// shorter one would leave targets at zero. At a packing fold they also refuse challenges of
+    /// the whole ring $\mathcal R_{q,d_A}$, which lie outside the subring, and the weights of a
+    /// point of the evaluation trace.
     #[test]
     fn the_weights_refuse_inputs_of_other_lengths() {
         let honest = Honest::new(&two_levels(), 0);
         let field = &honest.ctx.field;
-        let sub = honest.ctx.subfield(honest.fold().input.d_a).unwrap();
         let alpha = points(6, 1)[0];
         let tau1 = points(7, honest.fold().layout.row_variables);
-        assert!(honest.public().weights(field, sub, &alpha, &tau1).is_ok());
+        assert!(honest.public().weights(field, &alpha, &tau1).is_ok());
         let mut long = honest.input.payload.clone();
         long.push(1);
         let short = &honest.input.payload[..honest.input.payload.len() - 1];
@@ -1046,11 +1267,9 @@ mod tests {
         opening_long.push(1);
         let opening_short = &honest.opening[..honest.opening.len() - 1];
         let fewer = &honest.challenges[1..];
+        let ambient = honest.fold().ambient(&honest.challenges);
         let refused = |public: Public<'_>| {
-            matches!(
-                public.weights(field, sub, &alpha, &tau1),
-                Err(Error::Shape(_))
-            )
+            matches!(public.weights(field, &alpha, &tau1), Err(Error::Shape(_)))
         };
         assert!(refused(Public {
             commitment: &long,
@@ -1072,10 +1291,179 @@ mod tests {
             challenges: fewer,
             ..honest.public()
         }));
+        assert!(refused(Public {
+            challenges: &ambient,
+            ..honest.public()
+        }));
         assert!(matches!(
-            honest.public().weights(field, sub, &alpha, &tau1[1..]),
+            honest.public().weights(field, &alpha, &tau1[1..]),
             Err(Error::Shape(_))
         ));
+        // A point of the trace at a packing fold, and of packing at a fold of the trace.
+        let trace = Honest::new(&four_levels([false, false]), 2);
+        let foreign = Public {
+            point: trace.public().point,
+            ..honest.public()
+        };
+        assert!(matches!(
+            foreign.weights(field, &alpha, &tau1),
+            Err(Error::Shape(_))
+        ));
+        assert!(matches!(
+            relation::quotients(&honest.ctx, &foreign, &honest.private()),
+            Err(Error::Shape(_))
+        ));
+        let foreign = Public {
+            point: honest.public().point,
+            ..trace.public()
+        };
+        let tau1 = points(7, trace.fold().layout.row_variables);
+        assert!(matches!(
+            foreign.weights(field, &alpha, &tau1),
+            Err(Error::Shape(_))
+        ));
+    }
+
+    /// The rows that each deviation of a packing fold breaks, on the witness of the fold alone, at
+    /// $h_{car} = 2$ with compression and at $h_{car} = 1$ without. A false value with the true
+    /// partials breaks the scalar row only (Eq. (94)). Partials moved so that their scalar
+    /// opening gives the false value break the carrier row only, as the opening rows bind the
+    /// moved partials (Eq. (63)). One coordinate of a partial changed breaks the carrier row and
+    /// the scalar row. A response folded at block 0 by $X \iota(c_0)$, outside $\iota(S)$, breaks
+    /// the carrier row and the inner rows (Eqs. (63) and (64)).
+    #[test]
+    fn each_deviation_of_a_packing_fold_breaks_its_rows() {
+        for (schedule, h) in [(two_levels(), 0), (three_levels(false), 1)] {
+            let base = Honest::new(&schedule, h);
+            let fold = base.fold().clone();
+            let field = base.ctx.field.clone();
+            let carrier = fold.row_index(Row::Fold);
+            let scalar = fold.layout.relation_rows - 1;
+            assert!(base.broken().is_empty(), "fold {h}");
+            let false_value = field.add(&base.target, &field.one());
+
+            let mut value = Honest::new(&schedule, h);
+            value.target = false_value;
+            assert_eq!(value.broken(), vec![scalar], "fold {h}: a false value");
+
+            let mut moved = Honest::new(&schedule, h);
+            moved.target = false_value;
+            let Opened::Packing(w) = &moved.opened else {
+                panic!("a packing fold")
+            };
+            move_partials(&field, w, &mut moved.partials, &moved.target).unwrap();
+            moved.rebind();
+            assert_eq!(moved.broken(), vec![carrier], "fold {h}: moved partials");
+
+            let mut changed = Honest::new(&schedule, h);
+            changed.partials[3][7] = changed.ctx.zq().add(changed.partials[3][7], 1);
+            changed.rebind();
+            assert_eq!(
+                changed.broken(),
+                vec![carrier, scalar],
+                "fold {h}: a changed coordinate"
+            );
+
+            let mut off = Honest::new(&schedule, h);
+            let mut ambient = fold.ambient(&off.challenges);
+            ambient[0] = shift(&ambient[0]);
+            let ring = off.ctx.ring(fold.input.d_a).unwrap();
+            off.z = response(ring, &ambient, &off.input.sources).unwrap();
+            off.z_digits = response_digits(&fold, &off.z).unwrap();
+            let mut want = vec![carrier];
+            want.extend((0..fold.input.n_a).map(|a| fold.row_index(Row::Inner(a))));
+            assert_eq!(off.broken(), want, "fold {h}: a challenge off the subring");
+        }
+    }
+
+    /// The fold challenges of a packing fold are members of the subring's family, at degree
+    /// $d_{car}$, and act on the source blocks as $\iota(c_i)$, whose coefficients sit at the
+    /// multiples of the stride $k h_{car}$ (Step 2.3), at $h_{car} = 2$ and 1. The prover and the
+    /// verifier draw the same ones.
+    #[test]
+    fn the_challenges_of_a_packing_fold_lie_in_the_subring() {
+        for (schedule, h) in [(two_levels(), 0), (three_levels(false), 1)] {
+            let plan = schedule.plan().unwrap();
+            let fold = &plan.folds[h];
+            let g = &fold.input;
+            let d_car = g.subring().unwrap();
+            assert_eq!(fold.family.degree(), d_car);
+            let mut prover = Fs::new(&[3; 32]);
+            let mut verifier = prover.clone();
+            let c = prover
+                .fold_challenges(b"akita/fold/challenges", &fold.family, None, g.blocks)
+                .unwrap();
+            let again = verifier
+                .fold_challenges(b"akita/fold/challenges", &fold.family, None, g.blocks)
+                .unwrap();
+            assert_eq!(c, again);
+            assert_eq!(c.len(), g.blocks);
+            let stride = g.d_a / d_car;
+            for (c, ambient) in c.iter().zip(fold.ambient(&c)) {
+                assert!(fold.family.contains(c), "fold {h}");
+                assert_eq!(ambient.len(), g.d_a);
+                for (k, x) in ambient.iter().enumerate() {
+                    let want = if k % stride == 0 { c[k / stride] } else { 0 };
+                    assert_eq!(*x, want, "fold {h}, coefficient {k}");
+                }
+            }
+        }
+    }
+
+    /// The fold of the evaluation trace at level 2, alone: an honest fold verifies, and a false
+    /// claim with column partials moved to pass their check is rejected by the scalar row through
+    /// the fused sum-check. So is a false claim at a packing fold, where the scalar row alone
+    /// sees it, and one whose partials are moved to open it, where the carrier row alone sees it.
+    #[test]
+    fn a_single_fold_rejects_a_false_claim_by_either_method() {
+        for (schedule, h, cheat) in [
+            (four_levels([false, false]), 2, Cheat::Value(2)),
+            (three_levels(false), 1, Cheat::Value(1)),
+            (three_levels(false), 1, Cheat::Carrier(1)),
+        ] {
+            let plan = schedule.plan().unwrap();
+            let ctx = Ctx::new(&plan, &SEED).unwrap();
+            let field = &ctx.field;
+            let g = &plan.folds[h].input;
+            let w: Vec<u64> = digits(8, plan.folds[h - 1].b_range, 1 << g.variables)
+                .iter()
+                .map(|x| ctx.zq().from_i64(*x))
+                .collect();
+            let table: Vec<E> = w.iter().map(|x| field.from_base(*x)).collect();
+            let input = commit::commit(&ctx, g, w).unwrap();
+            let point = points(9, g.variables);
+            let value = mle::evaluate(field, &table, &point);
+            let claim = Claim { point, value };
+            let run = |claim: &Claim, cheat: Cheat| {
+                let mut fs = Fs::new(&[4; 32]);
+                let (proof, _, _) =
+                    prove(&ctx, &plan, h, &mut fs.clone(), &input, claim, cheat).unwrap();
+                verify(&ctx, &plan, h, &mut fs, &input.payload, claim, &proof)
+            };
+            run(&claim, Cheat::None).unwrap();
+            let false_claim = Claim {
+                value: field.add(&claim.value, &field.one()),
+                ..claim.clone()
+            };
+            assert!(
+                prove(
+                    &ctx,
+                    &plan,
+                    h,
+                    &mut Fs::new(&[4; 32]),
+                    &input,
+                    &false_claim,
+                    Cheat::None
+                )
+                .is_err(),
+                "the honest prover refuses at fold {h}"
+            );
+            let verdict = run(&false_claim, cheat);
+            assert!(
+                matches!(&verdict, Err(VerifyError::Check(m)) if m.contains(&format!("fold {h}: the fused sum-check"))),
+                "{cheat:?}: {verdict:?}"
+            );
+        }
     }
 
     /// The response refuses sources whose sums could leave `i64`.
