@@ -49,28 +49,59 @@
 //! the proof and the transcript, in this order ([`Check`]):
 //! 1. $y_\iota + x^* y_{g,\iota} = \sum_i \langle \mathrm{Dcd}(\hat y^*_{\iota,i}), \mathbf w_1
 //!    \rangle v_{0,i}$ for every polynomial,
-//! 2. $\lVert (\mathbf f^*, \mathbf r, \mathbf h) \rVert_2^2 \le \bar B^2$ for $\mathbf h =
-//!    \mathbf A \mathbf f^* + \mathbf B \mathbf r - B_t \sum_k c_k \hat{\mathbf t}_k \bmod q$,
-//! 3. $\lVert (\mathbf s, \hat{\mathbf t}) \rVert_2^2 \le \bar B_o^2$ for $\mathbf s = \mathbf D
-//!    \hat{\mathbf t} - B_u \hat{\mathbf u} \bmod q_o$, $\hat{\mathbf u} = \sum \alpha_{\iota,i}
-//!    \hat{\mathbf u}_{\iota,i} + \hat{\mathbf u}_{m_0}$,
+//! 2. $\lVert \mathbf f^* \rVert_2 + \lVert \mathbf r \rVert_2 + \lVert \mathbf h \rVert_2 \le
+//!    \bar B$ for $\mathbf h = \mathbf A \mathbf f^* + \mathbf B \mathbf r - B_t \sum_k c_k
+//!    \hat{\mathbf t}_k \bmod q$ (lines 5 and 7 of Fig. 7),
+//! 3. $\lVert \mathbf s \rVert_2 + \lVert \hat{\mathbf t} \rVert_2 \le \bar B_o$ for $\mathbf s =
+//!    \mathbf D \hat{\mathbf t} - B_u \hat{\mathbf u} \bmod q_o$, $\hat{\mathbf u} = \sum
+//!    \alpha_{\iota,i} \hat{\mathbf u}_{\iota,i} + \hat{\mathbf u}_{m_0}$ (lines 6 and 8),
 //! 4. $\sum_j \mathrm{Ecd}(v_{1,j}) f^*_j + \mathrm{Ecd}(x^*) f^*_{m_1} = \sum_k c_k z_k$ exactly
 //!    in $\mathcal R$, by an exact product in a basis of NTT primes above twice the bound of both
 //!    sides ([`crate::JindoParams::consistency_bound`]),
 //! 5. $\sum_k w_{0,k} \mathrm{Dcd}(z_k) = \mathrm{Dcd}(\hat y^*)$ for $\hat y^* = \sum
 //!    \alpha_{\iota,i} \hat y^*_{\iota,i} + \hat y^*_{m_0}$ in $\mathbb Z_p\[X\]/(X^\gamma - b)$.
 //!
-//! **Randomness.** The prover's methods take a secret 32-byte seed. A commitment draws the
-//! blinders of sub-polynomial $i$ with the field's uniform sampler from the stream `(seed,
+//! Checks 2 and 3 bound sums of Euclidean norms, as the paper's Fig. 7, decided exactly from the
+//! squared norms, which are integers, by squaring both sides (no square root is computed). The
+//! Module-SIS bounds of binding ([`crate::Bounds::sis_inner`]) need the sums: a bound on the norm
+//! of the concatenation $(\mathbf f^*, \mathbf r, \mathbf h)$ would let a prover move half of
+//! $\mathbf h$ into the identity block of $\mathbf r$ and gain a factor $\sqrt 2$
+//! (`crate::params`).
+//!
+//! **Randomness.** [`JindoPcs::commit`] and [`JindoPcs::prove`] take a cryptographic random
+//! source, a `rand::CryptoRng` such as `rand::rng()`, whose output must be secret and
+//! unpredictable: the blinders and the randomness of a commitment hide the polynomial, and the
+//! masks of a proof hide it in the proof. A generator seeded with a known value, as the tests use,
+//! hides nothing. Each call draws a 32-byte key from the source. A commitment draws the blinders
+//! of sub-polynomial $i$ with the field's uniform sampler from the stream `(key,
 //! DOMAIN_COMMIT_BLINDERS, i)` and its $\mathbf R_i$ with kafes-sampling's `uniform::boxed` from
-//! `(seed, DOMAIN_COMMIT_RANDOMNESS, i)`. Attempt $a$ of a proof keys its streams with 32 bytes of
-//! the stream `(seed, DOMAIN_ATTEMPT ‖ digest, 0)`, where `digest` is the transcript's state after
-//! the attempt counter, so that the masks are secret and differ from one statement and attempt to
-//! the next: mask element $e$ (the entries of $\hat{\mathbf F}^*_{m_0}$ column by column, then
-//! those of $\mathbf R_{m_0}$) comes from kafes-sampling's `WideGaussian` on the stream
-//! `(key, DOMAIN_MASK, e)`, and the coins of $\mathsf{Rej}$ from `(key, DOMAIN_REJ, 0)`. Every
-//! commitment needs a fresh seed, and so does every proof unless the same statement is proved
-//! again, which repeats the same proof.
+//! `(key, DOMAIN_COMMIT_RANDOMNESS, i)`, each stream kafes-sampling's `ShakePrg` on the key, the
+//! domain and the index. Attempt $a$ of a proof keys its streams with 32 bytes of the stream
+//! `(key, DOMAIN_ATTEMPT ‖ digest, 0)`, where `digest` is the transcript's state after the
+//! attempt counter, so that the masks differ from one statement and attempt to the next even if
+//! the source repeats a key: mask element $e$ (the entries of $\hat{\mathbf F}^*_{m_0}$ column by
+//! column, then those of $\mathbf R_{m_0}$) comes from kafes-sampling's `WideGaussian` on the
+//! stream `(attempt key, DOMAIN_MASK, e)`, and the coins of $\mathsf{Rej}$ from `(attempt key,
+//! DOMAIN_REJ, 0)`.
+//!
+//! **Hiding.** The paper proves the commitments hiding under Module-LWE of rank $\nu$ (its Theorem
+//! 2) and its interactive evaluation protocol evaluation hiding for one evaluation (Definition 10,
+//! Theorem 7), with exact $D_\sigma$ masks. The parameters have no security level yet, so neither
+//! is quantified here. A proof of this crate has these statistical errors, for $A$ attempts, of
+//! which the paper counts only the rejection sampling's $2^{-128}$:
+//! - the masks come from `WideGaussian`, within $2^{-186.5}$ of $D_\sigma$ per coefficient
+//!   (kafes-sampling), so a proof's masks are within $A (m_1 + 1 + \mu + \nu) n_0 d \cdot
+//!   2^{-186.5}$ of exact ones,
+//! - an attempt whose mask has a column above its norm of Lemma 1 restarts ("Deviations"), which
+//!   conditions the masks: at most $A n_0 \lbrack (2/e)^{(m_1+1)d/2} + (2/e)^{(\mu+\nu)d/2}
+//!   \rbrack$, which is $2^{-22.3}$ at the tests' smallest set ($d = 64$, $m_1 = 2$, $\mu = \nu =
+//!   1$, $n_0 = 2$, 32 attempts) and below $2^{-400}$ from $d = 1024$, and which
+//!   [`crate::JindoParams::restart_error_bits`] bounds in whole bits (21 for that set),
+//! - $\mathsf{Rej}$ leaves the accepted aggregate within $2^{-128}$ of the product of its secret
+//!   part's distribution and $D_\sigma$ (Lyubashevsky, Nguyen and Plançon, ePrint 2022/284,
+//!   Lemma 2.14, item 1, which the paper's Lemma 2 states with $2^{-128}/M$), and accepts with a
+//!   probability between $(1 - 2^{-128})/M$ and $1/M$ whatever the secret, so the index of the
+//!   accepted attempt, which the proof carries, adds at most $A \cdot 2^{-128}$.
 //!
 //! **Encodings** ([`JindoPcs::commitment_to_bytes`], [`JindoPcs::proof_to_bytes`]). A field
 //! element is its canonical bytes (`Zp::to_bytes`). The integers are packed by groups, each value
@@ -91,24 +122,35 @@
 //! line 9 of Fig. 7 is checked exactly over the integers, not modulo $q$, and $\mathbf z$ is
 //! range-checked, $\hat{\mathbf t}$ is absorbed before $\mathbf c$, $x^*$ is never 0, the
 //! challenges are uniform of weight exactly $w$, the masks are exact $D_\sigma$ and
-//! $\mathsf{Rej}$ is exact, and $\Pi_{\mathrm{Agg}}$ has a bounded number of attempts whose counter
-//! enters the transcript. And from the paper: the norms of lines 7 and 8 are checked on the
-//! concatenations, $\lVert (\mathbf f^*, \mathbf r, \mathbf h) \rVert_2 \le \bar B$, which every
-//! vector with $\lVert \mathbf f^* \rVert_2 + \lVert \mathbf r \rVert_2 + \lVert \mathbf h
-//! \rVert_2 \le \bar B$ passes and which is the norm the Module-SIS arguments use, as exact
-//! comparisons of squares. An attempt whose mask has a column above the norm of Lemma 1 ($\sigma
-//! \sqrt{2 n}$ for $n$ coefficients), an event independent of the secrets and of probability below
-//! $(2/e)^{n/2}$, is restarted, so that honest proofs always meet $\bar B$.
+//! $\mathsf{Rej}$ is exact, $\Pi_{\mathrm{Agg}}$ has a bounded number of attempts whose counter
+//! enters the transcript, and lines 7 and 8 bound the sums of the norms, where the reference
+//! bounds the norms of the concatenations. And from the paper: an attempt whose mask has a column
+//! above the norm of Lemma 1 ($\sigma \sqrt{2 n}$ for $n$ coefficients), an event independent of
+//! the secrets and of probability below $(2/e)^{n/2}$, is restarted, so that honest proofs always
+//! meet $\bar B$, at the cost of a statistical error of hiding ("Hiding").
 //!
-//! **Limits.** Each evaluation reveals $\hat y^*_i = \hat y_i + x^* \sum_k w_{0,k}
-//! \mathrm{Ecd}(g_{i,k,\cdot})$, whose blinding stays uniform for at most $n_0$ evaluations of one
-//! commitment at generic points: the paper's evaluation hiding (Theorem 7) covers one. And the
-//! last message is malleable, as in the paper: the identity block $\mathbf r_2$ of $\mathbf r =
-//! (\mathbf r_1, \mathbf r_2)$, for $\mathbf B = [\mathbf B' \mid \mathbf I_\mu]$, enters
-//! $\mathbf h$ as it is, so a change $\delta$ of $\mathbf r_2$ moves $\mathbf h$ by $\delta$ and the
-//! proof still verifies while the norm of line 7 holds. This does not weaken knowledge soundness,
-//! as the two identity blocks merge in the Module-SIS instance $[\mathbf A \mid \mathbf B' \mid
-//! \mathbf I_\mu]$ of binding, but a proof is not the only one for its statement.
+//! **Limits.** The paper's evaluation hiding covers one evaluation of each commitment. An
+//! evaluation reveals, for each sub-polynomial $i$ of a commitment, $\mathrm{Dcd}(\hat y^*_i) =
+//! \mathrm{Dcd}(\hat y_i) + x^* \sum_k w_{0,k} g_{i,k,\cdot}$, blinded by $x^* \mathbf
+//! w_0^\top \mathbf G_i$ for the uniform blinders $\mathbf G_i \in \mathbb F^{n_0 \times \gamma}$.
+//! Over several evaluations of one commitment these blindings are uniform and independent exactly
+//! when the vectors $\mathbf w_0$ of the evaluations are linearly independent. So at most $n_0$
+//! evaluations of one commitment keep it hidden, at points whose $\mathbf w_0$ (a function of the
+//! $\log_2 n_0$ coordinates after the first $\log_2 \gamma$) are linearly independent, and only
+//! one if $n_0 = 1$, where $\mathbf w_0 = (1)$ at every point. Beyond that, a combination of the
+//! revealed values cancels the blinders and reveals the same combination of the
+//! $\mathrm{Dcd}(\hat y_i)$, which tell more about the coefficients than the values do. Proving the
+//! same statement again under the same context draws the same $x^*$ and reveals the same values,
+//! so it is not a new evaluation, but under another context it is.
+//!
+//! And the last message is malleable, as in the paper: the identity block $\mathbf r_2$ of
+//! $\mathbf r = (\mathbf r_1, \mathbf r_2)$, for $\mathbf B = [\mathbf B' \mid \mathbf I_\mu]$,
+//! enters $\mathbf h$ as it is, so anyone can move $\mathbf r_2$ by a short $\delta$ without the
+//! witness, which moves $\mathbf h$ by $\delta$, and the proof still verifies while the sum of the
+//! norms of line 7 stays within $\bar B$. Knowledge soundness is unaffected, as extraction sees
+//! only $\mathbf r_2 - \mathbf h$, which the change keeps, but a statement has many proofs, so a
+//! proof is unfit as an identifier (the crate's `docs/security.md` describes a variant without
+//! $\mathbf r_2$).
 
 use crate::bits;
 use crate::celpc::Encoding;

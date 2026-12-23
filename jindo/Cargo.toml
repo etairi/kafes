@@ -3,6 +3,7 @@ name = "kafes-jindo"
 version = "0.1.0"
 description = "Jindo (Hwang, Lee, Seo and Song, ePrint 2026/044): commitments to multilinear polynomials over prime fields of 128 to 1024 bits, encoded into a lattice ring, with hiding evaluation proofs of batches at one point"
 documentation = "https://docs.rs/kafes-jindo"
+readme = "README.md"
 keywords = ["lattice", "pcs", "jindo", "commitment", "post-quantum"]
 categories = ["cryptography"]
 edition.workspace = true

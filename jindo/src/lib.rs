@@ -15,7 +15,10 @@
 //!   honest commitments ([`JindoPcs::open`]).
 //! - **Evaluation proofs** ([`JindoPcs::prove`], [`JindoPcs::verify`]) of $L' \le L$
 //!   polynomials at one point (the paper's Figs. 5 to 7 and Appendix C), with exact discrete
-//!   Gaussian masks, the exact rejection of Fig. 1 and a bounded number of attempts.
+//!   Gaussian masks, the exact rejection of Fig. 1 and a bounded number of attempts. The
+//!   verifier checks the paper's sums of norms exactly over the integers.
+//! - **Randomness** from a cryptographic random source (`rand::CryptoRng`) that the caller
+//!   passes to [`JindoPcs::commit`] and [`JindoPcs::prove`], whose output must stay secret.
 //! - **Fiat-Shamir** ([`fs`]) on kafes-transcript, absorbing the parameter digest, the seed of
 //!   the public matrices, the statement and every prover message before the next challenge.
 //! - **Canonical encodings** of commitments and proofs ([`JindoPcs::commitment_to_bytes`],
@@ -24,7 +27,9 @@
 //!   checked and the bounds of the paper's theorems computed exactly.
 //!
 //! The module [`pcs`] describes the protocol, the verifier's checks, the randomness, the
-//! encodings and where this crate departs from the paper and from its reference implementation.
+//! statistical errors of hiding, the encodings, where this crate departs from the paper and from
+//! its reference implementation, and the limits: hiding for at most $n_0$ evaluations of a
+//! commitment, and proofs that anyone can re-randomize.
 //!
 //! **Not yet:** the security levels and the rule that derives parameters at a level
 //! ([`Security`], [`JindoParams::derive`]) are a stub until the Lattice Estimator's tables exist.
@@ -60,14 +65,18 @@
 //!     batch: 1,
 //! };
 //! choices.sigma = choices.least_sigma()?;
-//! let pcs = JindoPcs::new(JindoParams::new(choices)?, &[0u8; 32])?;
+//! let pcs = JindoPcs::new(JindoParams::new(choices)?, &[0u8; 32])?; // matrices from the seed
 //! let field = pcs.field();
 //! let coeffs: Vec<_> = (0..pcs.params().len() as u64).map(|i| field.from_u64(i)).collect();
-//! let (commitment, opening) = pcs.commit(&coeffs, &[1u8; 32])?;
+//!
+//! // The blinders, the randomness and the masks come from a cryptographic random source.
+//! let mut rng = rand::rng();
+//! let (commitment, opening) = pcs.commit(&coeffs, &mut rng)?;
 //! let point: Vec<_> = (0..pcs.params().vars() as u64).map(|i| field.from_u64(i + 2)).collect();
-//! let (values, proof) = pcs.prove(&[&opening], &point, &[0u8; 32], &[2u8; 32])?;
+//! let context = [0u8; 32]; // binds the proof to the caller's transcript
+//! let (values, proof) = pcs.prove(&[&opening], &point, &context, &mut rng)?;
 //! assert_eq!(values[0], pcs.evaluate(&coeffs, &point)?);
-//! pcs.verify(&[commitment], &point, &values, &proof, &[0u8; 32])?;
+//! pcs.verify(&[commitment], &point, &values, &proof, &context)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -109,3 +118,8 @@ pub use error::{Check, Error, Result, VerifyError};
 pub use params::{Bounds, Choices, JindoParams, Ranges, Security};
 pub use pcs::{Commitment, JindoPcs, Opening, Proof, VERSION};
 pub use zp::{Fp, Zp};
+
+// The README's example, compiled and run as a doctest.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

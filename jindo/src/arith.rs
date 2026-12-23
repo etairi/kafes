@@ -1,6 +1,7 @@
 //! Exact arithmetic on integer polynomials of $\mathcal R = \mathbb Z\[X\]/(X^d + 1)$ held as
 //! coefficient vectors: products by sparse ternary challenges and by encodings of scalars, exact
-//! squared norms, and the lifts of residues to `i128`.
+//! squared norms, the exact comparison of sums of norms with a bound, and the lifts of residues
+//! to `i128`.
 //!
 //! The callers keep every value within the ranges that the parameters check
 //! (`crate::params`), so the sums here stay within their types: the masked entries below
@@ -8,7 +9,7 @@
 
 use crate::error::{Error, Result};
 use crate::rns::{Poly, Ring};
-use num_bigint::BigUint;
+use num_bigint::{BigInt, BigUint, Sign};
 
 /// $\mathrm{acc} \leftarrow \mathrm{acc} + c\,a$ in $\mathcal R$ for $c = \sum_m s_m X^{t_m}$ given
 /// by its terms $(t_m, s_m)$, $t_m < d$ and $s_m = \pm 1$, with $X^d = -1$.
@@ -151,6 +152,36 @@ impl SumSq {
     }
 }
 
+/// Whether $\sqrt x + \sqrt y + \sqrt z \le B$ for integers $x, y, z, B \ge 0$, decided exactly:
+/// the sums of norms $\lVert \mathbf f^* \rVert_2 + \lVert \mathbf r \rVert_2 + \lVert \mathbf h
+/// \rVert_2 \le \bar B$ and $\lVert \mathbf s \rVert_2 + \lVert \hat{\mathbf t} \rVert_2 \le \bar
+/// B_o$ of lines 7 and 8 of the paper's Fig. 7 (and of steps 4 and 6 of its Fig. 3), from the
+/// exact squared norms, with $z = 0$ for two terms.
+///
+/// With $K = B^2 + z - x - y$ and $J = K^2 - 4xy - 4B^2 z$ it is equivalent to $z \le B^2$,
+/// $K \ge 0$, $J \ge 0$ and $64 B^2 xyz \le J^2$. The inequality reads $\sqrt x + \sqrt y \le B -
+/// \sqrt z$, which needs $\sqrt z \le B$ and then squares to $2 \sqrt{xy} + 2B \sqrt z \le K$,
+/// which needs $K \ge 0$ and squares to $8B \sqrt{xyz} \le J$, which needs $J \ge 0$ and squares to
+/// $64 B^2 xyz \le J^2$. Each squaring compares two nonnegative numbers, so each step is an
+/// equivalence, and no square root is computed.
+pub(crate) fn roots_at_most(x: &BigUint, y: &BigUint, z: &BigUint, bound: &BigUint) -> bool {
+    let b2 = bound * bound;
+    if *z > b2 {
+        return false;
+    }
+    let k = BigInt::from(&b2 + z) - BigInt::from(x + y);
+    if k.sign() == Sign::Minus {
+        return false;
+    }
+    let xy = x * y;
+    let j = &k * &k - BigInt::from(4u8 * (&xy + &b2 * z));
+    if j.sign() == Sign::Minus {
+        return false;
+    }
+    let j = j.magnitude();
+    64u8 * b2 * xy * z <= j * j
+}
+
 /// The centered representatives of the coefficients of $a$ as `i128`.
 ///
 /// # Errors
@@ -167,9 +198,12 @@ pub(crate) fn lift_i128(ring: &Ring, a: &Poly) -> Result<Vec<i128>> {
 
 #[cfg(test)]
 mod tests {
-    //! The products against the schoolbook negacyclic product on random inputs, and the sums of
-    //! squares against big integers.
+    //! The products against the schoolbook negacyclic product on random inputs, the sums of
+    //! squares against big integers, and the comparison of sums of square roots against an
+    //! oracle of fixed-point square roots, exhaustively for small integers and at random wide
+    //! ones next to the boundary.
     use super::*;
+    use num_traits::Zero;
     use rand::{Rng, SeedableRng};
     use rand_chacha::ChaCha20Rng;
 
@@ -267,5 +301,123 @@ mod tests {
         let mut s = SumSq::default();
         s.add(u128::MAX);
         assert_eq!(s.value(), BigUint::from(u128::MAX).pow(2));
+    }
+
+    /// Fractional bits of the oracle's square roots.
+    const P: u32 = 192;
+
+    /// $\lfloor 2^P \sqrt v \rfloor$, so that $2^P \sqrt v$ lies in $[r, r + 1)$.
+    fn fixed_root(v: &BigUint) -> BigUint {
+        (v << (2 * P)).sqrt()
+    }
+
+    /// The oracle of [`roots_at_most`] from the fixed-point roots `r` of $x, y, z$: their sum $s$
+    /// has $s \le 2^P (\sqrt x + \sqrt y + \sqrt z) < s + 3$, so the answer is true for $s + 3 \le
+    /// 2^P B$ and false for $s > 2^P B$. In between, three perfect squares decide by their roots,
+    /// and anything else is `None`.
+    fn oracle(v: [&BigUint; 3], r: [&BigUint; 3], bound: &BigUint) -> Option<bool> {
+        let s: BigUint = r.iter().copied().sum();
+        let target = bound << P;
+        if &s + 3u32 <= target {
+            return Some(true);
+        }
+        if s > target {
+            return Some(false);
+        }
+        let roots: Vec<BigUint> = v.iter().map(|x| x.sqrt()).collect();
+        if roots.iter().zip(v).all(|(root, x)| &(root * root) == x) {
+            return Some(roots.iter().sum::<BigUint>() <= *bound);
+        }
+        None
+    }
+
+    #[test]
+    fn sums_of_roots_are_compared_exactly_for_small_integers() {
+        let values: Vec<BigUint> = (0u32..=40).map(BigUint::from).collect();
+        let roots: Vec<BigUint> = values.iter().map(fixed_root).collect();
+        let mut decided_true = 0;
+        for x in 0..values.len() {
+            for y in 0..values.len() {
+                for z in 0..values.len() {
+                    for bound in 0u32..=20 {
+                        let bound = BigUint::from(bound);
+                        let v = [&values[x], &values[y], &values[z]];
+                        let expected = oracle(v, [&roots[x], &roots[y], &roots[z]], &bound)
+                            .unwrap_or_else(|| panic!("the oracle decides {x} {y} {z} {bound}"));
+                        assert_eq!(
+                            roots_at_most(v[0], v[1], v[2], &bound),
+                            expected,
+                            "sqrt {x} + sqrt {y} + sqrt {z} <= {bound}"
+                        );
+                        decided_true += usize::from(expected);
+                    }
+                }
+            }
+        }
+        assert!(decided_true > 0);
+        // The sum, not the concatenation: x + y + z <= B^2 does not suffice.
+        let one = BigUint::from(1u32);
+        assert!(!roots_at_most(&one, &one, &one, &BigUint::from(2u32)));
+        assert!(roots_at_most(&one, &one, &one, &BigUint::from(3u32)));
+    }
+
+    #[test]
+    fn sums_of_roots_are_compared_exactly_for_wide_integers() {
+        let mut rng = ChaCha20Rng::seed_from_u64(3);
+        // A uniform integer below 2^bits.
+        let mut wide = |bits: u32| -> BigUint {
+            let mut bytes = vec![0u8; bits.div_ceil(8) as usize];
+            rng.fill_bytes(&mut bytes);
+            BigUint::from_bytes_le(&bytes) >> (8 * bytes.len() as u32 - bits)
+        };
+        let mut undecided = 0;
+        for t in 0..3000usize {
+            // Squares of up to 320 bits, one of them zero now and then, and bounds at the floor
+            // of the sum of the roots and next to it.
+            let bits = 1 + (t * 37 % 320) as u32;
+            let mut v: Vec<BigUint> = (0..3).map(|_| wide(bits)).collect();
+            if t % 7 == 0 {
+                v[t % 3] = BigUint::zero();
+            }
+            let r: Vec<BigUint> = v.iter().map(fixed_root).collect();
+            let floor = r.iter().sum::<BigUint>() >> P;
+            let mut bounds = vec![&floor + 2u32, &floor + 1u32, floor.clone()];
+            if !floor.is_zero() {
+                bounds.push(&floor - 1u32);
+            }
+            for bound in &bounds {
+                for perm in [[0, 1, 2], [2, 0, 1], [1, 2, 0], [1, 0, 2]] {
+                    let vv = [&v[perm[0]], &v[perm[1]], &v[perm[2]]];
+                    let rr = [&r[perm[0]], &r[perm[1]], &r[perm[2]]];
+                    match oracle(vv, rr, bound) {
+                        Some(expected) => {
+                            assert_eq!(roots_at_most(vv[0], vv[1], vv[2], bound), expected);
+                        }
+                        None => undecided += 1,
+                    }
+                }
+            }
+        }
+        assert!(undecided < 40, "{undecided} undecided");
+        // At the boundary: three squares of about 150 bits with B the sum of their roots, and each
+        // square moved by one, which moves the sum by about 2^-151 either way.
+        for _ in 0..200 {
+            let roots: Vec<BigUint> = (0..3).map(|_| wide(150) + 1u32).collect();
+            let squares: Vec<BigUint> = roots.iter().map(|x| x * x).collect();
+            let sum: BigUint = roots.iter().sum();
+            let [x, y, z] = [&squares[0], &squares[1], &squares[2]];
+            assert!(roots_at_most(x, y, z, &sum));
+            assert!(!roots_at_most(x, y, z, &(&sum - 1u32)));
+            assert!(!roots_at_most(&(x + 1u32), y, z, &sum));
+            assert!(roots_at_most(&(x - 1u32), y, z, &sum));
+            assert!(!roots_at_most(x, &(y + 1u32), z, &sum));
+            assert!(!roots_at_most(x, y, &(z + 1u32), &sum));
+            assert!(roots_at_most(x, y, &(z - 1u32), &sum));
+            // Two terms: z = 0.
+            let two = &roots[0] + &roots[1];
+            assert!(roots_at_most(x, y, &BigUint::zero(), &two));
+            assert!(!roots_at_most(&(x + 1u32), y, &BigUint::zero(), &two));
+            assert!(roots_at_most(x, &(y - 1u32), &BigUint::zero(), &two));
+        }
     }
 }

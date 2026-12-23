@@ -45,13 +45,13 @@ pub enum Check {
         /// The index of the polynomial in the batch.
         polynomial: usize,
     },
-    /// $\Pi_{\mathrm{Quad}}$, lines 5 and 7 of Fig. 7: the norm of $(\mathbf f^*, \mathbf r,
-    /// \mathbf h)$ with $\mathbf h = \mathbf A \mathbf f^* + \mathbf B \mathbf r - B_t \hat{\mathbf
-    /// T} \mathbf c \bmod q$ is at most $\bar B$.
+    /// $\Pi_{\mathrm{Quad}}$, lines 5 and 7 of Fig. 7: $\lVert \mathbf f^* \rVert_2 + \lVert
+    /// \mathbf r \rVert_2 + \lVert \mathbf h \rVert_2 \le \bar B$ with $\mathbf h = \mathbf A
+    /// \mathbf f^* + \mathbf B \mathbf r - B_t \hat{\mathbf T} \mathbf c \bmod q$.
     InnerNorm,
-    /// $\Pi_{\mathrm{Quad}}$, lines 6 and 8 of Fig. 7: the norm of $(\mathbf s, \hat{\mathbf t})$
-    /// with $\mathbf s = \mathbf D \hat{\mathbf t} - B_u \hat{\mathbf u} \bmod q_o$ is at most
-    /// $\bar B_o$.
+    /// $\Pi_{\mathrm{Quad}}$, lines 6 and 8 of Fig. 7: $\lVert \mathbf s \rVert_2 + \lVert
+    /// \hat{\mathbf t} \rVert_2 \le \bar B_o$ with $\mathbf s = \mathbf D \hat{\mathbf t} - B_u
+    /// \hat{\mathbf u} \bmod q_o$.
     OuterNorm,
     /// $\Pi_{\mathrm{Quad}}$, line 9 of Fig. 7, over the integers: $\hat{\mathbf v}_1^{*\top}
     /// \mathbf f^* = \mathbf z^\top \mathbf c$ in $\mathcal R$.
@@ -67,8 +67,8 @@ impl core::fmt::Display for Check {
             Self::Split { polynomial } => {
                 write!(f, "the split check of polynomial {polynomial} (Fig. 5)")
             }
-            Self::InnerNorm => f.write_str("the norm of (f, r, h) (Fig. 7, line 7)"),
-            Self::OuterNorm => f.write_str("the norm of (s, t-hat) (Fig. 7, line 8)"),
+            Self::InnerNorm => f.write_str("the sum of the norms of f, r and h (Fig. 7, line 7)"),
+            Self::OuterNorm => f.write_str("the sum of the norms of s and t-hat (Fig. 7, line 8)"),
             Self::Consistency => f.write_str("the consistency of f and z (Fig. 7, line 9)"),
             Self::QuadraticForm => f.write_str("the quadratic form of z (Fig. 7, line 10)"),
         }

@@ -36,8 +36,8 @@ type Part = fn(&mut Proof) -> &mut Vec<Vec<i128>>;
 /// Every integer part of the proof, changed at a few places each. The identity block of
 /// $\mathbf r$ (its last $\mu$ entries, which $\mathbf B = [\mathbf B' \mid \mathbf I_\mu]$
 /// adds to $\mathbf h$ as they are) is the exception: a change of it moves $\mathbf h$ by as much
-/// and verifies while the norm stays below $\bar B$, which the tally records
-/// (`the_identity_block_of_r_trades_with_h`).
+/// and verifies while the sum of the norms of line 7 stays within $\bar B$, which the tally
+/// records (`the_identity_block_of_r_trades_with_h`).
 fn integer_parts(h: &Honest, tally: &mut BTreeMap<String, usize>) {
     let nu = h.pcs.params().choices().nu;
     let r = *h.pcs.params().ranges();
@@ -234,11 +234,11 @@ fn every_part_of_the_proof_and_the_statement_is_checked() {
 /// The identity block $\mathbf r_2$ of $\mathbf r = (\mathbf r_1, \mathbf r_2)$ enters $\mathbf h
 /// = \mathbf A \mathbf f^* + \mathbf B' \mathbf r_1 + \mathbf r_2 - B_t \hat{\mathbf T} \mathbf c$
 /// as it is, so a change $\delta$ of $\mathbf r_2$ moves $\mathbf h$ by $\delta$, and the proof
-/// verifies while $\lVert (\mathbf f^*, \mathbf r, \mathbf h) \rVert_2 \le \bar B$: the last
-/// message is malleable there, as in the paper's protocol, whose verifier checks the same norms.
-/// It does not weaken knowledge soundness: in the Module-SIS instance $[\mathbf A \mid \mathbf B'
-/// \mid \mathbf I_\mu]$ of binding the two identity blocks merge. A change of the size of
-/// $\bar B$ is rejected.
+/// verifies while $\lVert \mathbf f^* \rVert_2 + \lVert \mathbf r \rVert_2 + \lVert \mathbf h
+/// \rVert_2 \le \bar B$: anyone can re-randomize a proof there without the witness, as in the
+/// paper's protocol, whose verifier checks the same norms. It does not weaken knowledge soundness:
+/// extraction sees only $\mathbf r_2 - \mathbf h$, which the change keeps (`docs/security.md`).
+/// A change of the size of $\bar B$ is rejected.
 #[test]
 fn the_identity_block_of_r_trades_with_h() {
     let h = Honest::new(Toy::ranks(FIELD_256), 1, 131);
@@ -256,12 +256,11 @@ fn the_identity_block_of_r_trades_with_h() {
     let mut p = h.proof.clone();
     p.r[0][9] += 1;
     assert_eq!(h.verify(&p), Err(VerifyError::Check(Check::InnerNorm)));
-    // A change beyond the bound: rejected (here as out of range).
+    // Four coefficients of r_2 at the end of their range: r_2 and h then each have a norm of
+    // about twice the range, and the sum of the norms exceeds the bound.
     let mut p = h.proof.clone();
-    p.r[nu][9] = h.pcs.params().ranges().r as i128;
-    p.r[nu][10] = h.pcs.params().ranges().r as i128;
-    p.r[nu][11] = h.pcs.params().ranges().r as i128;
-    p.r[nu][12] = h.pcs.params().ranges().r as i128;
-    let verdict = h.verify(&p);
-    println!("four coefficients of r_2 at the end of their range: {verdict:?}");
+    for x in &mut p.r[nu][9..13] {
+        *x = h.pcs.params().ranges().r as i128;
+    }
+    assert_eq!(h.verify(&p), Err(VerifyError::Check(Check::InnerNorm)));
 }

@@ -4,12 +4,12 @@
 //! commitments open (the relaxed opening with $\mathbf c = 1$, $\alpha = 1$). Edge cases: the zero
 //! polynomial, coefficients and points of $p - 1$, points with zero coordinates, univariate
 //! points. Wrong values, points, commitments, contexts and parameters are rejected. Proofs are
-//! deterministic in their seeds and pinned.
+//! deterministic in a seeded random source and pinned, and differ with the system's.
 
 mod common;
 
 use common::{
-    CONTEXT, FIELD_128, FIELD_128_SMALL_B, FIELD_256, Honest, Toy, elements, evaluate, seed,
+    CONTEXT, FIELD_128, FIELD_128_SMALL_B, FIELD_256, Honest, Toy, elements, evaluate, rng,
 };
 use kafes_jindo::{Check, Error, Fp, JindoParams, JindoPcs, Opening, VerifyError};
 use sha2::{Digest, Sha256};
@@ -254,7 +254,11 @@ fn proofs_are_bound_to_the_parameters_and_the_matrices() {
     // Openings of other parameters are refused by the prover, not mixed in.
     let big = Honest::new(Toy::ranks(FIELD_256), 1, 71);
     let refs: Vec<&Opening> = big.openings.iter().collect();
-    assert!(h.pcs.prove(&refs, &h.point, &CONTEXT, &seed(1, 1)).is_err());
+    assert!(
+        h.pcs
+            .prove(&refs, &h.point, &CONTEXT, &mut rng(1, 1))
+            .is_err()
+    );
 }
 
 #[test]
@@ -265,7 +269,7 @@ fn bad_prover_inputs_are_errors() {
     let n = pcs.params().len();
     let coeffs = elements(&f, 80, 0, n);
     assert!(matches!(
-        pcs.commit(&coeffs[1..], &seed(80, 0)),
+        pcs.commit(&coeffs[1..], &mut rng(80, 0)),
         Err(Error::Shape(_))
     ));
     // An element of another field.
@@ -273,45 +277,70 @@ fn bad_prover_inputs_are_errors() {
     let foreign = other.field().neg(&other.field().one());
     let mut bad = coeffs.clone();
     bad[0] = foreign;
-    assert!(pcs.commit(&bad, &seed(80, 0)).is_err());
-    let (_, opening) = pcs.commit(&coeffs, &seed(80, 0)).unwrap();
+    assert!(pcs.commit(&bad, &mut rng(80, 0)).is_err());
+    let (_, opening) = pcs.commit(&coeffs, &mut rng(80, 0)).unwrap();
     let point = elements(&f, 80, 1, pcs.params().vars());
     assert!(matches!(
-        pcs.prove(&[], &point, &CONTEXT, &seed(80, 1)),
+        pcs.prove(&[], &point, &CONTEXT, &mut rng(80, 1)),
         Err(Error::Shape(_))
     ));
     let four = [&opening, &opening, &opening, &opening];
     assert!(matches!(
-        pcs.prove(&four, &point, &CONTEXT, &seed(80, 1)),
+        pcs.prove(&four, &point, &CONTEXT, &mut rng(80, 1)),
         Err(Error::Shape(_))
     ));
     assert!(matches!(
-        pcs.prove(&[&opening], &point[1..], &CONTEXT, &seed(80, 1)),
+        pcs.prove(&[&opening], &point[1..], &CONTEXT, &mut rng(80, 1)),
         Err(Error::Shape(_))
     ));
 }
 
 #[test]
-fn proofs_are_deterministic_in_their_seeds() {
+fn proofs_are_deterministic_in_a_seeded_source() {
     let h = Honest::new(Toy::small(FIELD_256), 2, 90);
     let refs: Vec<&Opening> = h.openings.iter().collect();
     let again = h
         .pcs
-        .prove(&refs, &h.point, &CONTEXT, &seed(90, 999))
+        .prove(&refs, &h.point, &CONTEXT, &mut rng(90, 999))
         .unwrap();
     assert_eq!(again.1, h.proof);
     let other = h
         .pcs
-        .prove(&refs, &h.point, &CONTEXT, &seed(90, 998))
+        .prove(&refs, &h.point, &CONTEXT, &mut rng(90, 998))
         .unwrap();
     assert_ne!(other.1, h.proof);
     assert_eq!(other.0, h.values);
     assert_eq!(h.verify(&other.1), Ok(()));
     // Commitments too: the same seed gives the same commitment, another seed another one.
-    let (c, _) = h.pcs.commit(&h.coeffs[0], &seed(90, 0)).unwrap();
+    let (c, _) = h.pcs.commit(&h.coeffs[0], &mut rng(90, 0)).unwrap();
     assert_eq!(c, h.commitments[0]);
-    let (c, _) = h.pcs.commit(&h.coeffs[0], &seed(90, 5)).unwrap();
+    let (c, _) = h.pcs.commit(&h.coeffs[0], &mut rng(90, 5)).unwrap();
     assert_ne!(c, h.commitments[0]);
+}
+
+/// The system's random source (`rand::rng()`) gives other commitments and proofs each time, all
+/// of which open and verify. Two proofs of one statement under one context draw the same $x^*$
+/// and show the same sub-evaluations, with other masks.
+#[test]
+fn the_system_source_randomizes_commitments_and_proofs() {
+    let h = Honest::new(Toy::small(FIELD_128), 1, 95);
+    let mut sys = rand::rng();
+    let coeffs = &h.coeffs[0];
+    let (c1, o1) = h.pcs.commit(coeffs, &mut sys).unwrap();
+    let (c2, o2) = h.pcs.commit(coeffs, &mut sys).unwrap();
+    assert_ne!(c1, c2);
+    assert!(h.pcs.open(&c1, coeffs, &o1).unwrap());
+    assert!(h.pcs.open(&c2, coeffs, &o2).unwrap());
+    let (values, p1) = h.pcs.prove(&[&o1], &h.point, &CONTEXT, &mut sys).unwrap();
+    let (again, p2) = h.pcs.prove(&[&o1], &h.point, &CONTEXT, &mut sys).unwrap();
+    assert_eq!(values, again);
+    assert_ne!(p1, p2);
+    assert_eq!(p1.blinded, p2.blinded);
+    assert_eq!(p1.sub_evaluations, p2.sub_evaluations);
+    assert_ne!(p1.mask_commitment, p2.mask_commitment);
+    let c1 = core::slice::from_ref(&c1);
+    assert_eq!(h.pcs.verify(c1, &h.point, &values, &p1, &CONTEXT), Ok(()));
+    assert_eq!(h.pcs.verify(c1, &h.point, &values, &p2, &CONTEXT), Ok(()));
 }
 
 #[test]
@@ -322,12 +351,12 @@ fn rejected_attempts_restart() {
     let pcs = toy.pcs();
     let f = pcs.field().clone();
     let coeffs = elements(&f, 100, 0, pcs.params().len());
-    let (commitment, opening) = pcs.commit(&coeffs, &seed(100, 0)).unwrap();
+    let (commitment, opening) = pcs.commit(&coeffs, &mut rng(100, 0)).unwrap();
     let point = elements(&f, 100, 1, pcs.params().vars());
     let mut later = None;
     for s in 0..40 {
         let (values, proof) = pcs
-            .prove(&[&opening], &point, &CONTEXT, &seed(101, s))
+            .prove(&[&opening], &point, &CONTEXT, &mut rng(101, s))
             .unwrap();
         assert_eq!(
             pcs.verify(
@@ -347,12 +376,12 @@ fn rejected_attempts_restart() {
     let mut choices = pcs.params().choices().clone();
     choices.attempts = 1;
     let strict = JindoPcs::new(JindoParams::new(choices).unwrap(), &[0; 32]).unwrap();
-    let (_, strict_opening) = strict.commit(&coeffs, &seed(100, 0)).unwrap();
+    let (_, strict_opening) = strict.commit(&coeffs, &mut rng(100, 0)).unwrap();
     // The first attempt depends on the transcript, which names the parameters, so look again.
     let failures = (0..40)
         .filter(|s| {
             matches!(
-                strict.prove(&[&strict_opening], &point, &CONTEXT, &seed(102, *s)),
+                strict.prove(&[&strict_opening], &point, &CONTEXT, &mut rng(102, *s)),
                 Err(Error::Protocol(_))
             )
         })
@@ -391,8 +420,8 @@ fn outputs_are_pinned() {
         (
             "381a31b48fa6d630fdab1b9df4e942c4614498fe8b2ea60b89882f74bafa5581",
             "c2e9d45e451aa370c33b835195601f777653d22b6e99b366412f3b8d14be9e6a",
-            "fc3794b7619c5525d426101a7aee7349c49cdf3235e9f7244cf1219dbfe0eddb",
-            "ee55cf1984ccf6cb4dcaab43117d5bbd0376b9adc2ddec9eb4b74fe6bfbc4e3b",
+            "027563ab29ec18f20784203e2b60559b84993cdf4efedca026746523d62469ad",
+            "16a261115a102b2b41da5bc5caa90b0fde07a3e37770148e6be1de19f7b4b2dc",
         ),
     );
 }
@@ -406,13 +435,13 @@ fn attempts_have_mean_m() {
     let pcs = toy.pcs();
     let f = pcs.field().clone();
     let coeffs = elements(&f, 120, 0, pcs.params().len());
-    let (_, opening) = pcs.commit(&coeffs, &seed(120, 0)).unwrap();
+    let (_, opening) = pcs.commit(&coeffs, &mut rng(120, 0)).unwrap();
     let point = elements(&f, 120, 1, pcs.params().vars());
     let trials = 400;
     let total: u64 = (0..trials)
         .map(|s| {
             let (_, proof) = pcs
-                .prove(&[&opening], &point, &CONTEXT, &seed(121, s))
+                .prove(&[&opening], &point, &CONTEXT, &mut rng(121, s))
                 .unwrap();
             u64::from(proof.attempt) + 1
         })

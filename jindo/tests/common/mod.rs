@@ -1,11 +1,15 @@
 //! The toy parameter sets of the tests and their inputs. The sets satisfy every relation that
-//! `JindoParams::new` checks and have no security level.
+//! `JindoParams::new` checks and have no security level. The prover's random source is ChaCha20
+//! seeded with a known value, so that the tests repeat: that hides nothing, and only tests may do
+//! it.
 
 #![allow(dead_code)]
 
 use kafes_jindo::params::ntt_primes;
 use kafes_jindo::{Choices, Commitment, Fp, JindoParams, JindoPcs, Opening, Proof, Zp};
 use kafes_sampling::ShakePrg;
+use rand::SeedableRng;
+use rand_chacha::ChaCha20Rng;
 
 /// A field of 128 bits: $p = b^4 + 1$ with $b = 4294967244$, so $\gamma = d/4$.
 pub const FIELD_128: (u64, u32) = (4294967244, 4);
@@ -102,11 +106,16 @@ pub fn elements(field: &Zp, tag: u8, index: u64, len: usize) -> Vec<Fp> {
     (0..len).map(|_| field.random(&mut prg).unwrap()).collect()
 }
 
-/// A seed for the prover.
+/// A seed for the prover's random source.
 pub fn seed(tag: u8, index: usize) -> [u8; 32] {
     let mut s = [tag; 32];
     s[..8].copy_from_slice(&(index as u64).to_le_bytes());
     s
+}
+
+/// The prover's random source for the tests: ChaCha20 from [`seed`].
+pub fn rng(tag: u8, index: usize) -> ChaCha20Rng {
+    ChaCha20Rng::from_seed(seed(tag, index))
 }
 
 /// $f(\mathbf x) = \sum_i f_i \prod_k x_k^{i_k}$ with $X_0$ the least significant bit, by the
@@ -152,12 +161,14 @@ impl Honest {
         let mut commitments = Vec::new();
         let mut openings = Vec::new();
         for (i, f) in coeffs.iter().enumerate() {
-            let (c, o) = pcs.commit(f, &seed(tag, i)).unwrap();
+            let (c, o) = pcs.commit(f, &mut rng(tag, i)).unwrap();
             commitments.push(c);
             openings.push(o);
         }
         let refs: Vec<&Opening> = openings.iter().collect();
-        let (values, proof) = pcs.prove(&refs, &point, &CONTEXT, &seed(tag, 999)).unwrap();
+        let (values, proof) = pcs
+            .prove(&refs, &point, &CONTEXT, &mut rng(tag, 999))
+            .unwrap();
         Self {
             pcs,
             coeffs,

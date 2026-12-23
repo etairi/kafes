@@ -22,8 +22,23 @@
 //!   and 8 of Fig. 7),
 //! - the extracted bounds $B' = 8 w \bar B$, $B'_o = 2 \bar B_o$, $B'_c = 4 w^2$ and $B'_\alpha =
 //!   2w$ (Theorems 5 and 6 composed, which is Corollary 1 with $\sigma$ left as it is), and the
-//!   Module-SIS bounds of binding (Theorem 1) $2 B'_\alpha B'_c B'$ for $q$ and $2 B'_\alpha
-//!   B'_o$ for $q_o$, both Euclidean.
+//!   Module-SIS bounds of binding (Theorem 1) for that extracted relation, $2 B'_\alpha B'_c B'$
+//!   for $[\mathbf A \mid \mathbf B' \mid \mathbf I_\mu]$ over $q$ and $2 B'_\alpha B'_o$ for
+//!   $[\mathbf D \mid \mathbf I_\kappa]$ over $q_o$, both Euclidean.
+//!
+//! Every bound on several vectors bounds the sum of their Euclidean norms, as the paper's Fig. 3
+//! and 7 do, and the verifier and the relaxed opening check those sums exactly (`crate::pcs`,
+//! "Verifier"). That is what the Module-SIS bounds need: binding solves Module-SIS for
+//! $[\mathbf A \mid \mathbf B' \mid \mathbf I_\mu]$, in which the identity block of $\mathbf B
+//! = [\mathbf B' \mid \mathbf I_\mu]$ and the one that $\mathbf h$ multiplies merge, with the
+//! vector $(\mathbf f, \mathbf r_1, \mathbf r_2 - \mathbf h)$ of norm at most $\lVert \mathbf f
+//! \rVert_2 + \lVert \mathbf r \rVert_2 + \lVert \mathbf h \rVert_2$. A bound on the norm of the
+//! concatenation $(\mathbf f, \mathbf r, \mathbf h)$ would let that vector reach $\sqrt 2$ times
+//! the bound.
+//!
+//! **Hiding errors.** [`JindoParams::restart_error_bits`] bounds the statistical error of the
+//! restart of the attempts of $\Pi_{\mathrm{Agg}}$ whose mask has a column above its norm of
+//! Lemma 1 (`crate::pcs`, "Hiding", which lists the other errors).
 //!
 //! **Relations** that [`JindoParams::new`] checks, besides the shapes:
 //! - $p$ prime of 128 to 1024 bits, $d$ a power of two from 64 to 4096 that $k$ divides, $m_0,
@@ -122,17 +137,21 @@ pub struct Choices {
 /// The bounds of the module documentation, as integers at least their real values.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Bounds {
-    /// $B$, the bound of a column of an honest commitment (Theorem 3).
+    /// $B$, the bound of $\lVert \hat{\mathbf f}^*_k \rVert_2 + \lVert \mathbf r_k \rVert_2 +
+    /// \lVert \mathbf h_k \rVert_2$ for a column of an honest commitment (Theorem 3).
     pub commit: BigUint,
-    /// $B_o$, the outer bound of an honest commitment (Theorem 3).
+    /// $B_o$, the bound of $\lVert \mathbf s \rVert_2 + \lVert \hat{\mathbf t} \rVert_2$ for an
+    /// honest commitment (Theorem 3).
     pub commit_o: BigUint,
     /// $\underline B$, a column after $\Pi_{\mathrm{Agg}}$ (Theorem 5).
     pub agg: BigUint,
     /// $\underline B_o$ (Theorem 5).
     pub agg_o: BigUint,
-    /// $\bar B$, the bound of line 7 of Fig. 7 (Theorem 6).
+    /// $\bar B$, the bound of line 7 of Fig. 7 on $\lVert \mathbf f^* \rVert_2 + \lVert \mathbf r
+    /// \rVert_2 + \lVert \mathbf h \rVert_2$ (Theorem 6).
     pub quad: BigUint,
-    /// $\bar B_o$, the bound of line 8 of Fig. 7 (Theorem 6).
+    /// $\bar B_o$, the bound of line 8 of Fig. 7 on $\lVert \mathbf s \rVert_2 + \lVert
+    /// \hat{\mathbf t} \rVert_2$ (Theorem 6).
     pub quad_o: BigUint,
     /// $B' = 8 w \bar B$, extracted (Corollary 1).
     pub extracted: BigUint,
@@ -142,9 +161,11 @@ pub struct Bounds {
     pub extracted_c: BigUint,
     /// $B'_\alpha = 2 w$, extracted.
     pub extracted_alpha: BigUint,
-    /// $2 B'_\alpha B'_c B'$, the Euclidean Module-SIS bound of $\mathbf A$, $\mathbf B$ over $q$.
+    /// $2 B'_\alpha B'_c B'$, the Euclidean Module-SIS bound of binding (Theorem 1) for the
+    /// extracted relation, of $[\mathbf A \mid \mathbf B' \mid \mathbf I_\mu]$ over $q$.
     pub sis_inner: BigUint,
-    /// $2 B'_\alpha B'_o$, the Euclidean Module-SIS bound of $\mathbf D$ over $q_o$.
+    /// $2 B'_\alpha B'_o$, the Euclidean Module-SIS bound of binding (Theorem 1) for the
+    /// extracted relation, of $[\mathbf D \mid \mathbf I_\kappa]$ over $q_o$.
     pub sis_outer: BigUint,
     /// $T^2$, the bound on the squared norm of the secret part that $\mathsf{Rej}$ sees.
     pub rejection_sq: BigUint,
@@ -190,7 +211,21 @@ pub struct JindoParams {
     ranges: Ranges,
     consistency: BigUint,
     challenges: BigUint,
+    restart_bits: u32,
     digest: [u8; 32],
+}
+
+/// A lower bound on $\log_2(e/2) = \log_2 e - 1 = 0.442695040888963\ldots$, as the fraction
+/// $4426950408 / 10^{10}$.
+const LOG2_E_HALF: (u128, u128) = (4_426_950_408, 10_000_000_000);
+
+/// $\lceil \log_2 n \rceil$ for $n \ge 1$.
+fn ceil_log2(n: u64) -> u32 {
+    if n <= 1 {
+        0
+    } else {
+        u64::BITS - (n - 1).leading_zeros()
+    }
 }
 
 /// $\lceil \sqrt n \rceil$.
@@ -319,6 +354,16 @@ impl Choices {
             )));
         }
         Ok((field, gamma, len as usize))
+    }
+
+    /// [`JindoParams::restart_error_bits`]: $\lfloor h \cdot 0.4426950408 \rfloor - 1 - \lceil
+    /// \log_2(A n_0) \rceil$ for $h = \min\lbrace m_1 + 1, \mu + \nu \rbrace d/2$ and $A$
+    /// attempts, or 0 if that is negative.
+    fn restart_bits(&self) -> u32 {
+        let half = (self.m1 as u64 + 1).min((self.mu + self.nu) as u64) * self.d as u64 / 2;
+        let bits = u128::from(half) * LOG2_E_HALF.0 / LOG2_E_HALF.1;
+        let loss = 1 + ceil_log2(u64::from(self.attempts) * self.n0 as u64);
+        u32::try_from(bits.saturating_sub(u128::from(loss))).unwrap_or(u32::MAX)
     }
 
     /// $m_0 L w$.
@@ -676,6 +721,7 @@ impl JindoParams {
             )));
         }
         let challenges = count_sparse(c.d, c.weight);
+        let restart_bits = c.restart_bits();
         let digest = {
             let mut t = Transcript::new(DOMAIN_PARAMS);
             t.append_message(b"choices", &choices.to_bytes());
@@ -692,6 +738,7 @@ impl JindoParams {
             ranges,
             consistency,
             challenges,
+            restart_bits,
             digest,
         })
     }
@@ -770,6 +817,25 @@ impl JindoParams {
         &self.challenges
     }
 
+    /// $\beta$ such that the restart of $\Pi_{\mathrm{Agg}}$'s attempts whose mask has a column
+    /// above its norm of Lemma 1 changes the distribution of a proof by at most $2^{-\beta}$
+    /// (`crate::pcs`, "Hiding").
+    ///
+    /// A column of $n$ coefficients of $D_\sigma$ has norm above $\sigma \sqrt{2n}$ with
+    /// probability below $(2/e)^{n/2}$ (Lemma 1, item 2, with $k = \sqrt 2$, from Lyubashevsky,
+    /// EUROCRYPT 2012, Lemma 4.4), so an attempt restarts for that reason with probability at most
+    /// $\epsilon = n_0 \lbrack (2/e)^{(m_1+1)d/2} + (2/e)^{(\mu+\nu)d/2} \rbrack$, the union over
+    /// the $n_0$ columns of $\hat{\mathbf F}^*_{m_0}$ and of $\mathbf R_{m_0}$. Run with the same
+    /// coins, a prover without the restart, as the paper's (which Theorem 7 covers), gives the
+    /// same proof unless an attempt that it reaches draws such a mask, so the distance is at most
+    /// $A \epsilon$ for $A$ attempts. This is $2^{-\beta}$ or less for $\beta = \lfloor h \cdot
+    /// 0.4426950408 \rfloor - 1 - \lceil \log_2(A n_0) \rceil$, $h = \min\lbrace m_1 + 1, \mu +
+    /// \nu \rbrace d/2$, since $A \epsilon \le 2 A n_0 (2/e)^h$ and $\log_2(e/2) > 0.4426950408$.
+    /// It is 0 when that difference is negative. A level will ask $\beta \ge \lambda$.
+    pub fn restart_error_bits(&self) -> u32 {
+        self.restart_bits
+    }
+
     /// The digest of the parameters that the transcript absorbs: SHAKE128 by kafes-transcript of
     /// [`Choices::to_bytes`] under [`DOMAIN_PARAMS`].
     pub fn digest(&self) -> [u8; 32] {
@@ -833,8 +899,8 @@ impl JindoParams {
     /// $p = b^k + 1$, polynomials of `vars` variables, a level and a batch, the parameters of the
     /// smallest commitment and proof whose Module-SIS and Module-LWE instances the Lattice
     /// Estimator puts at the level, with the knowledge error and the statistical errors of the
-    /// masks within it. Until those tables exist it refuses every input: build parameters with
-    /// [`JindoParams::new`].
+    /// masks within it ([`JindoParams::restart_error_bits`] at least $\lambda$ among them). Until
+    /// those tables exist it refuses every input: build parameters with [`JindoParams::new`].
     ///
     /// # Errors
     /// Always [`Error::Parameter`].

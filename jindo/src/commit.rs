@@ -1,7 +1,7 @@
 //! The commitment ([`JindoPcs::commit`]) and the relaxed opening of honest commitments
 //! ([`JindoPcs::open`]), the paper's Fig. 3 (`crate::pcs`, "Commitment").
 
-use crate::arith::{SumSq, lift_i128};
+use crate::arith::{SumSq, lift_i128, roots_at_most};
 use crate::error::{Error, Result};
 use crate::pcs::{Commitment, DOMAIN_COMMIT_BLINDERS, DOMAIN_COMMIT_RANDOMNESS, JindoPcs, Opening};
 use crate::rns::Poly;
@@ -9,6 +9,9 @@ use crate::zp::Fp;
 use kafes_math::par::prelude::*;
 use kafes_sampling::ShakePrg;
 use kafes_sampling::uniform::boxed;
+use num_bigint::BigUint;
+use num_traits::Zero;
+use rand::CryptoRng;
 
 /// What one sub-polynomial's commitment gives.
 struct Sub {
@@ -73,16 +76,16 @@ impl JindoPcs {
             .collect()
     }
 
-    /// The commitment of sub-polynomial `i`.
-    fn commit_sub(&self, coeffs: &[Fp], seed: &[u8; 32], i: usize) -> Result<Sub> {
+    /// The commitment of sub-polynomial `i`, with the streams of the commitment's `key`.
+    fn commit_sub(&self, coeffs: &[Fp], key: &[u8; 32], i: usize) -> Result<Sub> {
         let c = self.params.choices();
         let (d, g) = (c.d, self.params.slots());
         let field = self.field();
-        let mut prg = ShakePrg::new(seed, DOMAIN_COMMIT_BLINDERS, i as u64);
+        let mut prg = ShakePrg::new(key, DOMAIN_COMMIT_BLINDERS, i as u64);
         let blinders = (0..c.n0 * g)
             .map(|_| field.random(&mut prg))
             .collect::<Result<Vec<Fp>>>()?;
-        let mut prg = ShakePrg::new(seed, DOMAIN_COMMIT_RANDOMNESS, i as u64);
+        let mut prg = ShakePrg::new(key, DOMAIN_COMMIT_RANDOMNESS, i as u64);
         let width = c.nu + c.mu;
         let r: Vec<Vec<i64>> = boxed(&mut prg, c.chi, c.n0 * width * d)?
             .chunks_exact(d)
@@ -109,20 +112,28 @@ impl JindoPcs {
         })
     }
 
-    /// Commits to a polynomial of $N$ coefficients (`crate::pcs`, "Commitment") with the
-    /// randomness of the secret `seed` (`crate::pcs`, "Randomness"): the commitment and the
-    /// opening that [`JindoPcs::prove`] takes. Every commitment needs a fresh seed.
+    /// Commits to a polynomial of $N$ coefficients (`crate::pcs`, "Commitment") with randomness
+    /// from the cryptographic random source `rng` (`crate::pcs`, "Randomness"): the commitment
+    /// and the opening that [`JindoPcs::prove`] takes. The commitment hides the polynomial only
+    /// while that randomness is secret, so the source must be unpredictable to others and the
+    /// opening kept private.
     ///
     /// # Errors
     /// [`Error::Shape`] for $N'$ coefficients other than $N$, [`Error::Range`] for an element of
     /// another field, and sampling errors (none for a working PRG).
-    pub fn commit(&self, coeffs: &[Fp], seed: &[u8; 32]) -> Result<(Commitment, Opening)> {
+    pub fn commit<R: CryptoRng + ?Sized>(
+        &self,
+        coeffs: &[Fp],
+        rng: &mut R,
+    ) -> Result<(Commitment, Opening)> {
         self.check_coefficients(coeffs)?;
+        let mut key = [0u8; 32];
+        rng.fill_bytes(&mut key);
         let (m0, m1, n0) = self.shape3();
         let size = m1 * n0 * self.params.slots();
         let subs = (0..m0)
             .into_par_iter()
-            .map(|i| self.commit_sub(&coeffs[i * size..(i + 1) * size], seed, i))
+            .map(|i| self.commit_sub(&coeffs[i * size..(i + 1) * size], &key, i))
             .collect::<Result<Vec<Sub>>>()?;
         let mut opening = Opening {
             commitment: Commitment { u: Vec::new() },
@@ -147,13 +158,12 @@ impl JindoPcs {
     /// and blinders:
     /// - $\mathrm{Dcd}$ of every entry of $\hat{\mathbf F}^*_i$ gives back its slots (step 7),
     /// - $\mathbf s_i = \mathbf D \hat{\mathbf t}_i - B_u \hat{\mathbf u}_i \bmod q_o$ and
-    ///   $\lVert (\mathbf s_i, \hat{\mathbf t}_i) \rVert_2^2 \le B_o^2$ (steps 3 and 4),
+    ///   $\lVert \mathbf s_i \rVert_2 + \lVert \hat{\mathbf t}_i \rVert_2 \le B_o$ (steps 3 and 4),
     /// - for each column, $\mathbf h_k = \mathbf A \hat{\mathbf f}^*_k + \mathbf B \mathbf r_k -
-    ///   B_t \hat{\mathbf t}_k \bmod q$ and $\lVert (\hat{\mathbf f}^*_k, \mathbf r_k, \mathbf h_k)
-    ///   \rVert_2^2 \le B^2$ (steps 5 and 6).
+    ///   B_t \hat{\mathbf t}_k \bmod q$ and $\lVert \hat{\mathbf f}^*_k \rVert_2 + \lVert \mathbf
+    ///   r_k \rVert_2 + \lVert \mathbf h_k \rVert_2 \le B$ (steps 5 and 6).
     ///
-    /// The norms are those of the concatenations, as the verifier's (`crate::pcs`,
-    /// "Deviations").
+    /// The sums of norms are decided exactly, as the verifier's (`crate::pcs`, "Verifier").
     ///
     /// # Errors
     /// [`Error::Shape`] or [`Error::Range`] for inputs of the wrong shape or another field.
@@ -181,8 +191,6 @@ impl JindoPcs {
         }
         let (ring_q, ring_qo) = (&self.setup.ring_q, &self.setup.ring_qo);
         let bounds = self.params.bounds();
-        let b_sq = &bounds.commit * &bounds.commit;
-        let b_o_sq = &bounds.commit_o * &bounds.commit_o;
         let size = m1 * n0 * g;
         let bt = 1i128 << c.log_bt;
         let bu = 1i128 << c.log_bu;
@@ -202,11 +210,16 @@ impl JindoPcs {
                 .zip(u_hat)
                 .map(|(x, u)| Ok(ring_qo.sub(x, &ring_qo.scale(&ring_qo.from_i128(u)?, bu))))
                 .collect::<Result<Vec<Poly>>>()?;
-            let mut outer = SumSq::default();
+            let mut norm_t = SumSq::default();
             for t in t_hat {
-                outer.add_i128(t);
+                norm_t.add_i128(t);
             }
-            if ring_qo.norm2_sq_all(&s) + outer.value() > b_o_sq {
+            if !roots_at_most(
+                &ring_qo.norm2_sq_all(&s),
+                &norm_t.value(),
+                &BigUint::zero(),
+                &bounds.commit_o,
+            ) {
                 return Ok(false);
             }
             // Steps 5 to 7.
@@ -239,11 +252,20 @@ impl JindoPcs {
                         Ok(ring_q.sub(tj, &rounded))
                     })
                     .collect::<Result<Vec<Poly>>>()?;
-                let mut norm = SumSq::default();
-                for x in column.iter().chain(r) {
-                    norm.add_i64(x);
+                let mut norm_f = SumSq::default();
+                for x in column {
+                    norm_f.add_i64(x);
                 }
-                if ring_q.norm2_sq_all(&h) + norm.value() > b_sq {
+                let mut norm_r = SumSq::default();
+                for x in r {
+                    norm_r.add_i64(x);
+                }
+                if !roots_at_most(
+                    &norm_f.value(),
+                    &norm_r.value(),
+                    &ring_q.norm2_sq_all(&h),
+                    &bounds.commit,
+                ) {
                     return Ok(false);
                 }
             }

@@ -15,7 +15,7 @@ use crate::zp::Fp;
 use kafes_math::par::prelude::*;
 use kafes_sampling::ShakePrg;
 use num_bigint::BigUint;
-use rand::Rng;
+use rand::{CryptoRng, Rng};
 
 /// The accepted attempt of $\Pi_{\mathrm{Agg}}$.
 struct Aggregate {
@@ -29,14 +29,14 @@ struct Aggregate {
     r: Vec<Vec<i64>>,
 }
 
-/// The key of an attempt (`crate::pcs`, "Randomness"): 32 bytes of the stream `(seed,
-/// DOMAIN_ATTEMPT ‖ digest, 0)`.
-fn attempt_key(seed: &[u8; 32], digest: &[u8; 32]) -> [u8; 32] {
+/// The key of an attempt (`crate::pcs`, "Randomness"): 32 bytes of the stream `(key,
+/// DOMAIN_ATTEMPT ‖ digest, 0)` for the proof's key.
+fn attempt_key(key: &[u8; 32], digest: &[u8; 32]) -> [u8; 32] {
     let mut domain = DOMAIN_ATTEMPT.to_vec();
     domain.extend_from_slice(digest);
-    let mut key = [0u8; 32];
-    ShakePrg::new(seed, &domain, 0).fill_bytes(&mut key);
-    key
+    let mut out = [0u8; 32];
+    ShakePrg::new(key, &domain, 0).fill_bytes(&mut out);
+    out
 }
 
 impl JindoPcs {
@@ -107,19 +107,20 @@ impl JindoPcs {
 
     /// Proves the values at `point` of the polynomials of the openings, a batch of $L' \le L$
     /// (`crate::pcs`, "Evaluation proof"): returns the values $f_\iota(\mathbf x)$ and the proof.
-    /// `context` binds the proof to the caller's transcript, and `seed` is the proof's secret seed
-    /// (`crate::pcs`, "Randomness").
+    /// `context` binds the proof to the caller's transcript, and the masks come from the
+    /// cryptographic random source `rng` (`crate::pcs`, "Randomness"), whose output must stay
+    /// secret: the masks hide the polynomials in the proof only while they are secret.
     ///
     /// # Errors
     /// [`Error::Shape`] or [`Error::Range`] for an empty or too large batch, a point of the wrong
     /// length or another field, or openings of other parameters. [`Error::Protocol`] if no
     /// attempt of $\Pi_{\mathrm{Agg}}$ is accepted within the maximum.
-    pub fn prove(
+    pub fn prove<R: CryptoRng + ?Sized>(
         &self,
         openings: &[&Opening],
         point: &[Fp],
         context: &[u8; 32],
-        seed: &[u8; 32],
+        rng: &mut R,
     ) -> Result<(Vec<Fp>, Proof)> {
         let c = self.params.choices();
         let batch = openings.len();
@@ -137,6 +138,8 @@ impl JindoPcs {
         let (m0, m1, n0) = self.shape3();
         let g = self.params.slots();
         let size = m1 * n0 * g;
+        let mut key = [0u8; 32];
+        rng.fill_bytes(&mut key);
 
         // Pi_Split: the values, the blinded values, then x*, then the sub-evaluations.
         let mut values = Vec::with_capacity(batch);
@@ -170,7 +173,7 @@ impl JindoPcs {
         fs.fields(fs::LABEL_SUB_EVALUATIONS, field, &sub_evaluations.concat());
 
         // Pi_Agg.
-        let agg = self.aggregate(openings, &v, &x_star, &mut fs, seed)?;
+        let agg = self.aggregate(openings, &v, &x_star, &mut fs, &key)?;
 
         // Pi_Quad: t-hat and z, then c, then f and r.
         let r_ranges = self.params.ranges();
@@ -228,15 +231,16 @@ impl JindoPcs {
         Ok((values, proof))
     }
 
-    /// The attempts of $\Pi_{\mathrm{Agg}}$ (`crate::pcs`, "Evaluation proof" and "Randomness"):
-    /// the transcript `fs` gains the accepted attempt's counter and messages and $\alpha$.
+    /// The attempts of $\Pi_{\mathrm{Agg}}$ (`crate::pcs`, "Evaluation proof" and "Randomness")
+    /// with the proof's `key`: the transcript `fs` gains the accepted attempt's counter and
+    /// messages and $\alpha$.
     fn aggregate(
         &self,
         openings: &[&Opening],
         v: &Vectors,
         x_star: &Fp,
         fs: &mut Fs,
-        seed: &[u8; 32],
+        key: &[u8; 32],
     ) -> Result<Aggregate> {
         let c = self.params.choices();
         let field = self.field();
@@ -270,7 +274,8 @@ impl JindoPcs {
             .iter()
             .flat_map(|o| (0..m0).map(move |i| &o.t_hat[i * c.mu * n0..(i + 1) * c.mu * n0]))
             .collect();
-        // The norms of Lemma 1 for a column of the mask: 2 sigma^2 n for n coefficients.
+        // The norms of Lemma 1 for a column of the mask: 2 sigma^2 n for n coefficients. An
+        // attempt with a column above them restarts (`crate::pcs`, "Hiding", for what that costs).
         let sigma_sq = BigUint::from(c.sigma) * BigUint::from(c.sigma);
         let bound_f = &sigma_sq * BigUint::from(2 * (m1 + 1) * d);
         let bound_r = &sigma_sq * BigUint::from(2 * width * d);
@@ -279,11 +284,11 @@ impl JindoPcs {
             let attempt = attempt as u16;
             let mut fa = fs.clone();
             fa.attempt(attempt);
-            let key = attempt_key(seed, &fa.digest());
+            let akey = attempt_key(key, &fa.digest());
             let masks = (0..elements)
                 .into_par_iter()
                 .map(|e| {
-                    let mut prg = ShakePrg::new(&key, DOMAIN_MASK, e as u64);
+                    let mut prg = ShakePrg::new(&akey, DOMAIN_MASK, e as u64);
                     let mut x = vec![0i64; d];
                     self.gauss.fill(&mut prg, &mut x)?;
                     Ok(x)
@@ -374,7 +379,7 @@ impl JindoPcs {
             let secret: Vec<&[i64]> = vf.iter().chain(&vr).map(Vec::as_slice).collect();
             let mask: Vec<&[i64]> = mf.iter().chain(mr).map(Vec::as_slice).collect();
             let (product, norm) = rej::inner_and_norm(&secret, &mask)?;
-            let mut prg = ShakePrg::new(&key, DOMAIN_REJ, 0);
+            let mut prg = ShakePrg::new(&akey, DOMAIN_REJ, 0);
             if !rej::accept(&mut prg, &product, &norm, c.sigma, c.log_m)? {
                 continue;
             }

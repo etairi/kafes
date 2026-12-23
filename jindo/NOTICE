@@ -1,0 +1,18 @@
+kafes-jindo
+Copyright 2026 Erkan Tairi
+
+This crate implements Jindo (Intak Hwang, Hyeonbum Lee, Jinyeong Seo and Yongsoo Song, "Jindo:
+Practical Lattice-Based Polynomial Commitments for Client-Side Proving", Cryptology ePrint Archive
+2026/044). It was written from the paper, and the implementation is independent: it contains no
+code translated or copied from the authors' reference implementation, Ringo-SNARK
+(https://github.com/sp301415/ringo-snark), which was read only to compare conventions and to
+document where this crate departs from it. The crate documentation (src/lib.rs, and the modules
+it names) states what it implements and where it deviates from the paper and from the reference.
+
+Ringo-SNARK is licensed under the Apache License, Version 2.0. As this crate contains none of its
+code, no license is inherited from it. The MIT license of this crate covers the work of this
+repository.
+
+The arithmetic, the samplers and the transcript are those of the kafes crates kafes-math,
+kafes-sampling and kafes-transcript (MIT), dependencies, whose NOTICE files list the works they
+are ported from.

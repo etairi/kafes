@@ -114,6 +114,50 @@ fn bounds_follow_their_formulas() {
     );
 }
 
+/// The bound of the restart's error against $A n_0 \lbrack (2/e)^{(m_1+1)d/2} +
+/// (2/e)^{(\mu+\nu)d/2} \rbrack$ in floating point: at most its $-\log_2$, and within 3 bits of it
+/// (one each for the floor, the maximum in place of the sum, and $\lceil \log_2(A n_0) \rceil$).
+#[test]
+fn the_restart_error_is_bounded() {
+    let log2_e_half = core::f64::consts::LOG2_E - 1.0;
+    let real = |c: &Choices| {
+        let a = ((c.m1 + 1) * c.d) as f64 / 2.0;
+        let b = ((c.mu + c.nu) * c.d) as f64 / 2.0;
+        let (lo, hi) = (a.min(b), a.max(b));
+        lo * log2_e_half
+            - (1.0 + (-(hi - lo) * log2_e_half).exp2()).log2()
+            - (f64::from(c.attempts) * c.n0 as f64).log2()
+    };
+    let base = toy(4294967276, 8, 1);
+    assert_eq!(
+        JindoParams::new(base.clone()).unwrap().restart_error_bits(),
+        21
+    );
+    assert!((real(&base) - 22.33).abs() < 0.01);
+    for (m1, mu, nu, n0, d, attempts) in [
+        (2, 1, 1, 2, 64, 32),
+        (1, 1, 1, 1, 64, 1),
+        (1, 1, 1, 4096, 64, 65535),
+        (2, 2, 2, 4, 256, 100),
+        (8, 4, 4, 8, 1024, 32),
+        (64, 5, 4, 16, 1024, 1),
+        (1, 4096, 4096, 4096, 4096, 65535),
+    ] {
+        let mut c = base.clone();
+        (c.m1, c.mu, c.nu, c.n0, c.d, c.attempts) = (m1, mu, nu, n0, d, attempts);
+        let bits = c.restart_bits();
+        let r = real(&c);
+        if r <= 0.0 {
+            assert_eq!(bits, 0, "{c:?}");
+        } else {
+            assert!(
+                f64::from(bits) <= r && r < f64::from(bits) + 3.0,
+                "{bits} {r}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_least_sigma_is_the_least() {
     for batch in [1, 2, 5] {

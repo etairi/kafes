@@ -1,6 +1,6 @@
 //! The verifier of the evaluation proof, [`JindoPcs::verify`] (`crate::pcs`, "Verifier").
 
-use crate::arith::{SumSq, dense};
+use crate::arith::{SumSq, dense, roots_at_most};
 use crate::bits;
 use crate::error::{Check, VerifyError};
 use crate::fs;
@@ -8,6 +8,7 @@ use crate::pcs::{Commitment, JindoPcs, Proof, failed, inner};
 use crate::rns::Poly;
 use crate::zp::Fp;
 use num_bigint::BigUint;
+use num_traits::Zero;
 
 type Verdict = core::result::Result<(), VerifyError>;
 
@@ -98,6 +99,40 @@ impl JindoPcs {
         })
     }
 
+    /// $\mathbf h = \mathbf A \mathbf f^* + \mathbf B \mathbf r - B_t \sum_k c_k \hat{\mathbf t}_k
+    /// \bmod q$ (line 5 of Fig. 7) for a proof of the right shapes and ranges and its challenges
+    /// $\mathbf c$.
+    pub(crate) fn residual(
+        &self,
+        proof: &Proof,
+        challenges: &[Vec<(usize, i8)>],
+    ) -> core::result::Result<Vec<Poly>, VerifyError> {
+        let c = self.params.choices();
+        let ring_q = &self.setup.ring_q;
+        let to_q = |x: &[i128]| ring_q.from_i128(x);
+        let f_q = proof
+            .f
+            .iter()
+            .map(|x| to_q(x))
+            .collect::<Result<Vec<Poly>, _>>()?;
+        let r_q = proof
+            .r
+            .iter()
+            .map(|x| to_q(x))
+            .collect::<Result<Vec<Poly>, _>>()?;
+        let mut h = self.setup.inner(&f_q, &r_q)?;
+        let bt = 1i128 << c.log_bt;
+        for (j, hj) in h.iter_mut().enumerate() {
+            let mut sum = ring_q.zero();
+            for (k, ck) in challenges.iter().enumerate() {
+                let t = to_q(&proof.t_hat[k * c.mu + j])?;
+                sum = ring_q.add(&sum, &ring_q.mul_sparse(&t, ck)?);
+            }
+            *hj = ring_q.sub(hj, &ring_q.scale(&sum, bt));
+        }
+        Ok(h)
+    }
+
     /// The checks of the verifier (`crate::pcs`, "Verifier") on a statement and a proof of the
     /// right shapes and ranges, with the challenges `coins`.
     pub(crate) fn checks(
@@ -131,39 +166,29 @@ impl JindoPcs {
             }
         }
 
-        // 2. h = A f + B r - B_t sum_k c_k t-hat_k mod q, and the norm of (f, r, h).
-        let ring_q = &self.setup.ring_q;
-        let to_q = |x: &[i128]| ring_q.from_i128(x);
-        let f_q = proof
-            .f
-            .iter()
-            .map(|x| to_q(x))
-            .collect::<Result<Vec<Poly>, _>>()?;
-        let r_q = proof
-            .r
-            .iter()
-            .map(|x| to_q(x))
-            .collect::<Result<Vec<Poly>, _>>()?;
-        let mut h = self.setup.inner(&f_q, &r_q)?;
-        let bt = 1i128 << c.log_bt;
-        for (j, hj) in h.iter_mut().enumerate() {
-            let mut sum = ring_q.zero();
-            for (k, ck) in challenges.iter().enumerate() {
-                let t = to_q(&proof.t_hat[k * c.mu + j])?;
-                sum = ring_q.add(&sum, &ring_q.mul_sparse(&t, ck)?);
-            }
-            *hj = ring_q.sub(hj, &ring_q.scale(&sum, bt));
+        // 2. h = A f + B r - B_t sum_k c_k t-hat_k mod q, and the Euclidean norms of f, r and h
+        // sum to at most B-bar (line 7).
+        let h = self.residual(proof, challenges)?;
+        let mut norm_f = SumSq::default();
+        for x in &proof.f {
+            norm_f.add_i128(x);
         }
-        let mut norm = SumSq::default();
-        for x in proof.f.iter().chain(&proof.r) {
-            norm.add_i128(x);
+        let mut norm_r = SumSq::default();
+        for x in &proof.r {
+            norm_r.add_i128(x);
         }
-        let quad = &self.params.bounds().quad;
-        if ring_q.norm2_sq_all(&h) + norm.value() > quad * quad {
+        let norm_h = self.setup.ring_q.norm2_sq_all(&h);
+        if !roots_at_most(
+            &norm_f.value(),
+            &norm_r.value(),
+            &norm_h,
+            &self.params.bounds().quad,
+        ) {
             return Err(failed(Check::InnerNorm));
         }
 
-        // 3. s = D t-hat - B_u u-hat mod q_o, and the norm of (s, t-hat).
+        // 3. s = D t-hat - B_u u-hat mod q_o, and the norms of s and t-hat sum to at most
+        // B-bar_o (line 8).
         let ring_qo = &self.setup.ring_qo;
         let t_qo = proof
             .t_hat
@@ -182,12 +207,16 @@ impl JindoPcs {
             }
             *sj = ring_qo.sub(sj, &ring_qo.scale(&u, bu));
         }
-        let mut norm = SumSq::default();
+        let mut norm_t = SumSq::default();
         for x in &proof.t_hat {
-            norm.add_i128(x);
+            norm_t.add_i128(x);
         }
-        let quad_o = &self.params.bounds().quad_o;
-        if ring_qo.norm2_sq_all(&s) + norm.value() > quad_o * quad_o {
+        if !roots_at_most(
+            &ring_qo.norm2_sq_all(&s),
+            &norm_t.value(),
+            &BigUint::zero(),
+            &self.params.bounds().quad_o,
+        ) {
             return Err(failed(Check::OuterNorm));
         }
 
@@ -244,10 +273,14 @@ impl JindoPcs {
 mod tests {
     //! The checks on an honest proof with its own challenges, each changed so that one check
     //! fails: line 9 is checked over the integers (a change of $\mathbf z$ by a multiple of $q$
-    //! keeps it modulo $q$ but is rejected), line 10 rejects a changed mask evaluation, and the
-    //! norms reject a changed response.
+    //! keeps it modulo $q$ but is rejected), line 10 rejects a changed mask evaluation, the norms
+    //! reject a changed response, and line 7 bounds the sum of the norms, not the norm of the
+    //! concatenation.
     use super::*;
+    use crate::arith::lift_i128;
     use crate::params::{JindoParams, tests::toy};
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha20Rng;
 
     fn honest() -> (JindoPcs, Vec<Commitment>, Vec<Fp>, Vec<Fp>, Proof) {
         let pcs =
@@ -258,7 +291,8 @@ mod tests {
         let mut commitments = Vec::new();
         for i in 0..2u64 {
             let coeffs: Vec<Fp> = (0..n as u64).map(|j| field.from_u64(j * j + i)).collect();
-            let (c, o) = pcs.commit(&coeffs, &[i as u8 + 2; 32]).unwrap();
+            let mut rng = ChaCha20Rng::seed_from_u64(i + 2);
+            let (c, o) = pcs.commit(&coeffs, &mut rng).unwrap();
             commitments.push(c);
             openings.push(o);
         }
@@ -266,8 +300,134 @@ mod tests {
             .map(|j| field.from_u64(3 * j + 5))
             .collect();
         let refs: Vec<&crate::pcs::Opening> = openings.iter().collect();
-        let (values, proof) = pcs.prove(&refs, &point, &[0; 32], &[9; 32]).unwrap();
+        let mut rng = ChaCha20Rng::seed_from_u64(9);
+        let (values, proof) = pcs.prove(&refs, &point, &[0; 32], &mut rng).unwrap();
         (pcs, commitments, point, values, proof)
+    }
+
+    /// The squared norm of integer ring elements.
+    fn norm_sq(x: &[Vec<i128>]) -> BigUint {
+        let mut s = SumSq::default();
+        for e in x {
+            s.add_i128(e);
+        }
+        s.value()
+    }
+
+    /// Line 7 bounds $\lVert \mathbf f^* \rVert_2 + \lVert \mathbf r \rVert_2 + \lVert \mathbf h
+    /// \rVert_2$, as the paper's Fig. 7, not $\lVert (\mathbf f^*, \mathbf r, \mathbf h) \rVert_2$.
+    /// A change $\delta$ of the identity block $\mathbf r_2$ of $\mathbf r$ moves $\mathbf h$ by
+    /// $\delta$, so a prover can split $\mathbf h_0 = \mathbf A \mathbf f^* + \mathbf B' \mathbf
+    /// r_1 - B_t \hat{\mathbf T} \mathbf c$ between them: with $\mathbf r_2 = -\lfloor \mathbf h_0
+    /// / 2 \rfloor$, a bound on the concatenation would let $\lVert \mathbf h_0 \rVert_2$, which
+    /// the Module-SIS argument of binding sees, reach $\sqrt 2 \bar B$. Here the honest proof's
+    /// $\mathbf r_2$ becomes $\mathbf y - \lfloor \mathbf h_0 / 2 \rfloor$ for $\mathbf y$ of
+    /// coefficients $\pm t$ with $2 t \sqrt{\mu d}$ a little above $\bar B$: the concatenation
+    /// stays within $\bar B$, the sum does not, and the verifier rejects.
+    #[test]
+    fn line_7_bounds_the_sum_of_the_norms() {
+        let (pcs, commitments, point, values, proof) = honest();
+        let coins = pcs
+            .coins(&commitments, &point, &values, &proof, &[0; 32])
+            .unwrap();
+        let ring = &pcs.setup.ring_q;
+        let c = pcs.params().choices();
+        let (nu, mu, d) = (c.nu, c.mu, c.d);
+        let quad = &pcs.params().bounds().quad;
+        let lift = |h: &[Poly]| -> Vec<Vec<i128>> {
+            h.iter().map(|x| lift_i128(ring, x).unwrap()).collect()
+        };
+        let h = lift(&pcs.residual(&proof, &coins.challenges).unwrap());
+        let h0: Vec<Vec<i128>> = h
+            .iter()
+            .zip(&proof.r[nu..])
+            .map(|(h, r2)| h.iter().zip(r2).map(|(a, b)| a - b).collect())
+            .collect();
+        let root = BigUint::from(mu * d).sqrt();
+        let t = i128::try_from(quad / (2u32 * &root) + 2u32).unwrap();
+        let mut attacked = proof.clone();
+        for (j, r2) in attacked.r[nu..].iter_mut().enumerate() {
+            for (i, x) in r2.iter_mut().enumerate() {
+                let y = if (i + j) % 2 == 0 { t } else { -t };
+                *x = y - h0[j][i].div_euclid(2);
+            }
+        }
+        // h moves by the change of r_2.
+        let h1 = lift(&pcs.residual(&attacked, &coins.challenges).unwrap());
+        for ((h1, h0), r2) in h1.iter().zip(&h0).zip(&attacked.r[nu..]) {
+            for ((a, b), e) in h1.iter().zip(h0).zip(r2) {
+                assert_eq!(*a, b + e);
+            }
+        }
+        assert!(
+            attacked
+                .r
+                .iter()
+                .flatten()
+                .all(|x| x.unsigned_abs() <= pcs.params().ranges().r)
+        );
+        let (f, r, h1) = (norm_sq(&attacked.f), norm_sq(&attacked.r), norm_sq(&h1));
+        // The concatenation is within the bound, the sum is not.
+        assert!(&f + &r + &h1 <= quad * quad);
+        assert!(!roots_at_most(&f, &r, &h1, quad));
+        let check = |p: &Proof| pcs.checks(&commitments, &point, &values, p, &coins);
+        assert_eq!(check(&attacked), Err(VerifyError::Check(Check::InnerNorm)));
+        assert_eq!(
+            pcs.verify(&commitments, &point, &values, &attacked, &[0; 32]),
+            Err(VerifyError::Check(Check::InnerNorm))
+        );
+    }
+
+    /// Two evaluations of one commitment whose points have the same $\mathbf w_0$, here one point
+    /// under two contexts and so two $x^*$, reveal the blinding $\sum_k w_{0,k} g_{i,k,\cdot}$ and
+    /// with it $\mathrm{Dcd}(\hat y_i)$, which the coefficients determine beyond the value
+    /// (`crate::pcs`, "Limits"). Under one context a second proof draws the same $x^*$ and shows the
+    /// same sub-evaluations, so it reveals nothing new there.
+    #[test]
+    fn evaluations_with_one_w0_reveal_the_sub_evaluations() {
+        let pcs =
+            JindoPcs::new(JindoParams::new(toy(4294967276, 8, 1)).unwrap(), &[1; 32]).unwrap();
+        let field = pcs.field().clone();
+        let n = pcs.params().len();
+        let coeffs: Vec<Fp> = (0..n as u64).map(|j| field.from_u64(7 * j + 1)).collect();
+        let (commitment, opening) = pcs
+            .commit(&coeffs, &mut ChaCha20Rng::seed_from_u64(20))
+            .unwrap();
+        let point: Vec<Fp> = (0..pcs.params().vars() as u64)
+            .map(|j| field.from_u64(j + 11))
+            .collect();
+        let commitments = [commitment];
+        let prove = |context: &[u8; 32], seed: u64| {
+            let mut rng = ChaCha20Rng::seed_from_u64(seed);
+            let (values, proof) = pcs.prove(&[&opening], &point, context, &mut rng).unwrap();
+            let coins = pcs
+                .coins(&commitments, &point, &values, &proof, context)
+                .unwrap();
+            (proof, coins.x_star)
+        };
+        let (p1, x1) = prove(&[0; 32], 21);
+        let (p2, x2) = prove(&[0; 32], 22);
+        assert_ne!(p1, p2);
+        assert_eq!(x1, x2);
+        assert_eq!(p1.sub_evaluations, p2.sub_evaluations);
+        let (p3, x3) = prove(&[1; 32], 23);
+        assert_ne!(x1, x3);
+        let v = pcs.vectors(&point).unwrap();
+        let (m0, m1, n0) = pcs.shape3();
+        let size = m1 * n0 * pcs.params().slots();
+        let inv = field.inv(&field.sub(&x1, &x3)).unwrap();
+        for i in 0..m0 {
+            let expected = pcs.row_sums(&coeffs[i * size..(i + 1) * size], &v);
+            let recovered: Vec<Fp> = p1.sub_evaluations[i]
+                .iter()
+                .zip(&p3.sub_evaluations[i])
+                .map(|(y1, y3)| {
+                    let blinding = field.mul(&field.sub(y1, y3), &inv);
+                    field.sub(y1, &field.mul(&x1, &blinding))
+                })
+                .collect();
+            assert_eq!(recovered, expected);
+        }
     }
 
     #[test]
@@ -333,8 +493,8 @@ mod tests {
         changed.r[0][5] -= 1;
         assert_eq!(check(&changed), Err(VerifyError::Check(Check::InnerNorm)));
         // The identity block r_2 of r (r = (r_1, r_2) for B = [B' | I]) enters h as it is: a
-        // change of r_2 moves h by as much and verifies while the norm stays within the bound
-        // (`crate::pcs`, "Limits"), a change of the size of the bound does not.
+        // change of r_2 moves h by as much and verifies while the sum of the norms stays within
+        // the bound (`crate::pcs`, "Limits"), a change of the size of the bound does not.
         let nu = pcs.params().choices().nu;
         let mut changed = proof.clone();
         changed.r[nu][5] -= 1;
