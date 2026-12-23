@@ -334,12 +334,23 @@ impl Zp {
     /// its value is below $p$. Elements of another field may fail this check, or pass it as some
     /// element of this one.
     pub(crate) fn is_valid(&self, a: &Fp) -> bool {
-        a.0[self.n..].iter().all(|x| *x == 0) && less(&a.0, &self.p, self.n)
+        a.0[self.n..].iter().fold(0, |acc, x| acc | x) == 0 && less(&a.0, &self.p, self.n)
     }
 
     /// $a + b$.
     pub fn add(&self, a: &Fp, b: &Fp) -> Fp {
-        let n = self.n;
+        match self.n {
+            2 => self.add_n(a, b, 2),
+            3 => self.add_n(a, b, 3),
+            4 => self.add_n(a, b, 4),
+            8 => self.add_n(a, b, 8),
+            n => self.add_n(a, b, n),
+        }
+    }
+
+    /// [`Zp::add`] on `n` limbs, inlined into each case of a constant `n`.
+    #[inline(always)]
+    fn add_n(&self, a: &Fp, b: &Fp, n: usize) -> Fp {
         let mut s = [0u64; MAX_LIMBS];
         let mut carry = false;
         for ((s, x), y) in s[..n].iter_mut().zip(&a.0[..n]).zip(&b.0[..n]) {
@@ -358,9 +369,21 @@ impl Zp {
 
     /// $a - b$.
     pub fn sub(&self, a: &Fp, b: &Fp) -> Fp {
+        match self.n {
+            2 => self.sub_n(a, b, 2),
+            3 => self.sub_n(a, b, 3),
+            4 => self.sub_n(a, b, 4),
+            8 => self.sub_n(a, b, 8),
+            n => self.sub_n(a, b, n),
+        }
+    }
+
+    /// [`Zp::sub`] on `n` limbs, inlined into each case of a constant `n`.
+    #[inline(always)]
+    fn sub_n(&self, a: &Fp, b: &Fp, n: usize) -> Fp {
         let mut d = a.0;
-        if sub_assign(&mut d, &b.0, self.n) {
-            add_assign(&mut d, &self.p, self.n);
+        if sub_assign(&mut d, &b.0, n) {
+            add_assign(&mut d, &self.p, n);
         }
         Fp(d)
     }
@@ -492,7 +515,18 @@ impl Zp {
     /// t_i (-p^{-1}) \bmod 2^{64}$ is added at that limb, which clears it, and the high $n$ limbs
     /// that remain hold $(x + M p)/R < 2p$, which one subtraction reduces.
     fn redc_wide(&self, x: &[u64]) -> Limbs {
-        let n = self.n;
+        match self.n {
+            2 => self.redc_n(x, 2),
+            3 => self.redc_n(x, 3),
+            4 => self.redc_n(x, 4),
+            8 => self.redc_n(x, 8),
+            n => self.redc_n(x, n),
+        }
+    }
+
+    /// [`Zp::redc_wide`] on `n` limbs, inlined into each case of a constant `n`.
+    #[inline(always)]
+    fn redc_n(&self, x: &[u64], n: usize) -> Limbs {
         debug_assert!(x.len() <= 2 * n);
         let p = &self.p;
         let mut t = [0u64; 2 * MAX_LIMBS + 1];
@@ -645,9 +679,21 @@ impl Zp {
     /// $m = t_0 (-p^{-1}) \bmod 2^{64}$, which clears the low limb, and shift one limb down. With
     /// $t < 2p$ before a step, $t + x y_i + m p < 2p + 2 \cdot 2^{64} p$, so $t < 2p$ after it,
     /// and one subtraction reduces the result.
-    #[allow(clippy::needless_range_loop)] // limb i of y and limb j of x, p and t together
     fn mont_mul(&self, x: &Limbs, y: &Limbs) -> Limbs {
-        let n = self.n;
+        match self.n {
+            2 => self.mont_mul_n(x, y, 2),
+            3 => self.mont_mul_n(x, y, 3),
+            4 => self.mont_mul_n(x, y, 4),
+            8 => self.mont_mul_n(x, y, 8),
+            n => self.mont_mul_n(x, y, n),
+        }
+    }
+
+    /// [`Zp::mont_mul`] on `n` limbs, inlined into each case of a constant `n`, whose loops the
+    /// compiler then unrolls.
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)] // limb i of y and limb j of x, p and t together
+    fn mont_mul_n(&self, x: &Limbs, y: &Limbs, n: usize) -> Limbs {
         let p = &self.p;
         let mut t = [0u64; MAX_LIMBS + 2];
         for i in 0..n {
@@ -683,6 +729,7 @@ impl Zp {
 }
 
 /// Whether $x < y$ on the first `n` limbs.
+#[inline(always)]
 fn less(x: &Limbs, y: &Limbs, n: usize) -> bool {
     for (a, b) in x[..n].iter().zip(&y[..n]).rev() {
         if a != b {
@@ -693,6 +740,7 @@ fn less(x: &Limbs, y: &Limbs, n: usize) -> bool {
 }
 
 /// $x \leftarrow x - y$ on the first `n` limbs, wrapping, returning the borrow out.
+#[inline(always)]
 fn sub_assign(x: &mut Limbs, y: &Limbs, n: usize) -> bool {
     let mut borrow = false;
     for (a, b) in x[..n].iter_mut().zip(&y[..n]) {
@@ -705,6 +753,7 @@ fn sub_assign(x: &mut Limbs, y: &Limbs, n: usize) -> bool {
 }
 
 /// $x \leftarrow x + y$ on the first `n` limbs, wrapping.
+#[inline(always)]
 fn add_assign(x: &mut Limbs, y: &Limbs, n: usize) {
     let mut carry = false;
     for (a, b) in x[..n].iter_mut().zip(&y[..n]) {

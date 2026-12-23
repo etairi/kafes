@@ -792,3 +792,53 @@ proptest! {
         prop_assert_eq!(ring.from_bigint(&lifted).unwrap(), a);
     }
 }
+
+/// The three sums of `split_sums` give the sums of products in 128 bits, for every choice of
+/// vector instructions, at the largest residues below $2^{54}$ and the most pairs of one call
+/// (where the middle sum comes closest to $2^{64}$), and at random ones.
+#[test]
+fn split_sums_are_the_sums_of_products_for_every_kernel() {
+    let mut rng = ChaCha20Rng::seed_from_u64(31);
+    let top = (1u64 << SPLIT_BITS) - 1;
+    for d in [1usize, 7, 64, 512] {
+        for count in [1usize, 2, 69, SPLIT_TERMS] {
+            for round in 0..3 {
+                let entry = |rng: &mut ChaCha20Rng| -> Vec<u64> {
+                    (0..d)
+                        .map(|_| match round {
+                            0 => top,
+                            1 => rng.next_u64() >> 10,
+                            _ => [0, 1, top, top - 1, 1 << 27, (1 << 27) - 1]
+                                [rng.next_u64() as usize % 6],
+                        })
+                        .collect()
+                };
+                let xs: Vec<Vec<u64>> = (0..count).map(|_| entry(&mut rng)).collect();
+                let ys: Vec<Vec<u64>> = (0..count).map(|_| entry(&mut rng)).collect();
+                let pairs: Vec<(&[u64], &[u64])> = xs
+                    .iter()
+                    .zip(&ys)
+                    .map(|(x, y)| (x.as_slice(), y.as_slice()))
+                    .collect();
+                let expected: Vec<u128> = (0..d)
+                    .map(|t| {
+                        xs.iter()
+                            .zip(&ys)
+                            .map(|(x, y)| u128::from(x[t]) * u128::from(y[t]))
+                            .sum()
+                    })
+                    .collect();
+                for kernels in kafes_simd::vectorize_choices() {
+                    let mut acc = Scratch::new(d);
+                    let (low, middle, high) = split_sums_with(kernels, &pairs, &mut acc);
+                    for t in 0..d {
+                        let sum = (u128::from(high[t]) << (2 * HALF_BITS))
+                            + (u128::from(middle[t]) << HALF_BITS)
+                            + u128::from(low[t]);
+                        assert_eq!(sum, expected[t], "d {d}, {count} pairs, round {round}");
+                    }
+                }
+            }
+        }
+    }
+}

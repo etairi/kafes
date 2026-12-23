@@ -37,6 +37,8 @@ parallel = ["kafes-math/parallel"]
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
+# The vector instructions of the products' loops, chosen at run time (`kafes_simd::vectorize`).
+kafes-simd.workspace = true
 kafes-transcript.workspace = true
 # The exact arithmetic at the boundaries: the modulus of the field, the centered lifts and the
 # norms of the ring, and the exact products.

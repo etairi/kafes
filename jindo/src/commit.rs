@@ -1,7 +1,7 @@
 //! The commitment ([`JindoPcs::commit`]) and the relaxed opening of honest commitments
 //! ([`JindoPcs::open`]), the paper's Fig. 3 (`crate::pcs`, "Commitment").
 
-use crate::arith::{SumSq, lift_i128, roots_at_most};
+use crate::arith::{SumSq, roots_at_most};
 use crate::error::{Error, Result};
 use crate::pcs::{Commitment, DOMAIN_COMMIT_BLINDERS, DOMAIN_COMMIT_RANDOMNESS, JindoPcs, Opening};
 use crate::rns::Poly;
@@ -54,25 +54,31 @@ impl JindoPcs {
             .collect()
     }
 
-    /// $\lfloor (\mathbf A \mathbf f + \mathbf B \mathbf r) / B_t \rceil$ for a column, in the
-    /// basis of $q_o$.
-    pub(crate) fn inner_rounded(&self, f: &[Vec<i64>], r: &[Vec<i64>]) -> Result<Vec<Poly>> {
+    /// $\hat{\mathbf t} = \lfloor (\mathbf A \mathbf f + \mathbf B \mathbf r) / B_t \rceil$ for a
+    /// column, as integers: the rounding of the centered representatives modulo $q$, which $q_o >
+    /// 2 T_\infty$ makes their own centered representatives modulo $q_o$ (`crate::params`).
+    pub(crate) fn inner_rounded(&self, f: &[Vec<i64>], r: &[Vec<i64>]) -> Result<Vec<Vec<i128>>> {
         let ring = &self.setup.ring_q;
         let f: Vec<Poly> = f.iter().map(|x| ring.from_i64(x)).collect::<Result<_>>()?;
         let r: Vec<Poly> = r.iter().map(|x| ring.from_i64(x)).collect::<Result<_>>()?;
         self.setup
             .inner(&f, &r)?
             .iter()
-            .map(|t| ring.round_pow2(t, self.params.choices().log_bt, &self.setup.ring_qo))
+            .map(|t| ring.round_pow2_ints(t, self.params.choices().log_bt))
             .collect()
     }
 
-    /// $\lfloor \mathbf D \hat{\mathbf t} / B_u \rceil$ for $\hat{\mathbf t}$ in the basis of $q_o$.
-    pub(crate) fn outer_rounded(&self, t_hat: &[Poly]) -> Result<Vec<Poly>> {
+    /// $\hat{\mathbf u} = \lfloor \mathbf D \hat{\mathbf t} / B_u \rceil$ for the integers
+    /// $\hat{\mathbf t}$, with $\mathbf D \hat{\mathbf t}$ modulo $q_o$, as integers.
+    pub(crate) fn outer_rounded(&self, t_hat: &[Vec<i128>]) -> Result<Vec<Vec<i128>>> {
         let ring = &self.setup.ring_qo;
-        ring.mat_vec(&self.setup.d, t_hat)?
+        let t: Vec<Poly> = t_hat
             .iter()
-            .map(|u| ring.round_pow2(u, self.params.choices().log_bu, ring))
+            .map(|x| ring.from_i128(x))
+            .collect::<Result<_>>()?;
+        ring.mat_vec(&self.setup.d, &t)?
+            .iter()
+            .map(|u| ring.round_pow2_ints(u, self.params.choices().log_bu))
             .collect()
     }
 
@@ -97,18 +103,11 @@ impl JindoPcs {
             t_hat.extend(self.inner_rounded(column, &r[k * width..(k + 1) * width])?);
         }
         let u_hat = self.outer_rounded(&t_hat)?;
-        let ring = &self.setup.ring_qo;
         Ok(Sub {
             blinders,
             r,
-            t_hat: t_hat
-                .iter()
-                .map(|t| lift_i128(ring, t))
-                .collect::<Result<_>>()?,
-            u_hat: u_hat
-                .iter()
-                .map(|u| lift_i128(ring, u))
-                .collect::<Result<_>>()?,
+            t_hat,
+            u_hat,
         })
     }
 

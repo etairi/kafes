@@ -179,34 +179,37 @@ impl Prime {
     }
 
     /// $\mathrm{out}_t = 2^{-64} \sum_j x_{j,t} y_{j,t} \bmod p$ for the pairs of residues
-    /// $(x_j, y_j)$ (each below $p$), with `acc` as scratch: the products are summed in 128 bits,
-    /// [`Prime::lazy`](Prime) at a time, and each sum is reduced once, by Montgomery's reduction
-    /// (a sum below $p 2^{64}$). For a prepared $x_j$, in Montgomery's form, the result is $\sum_j
-    /// x_j y_j \bmod p$ itself, the sum of the Montgomery products of the pairs.
-    fn sum_products<'a>(
-        &self,
-        pairs: impl IntoIterator<Item = (&'a [u64], &'a [u64])>,
-        out: &mut [u64],
-        acc: &mut [u128],
-    ) {
+    /// $(x_j, y_j)$ (each below $p$), with `acc` as scratch: each sum is reduced once, by
+    /// Montgomery's reduction of a sum below $p 2^{64}$. For a prepared $x_j$, in Montgomery's
+    /// form, the result is $\sum_j x_j y_j \bmod p$ itself, the sum of the Montgomery products of
+    /// the pairs. Primes below $2^{54}$ take [`split_sums`] for up to [`SPLIT_TERMS`] pairs at a
+    /// time, the others sums in 128 bits, `lazy` products at a time.
+    fn sum_products(&self, pairs: &[(&[u64], &[u64])], out: &mut [u64], acc: &mut Scratch) {
         out.fill(0);
-        acc.fill(0);
-        let mut pending = 0;
-        for (x, y) in pairs {
-            for ((a, x), y) in acc.iter_mut().zip(x).zip(y) {
-                *a += u128::from(*x) * u128::from(*y);
-            }
-            pending += 1;
-            if pending == self.lazy {
-                for (o, a) in out.iter_mut().zip(acc.iter_mut()) {
-                    *o = self.add(*o, self.redc(*a));
-                    *a = 0;
+        if self.p < 1 << SPLIT_BITS {
+            for chunk in pairs.chunks(SPLIT_TERMS) {
+                split_sums(chunk, acc);
+                for ((o, a0), (a1, a2)) in out
+                    .iter_mut()
+                    .zip(&acc.low)
+                    .zip(acc.middle.iter().zip(&acc.high))
+                {
+                    let sum = (u128::from(*a2) << (2 * HALF_BITS))
+                        + (u128::from(*a1) << HALF_BITS)
+                        + u128::from(*a0);
+                    *o = self.add(*o, self.redc(sum));
                 }
-                pending = 0;
             }
+            return;
         }
-        if pending > 0 {
-            for (o, a) in out.iter_mut().zip(acc.iter()) {
+        for chunk in pairs.chunks(self.lazy) {
+            acc.wide.fill(0);
+            for (x, y) in chunk {
+                for ((a, x), y) in acc.wide.iter_mut().zip(x.iter()).zip(y.iter()) {
+                    *a += u128::from(*x) * u128::from(*y);
+                }
+            }
+            for (o, a) in out.iter_mut().zip(&acc.wide) {
                 *o = self.add(*o, self.redc(*a));
             }
         }
@@ -229,6 +232,96 @@ pub(crate) fn root_of_unity(p: u64, d: usize) -> u64 {
         .find(|x| word::pow_mod(*x, (p - 1) / 2, p) == p - 1)
         .expect("an odd prime has a quadratic non-residue");
     word::pow_mod(x, (p - 1) / (2 * d as u64), p)
+}
+
+/// The bits of the halves of residues in [`split_sums`]: residues below $2^{54}$ split into two
+/// halves below $2^{27}$, whose products are below $2^{54}$.
+const HALF_BITS: u32 = 27;
+
+/// The primes whose sums of products take [`split_sums`]: below $2^{54}$.
+const SPLIT_BITS: u32 = 2 * HALF_BITS;
+
+/// The most pairs of one call of [`split_sums`]: the middle sum of $2 \cdot 256$ products below
+/// $2^{54}$ stays below $2^{63}$, and the whole sum, below $256 p^2$, below $p 2^{64}$ for a
+/// Montgomery reduction.
+const SPLIT_TERMS: usize = 256;
+
+/// The scratch of [`Prime::sum_products`]: the three sums of [`split_sums`] and the sums in 128
+/// bits, one entry per coefficient.
+pub(crate) struct Scratch {
+    low: Vec<u64>,
+    middle: Vec<u64>,
+    high: Vec<u64>,
+    wide: Vec<u128>,
+}
+
+impl Scratch {
+    /// The scratch of degree $d$.
+    pub(crate) fn new(d: usize) -> Self {
+        Self {
+            low: vec![0; d],
+            middle: vec![0; d],
+            high: vec![0; d],
+            wide: vec![0; d],
+        }
+    }
+}
+
+/// $\sum_j x_{j,t} y_{j,t}$ for every $t$, for at most [`SPLIT_TERMS`] pairs of residues below
+/// $2^{54}$, as three sums of 64 bits: with $x = x_1 2^{27} + x_0$ and $y = y_1 2^{27} + y_0$, the
+/// halves below $2^{27}$, `low` gets $\sum x_0 y_0$, `middle` $\sum (x_1 y_0 + x_0 y_1)$ and `high`
+/// $\sum x_1 y_1$, so that the sum is $2^{54} \mathit{high} + 2^{27} \mathit{middle} +
+/// \mathit{low}$. Products of factors below $2^{32}$ are the unsigned multiplications of 32-bit
+/// lanes into 64 bits of the vector instructions (`vpmuludq`, `umull`), so the loop vectorizes,
+/// and it runs in [`kafes_simd::vectorize`], compiled for AVX2 or AVX-512 where the processor
+/// has them. The sums are exact integers, the same for every choice.
+fn split_sums(pairs: &[(&[u64], &[u64])], acc: &mut Scratch) {
+    kafes_simd::vectorize(SplitSums { pairs, acc });
+}
+
+/// [`split_sums`] with the given kernels, for the tests.
+#[cfg(test)]
+pub(crate) fn split_sums_with(
+    kernels: kafes_simd::Kernels,
+    pairs: &[(&[u64], &[u64])],
+    acc: &mut Scratch,
+) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
+    kafes_simd::vectorize_with(kernels, SplitSums { pairs, acc });
+    (acc.low.clone(), acc.middle.clone(), acc.high.clone())
+}
+
+/// The loops of [`split_sums`] as a computation of [`kafes_simd::vectorize`]: plain loops, which
+/// are compiled with the chosen instructions (a closure given to an iterator adapter would not be).
+struct SplitSums<'a, 'b> {
+    pairs: &'a [(&'a [u64], &'a [u64])],
+    acc: &'b mut Scratch,
+}
+
+impl kafes_simd::Vectorize for SplitSums<'_, '_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        const MASK: u64 = (1 << HALF_BITS) - 1;
+        let Scratch {
+            low, middle, high, ..
+        } = self.acc;
+        low.fill(0);
+        middle.fill(0);
+        high.fill(0);
+        for (x, y) in self.pairs {
+            let n = low.len().min(x.len()).min(y.len());
+            let (low, middle, high) = (&mut low[..n], &mut middle[..n], &mut high[..n]);
+            let (x, y) = (&x[..n], &y[..n]);
+            for t in 0..n {
+                let (x0, x1) = (x[t] & MASK, (x[t] >> HALF_BITS) & MASK);
+                let (y0, y1) = (y[t] & MASK, (y[t] >> HALF_BITS) & MASK);
+                low[t] += x0 * y0;
+                middle[t] += x1 * y0 + x0 * y1;
+                high[t] += x1 * y1;
+            }
+        }
+    }
 }
 
 /// The $\mathrm{count}$ largest primes $p < 2^{\mathrm{bits}}$ with $p \equiv 1 \pmod{2d}$, in
@@ -366,6 +459,9 @@ pub(crate) struct Ring {
     prefix_wrap: Vec<u64>,
     /// $Q \bmod 2^{64}$.
     modulus_wrap: u64,
+    /// $Q$ and $\lfloor Q/2 \rfloor$ in 128 bits, for bases of one or two primes ($Q < 2^{124}$):
+    /// the lifts of [`Ring::lift_i128`] in words.
+    small: Option<(u128, u128)>,
     modulus: BigUint,
 }
 
@@ -436,6 +532,12 @@ impl Ring {
         let modulus = primes
             .iter()
             .fold(BigUint::one(), |acc, prime| acc * prime.p);
+        let small = (primes.len() <= 2).then(|| {
+            let q = primes
+                .iter()
+                .fold(1u128, |acc, prime| acc * u128::from(prime.p));
+            (q, q / 2)
+        });
         Ok(Self {
             d,
             primes,
@@ -444,6 +546,7 @@ impl Ring {
             half,
             prefix_wrap,
             modulus_wrap: wrap,
+            small,
             modulus,
         })
     }
@@ -626,9 +729,24 @@ impl Ring {
     /// [`Error::Shape`] unless there are $d$ coefficients.
     pub(crate) fn from_i64(&self, a: &[i64]) -> Result<Poly> {
         self.check_len(a.len())?;
-        Ok(Poly {
-            data: self.build(|prime, t| prime.reduce_i64(a[t])),
-        })
+        let d = self.d;
+        let mut data = vec![0u64; self.primes.len() * d];
+        for (prime, out) in self.primes.iter().zip(data.chunks_exact_mut(d)) {
+            let p = prime.p;
+            if a.iter().all(|x| x.unsigned_abs() < p) {
+                // Coefficients below p in absolute value: x, or p + x for a negative x, in a loop
+                // that vectorizes.
+                for (o, x) in out.iter_mut().zip(a) {
+                    let m = x.unsigned_abs();
+                    *o = if *x < 0 { p - m } else { m };
+                }
+            } else {
+                for (o, x) in out.iter_mut().zip(a) {
+                    *o = prime.reduce_i64(*x);
+                }
+            }
+        }
+        Ok(Poly { data })
     }
 
     /// The element of non-negative coefficients (the encodings of [`crate::celpc`]).
@@ -729,8 +847,16 @@ impl Ring {
     /// # Panics
     /// Unless $a$ is an element of this ring.
     pub(crate) fn ntt(&self, a: &Poly) -> Eval {
+        self.ntt_owned(a.clone())
+    }
+
+    /// [`Ring::ntt`] in place.
+    ///
+    /// # Panics
+    /// Unless $a$ is an element of this ring.
+    pub(crate) fn ntt_owned(&self, a: Poly) -> Eval {
         self.check(&[&a.data]);
-        let mut data = a.data.clone();
+        let mut data = a.data;
         for (prime, chunk) in self.primes.iter().zip(data.chunks_exact_mut(self.d)) {
             prime.ntt.forward(chunk);
         }
@@ -849,14 +975,15 @@ impl Ring {
         let ys: Vec<Eval> = b.iter().map(|y| self.ntt(y)).collect();
         let d = self.d;
         let mut data = vec![0u64; self.primes.len() * d];
-        let mut acc = vec![0u128; d];
+        let mut acc = Scratch::new(d);
         for (l, (prime, out)) in self.primes.iter().zip(data.chunks_exact_mut(d)).enumerate() {
             let span = l * d..(l + 1) * d;
-            let pairs = xs
+            let pairs: Vec<(&[u64], &[u64])> = xs
                 .iter()
                 .zip(&ys)
-                .map(|(x, y)| (&x.data[span.clone()], &y.data[span.clone()]));
-            prime.sum_products(pairs, out, &mut acc);
+                .map(|(x, y)| (&x.data[span.clone()], &y.data[span.clone()]))
+                .collect();
+            prime.sum_products(&pairs, out, &mut acc);
             // Plain evaluations: the sums times 2^-64, brought back by a product by 2^64.
             for o in out.iter_mut() {
                 *o = prime.to_mont(*o);
@@ -876,13 +1003,14 @@ impl Ring {
             self.check(&[&a.data, &b.data]);
         }
         let mut data = vec![0u64; self.primes.len() * d];
-        let mut acc = vec![0u128; d];
+        let mut acc = Scratch::new(d);
         for (l, (prime, out)) in self.primes.iter().zip(data.chunks_exact_mut(d)).enumerate() {
             let span = l * d..(l + 1) * d;
-            let terms = pairs
+            let terms: Vec<(&[u64], &[u64])> = pairs
                 .iter()
-                .map(|(a, b)| (&a.data[span.clone()], &b.data[span.clone()]));
-            prime.sum_products(terms, out, &mut acc);
+                .map(|(a, b)| (&a.data[span.clone()], &b.data[span.clone()]))
+                .collect();
+            prime.sum_products(&terms, out, &mut acc);
         }
         self.intt_owned(Eval { data })
     }
@@ -984,20 +1112,24 @@ impl Ring {
             .map(|(_, v)| v.iter().map(|x| self.ntt(x)).collect())
             .collect();
         let d = self.d;
-        let mut acc = vec![0u128; d];
+        let mut acc = Scratch::new(d);
         let mut out = Vec::with_capacity(rows);
         for i in 0..rows {
             let mut data = vec![0u64; self.primes.len() * d];
             for (l, (prime, chunk)) in self.primes.iter().zip(data.chunks_exact_mut(d)).enumerate()
             {
                 let span = l * d..(l + 1) * d;
-                let pairs = terms.iter().zip(&evals).flat_map(|((m, _), v)| {
-                    m.entries[i * m.cols..(i + 1) * m.cols]
-                        .iter()
-                        .zip(v)
-                        .map(|(a, x)| (&a.data[span.clone()], &x.data[span.clone()]))
-                });
-                prime.sum_products(pairs, chunk, &mut acc);
+                let pairs: Vec<(&[u64], &[u64])> = terms
+                    .iter()
+                    .zip(&evals)
+                    .flat_map(|((m, _), v)| {
+                        m.entries[i * m.cols..(i + 1) * m.cols]
+                            .iter()
+                            .zip(v)
+                            .map(|(a, x)| (&a.data[span.clone()], &x.data[span.clone()]))
+                    })
+                    .collect();
+                prime.sum_products(&pairs, chunk, &mut acc);
             }
             out.push(self.intt_owned(Eval { data }));
         }
@@ -1136,10 +1268,39 @@ impl Ring {
     /// Unless $a$ is an element of this ring.
     pub(crate) fn lift_i128(&self, a: &Poly) -> Option<Vec<i128>> {
         self.check(&[&a.data]);
+        let d = self.d;
+        if let Some((q, half)) = self.small {
+            // Garner's digits in words: X = v_0 + p_0 v_1 with v_0 = r_0 and v_1 = (r_1 - v_0)
+            // p_0^-1 mod p_1, and the centered value X or X - Q.
+            let mut out = Vec::with_capacity(d);
+            let (low, high) = a.data.split_at(d);
+            if let [p0, p1] = &self.primes[..] {
+                let (m0, inv) = (self.prefix[1][0], self.inverse[1]);
+                for (r0, r1) in low.iter().zip(high) {
+                    let v1 = p1.mont_mul(p1.sub(*r1, p1.mont_mul(*r0, m0)), inv);
+                    let x = u128::from(*r0) + u128::from(p0.p) * u128::from(v1);
+                    out.push(if x > half {
+                        x as i128 - q as i128
+                    } else {
+                        x as i128
+                    });
+                }
+            } else {
+                for r in low {
+                    let x = u128::from(*r);
+                    out.push(if x > half {
+                        x as i128 - q as i128
+                    } else {
+                        x as i128
+                    });
+                }
+            }
+            return Some(out);
+        }
         let mut v = [0u64; MAX_PRIMES];
         let mut m = [0u64; MAG_LIMBS];
-        let mut out = Vec::with_capacity(self.d);
-        for t in 0..self.d {
+        let mut out = Vec::with_capacity(d);
+        for t in 0..d {
             let negative = self.digits(&a.data, t, &mut v);
             self.magnitude(&v, negative, &mut m);
             if m[2..].iter().any(|x| *x != 0) || m[1] >> 63 != 0 {
@@ -1165,6 +1326,13 @@ impl Ring {
     /// # Panics
     /// Unless the entries are elements of this ring.
     pub(crate) fn norm2_sq_all(&self, a: &[Poly]) -> BigUint {
+        if self.small.is_some() {
+            let mut sum = crate::arith::SumSq::default();
+            for x in a {
+                sum.add_i128(&self.lift_i128(x).expect("Q < 2^124"));
+            }
+            return sum.value();
+        }
         let mut acc = [0u64; ACC_LIMBS];
         let mut v = [0u64; MAX_PRIMES];
         let mut m = [0u64; MAG_LIMBS];
@@ -1261,6 +1429,40 @@ impl Ring {
             }
         }
         Ok(Poly { data })
+    }
+
+    /// $\lfloor x/2^k \rceil$ of the centered representative $x$ of each coefficient of $a$, as
+    /// integers, with the ties of [`Ring::round_pow2`] (down), for $0 \le k \le 63$: from the
+    /// lifts in `i128` when they fit, $(x - \rho)/2^k$ for the centered remainder $\rho$ of $x$
+    /// modulo $2^k$, else from [`Ring::round_pow2`] into this basis, lifted.
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] for $k > 63$, [`Error::Protocol`] if a rounded value leaves `i128`.
+    ///
+    /// # Panics
+    /// Unless $a$ is an element of this ring.
+    pub(crate) fn round_pow2_ints(&self, a: &Poly, k: u32) -> Result<Vec<i128>> {
+        if k > 63 {
+            return Err(Error::Parameter(format!(
+                "rounding divides by 2^k for k <= 63, not k = {k}"
+            )));
+        }
+        let Some(mut x) = self.lift_i128(a) else {
+            return self
+                .lift_i128(&self.round_pow2(a, k, self)?)
+                .ok_or_else(|| Error::Protocol("a rounded value leaves i128".into()));
+        };
+        if k > 0 {
+            let mask = (1i128 << k) - 1;
+            let half = 1i128 << (k - 1);
+            for v in x.iter_mut() {
+                // The remainder in [0, 2^k), then centered in (-2^(k-1), 2^(k-1)].
+                let r = *v & mask;
+                let rho = if r > half { r - (1i128 << k) } else { r };
+                *v = (*v - rho) >> k;
+            }
+        }
+        Ok(x)
     }
 
     /// The centered representative of each coefficient of $a$, written in the basis of `target`

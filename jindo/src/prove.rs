@@ -461,16 +461,7 @@ impl JindoPcs {
                 })
                 .collect::<Result<Vec<_>>>()?
                 .concat();
-            let u_mask = self.outer_rounded(&t_mask)?;
-            let ring_qo = &self.setup.ring_qo;
-            let mask_commitment = u_mask
-                .iter()
-                .map(|u| lift_i128(ring_qo, u))
-                .collect::<Result<Vec<_>>>()?;
-            let t_mask = t_mask
-                .iter()
-                .map(|t| lift_i128(ring_qo, t))
-                .collect::<Result<Vec<_>>>()?;
+            let mask_commitment = self.outer_rounded(&t_mask)?;
             // sum_k w0_k sum_j v1_j Dcd(mask entry (j, k)) = Dcd of sum_(k, j) w0_k v1_j (entry
             // (j, k)) with field coefficients, the decoding being linear.
             let columns: Vec<&[i64]> = mf.iter().map(Vec::as_slice).collect();
