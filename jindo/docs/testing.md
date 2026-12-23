@@ -5,15 +5,17 @@ Part of the documentation of kafes-jindo, whose
 
 ## What is tested
 
-The tests of the protocol run at toy parameters with no security level, of ring degree 64, with
+Most tests of the protocol run at toy parameters with no security level, of ring degree 64, with
 *q* and *q*<sub>*o*</sub> products of two NTT primes of 50 and 49 bits, *B*<sub>*t*</sub> =
 *B*<sub>*u*</sub> = 2<sup>40</sup>, challenges of weight 8, ln *M* = 1/4, 32 attempts and the least
 σ: a small shape (*m*<sub>0</sub> = *m*<sub>1</sub> = *n*<sub>0</sub> = 2, μ = κ = ν = 1, batches of
 up to 3) and one with several rows in every matrix (*m*<sub>0</sub> = 4, *m*<sub>1</sub> = 2,
 *n*<sub>0</sub> = 4, μ = 2, κ = 3, ν = 2, batches of up to 2). Their fields are of 128 bits (*b* =
 4294967244, *k* = 4), of 256 bits (*b* = 4294967276, *k* = 8), and the reference implementation's
-field of 128 bits (*b* = 60256, *k* = 8). The prover's random source in the tests is ChaCha20
-seeded with fixed values, so that the tests repeat.
+field of 128 bits (*b* = 60256, *k* = 8). The levels and the parameter sets of
+`JindoParams::preset` have tests of their own, and proofs at the sets of 2<sup>16</sup>
+coefficients. The prover's random source in the tests is ChaCha20 seeded with fixed values, so that
+the tests repeat.
 
 * **The field** (unit tests of `src/zp`): the arithmetic against num-bigint modulo *p* at twelve
   fields of 128 to 1024 bits with *k* = 2 to 32, at random elements and at the edges (0, 1, 2,
@@ -52,8 +54,22 @@ seeded with fixed values, so that the tests repeat.
   the bounds against their formulas in floating point, the least σ, the bound of the restart's
   hiding error against its formula (21 bits for the small set, whose exact error is
   2<sup>−22.3</sup>, and at most the formula and within 3 bits of it at seven shapes), the
-  canonical bytes
-  and the digest, and the stub of the rule.
+  canonical bytes and the digest.
+* **Levels and parameter sets** (`src/security/tests.rs`): every set of `JindoParams::preset`
+  passes `JindoParams::new` and its level, and its commitment and proof sizes, its two Module-SIS
+  bounds (exact integers), the whole bits of its knowledge error, of its statistical errors of
+  hiding and of the restart, its σ (the least for ln *M* = 449/512) and its attempts are those
+  that `tools/params.py` computes with its own copy of the crate's formulas, in Python's exact
+  integers and fractions. One weight less leaves every set's knowledge error above
+  2<sup>−λ</sup>, so the weights are the least. One set exists for each field, size and level,
+  and the others are refused. The heuristic η, computed in rationals, against its formula in
+  floating point for *d* = 512 to 2048 and seven weights, even and odd, and against the paper's
+  η ≈ 2<sup>−126.6</sup> at weight 35, *d* = 1024. The exact comparison of a fraction with
+  2<sup>−β</sup> at its boundaries.
+* **The parameter sets' costs** (`tools/params.py --check`, not a Rust test): every Module-SIS and
+  Module-LWE instance of every set costed by the Lattice Estimator at its level, and every rank at
+  least the least that reaches it
+  ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md)).
 * **The verifier's checks** (unit tests of `src/verify.rs`), on an honest proof with its own
   challenges: each check fails on its own when one value changes (**z** moved by *q*, which keeps
   line 9 modulo *q* but not over the integers, among them), a proof whose (**f**<sup>\*</sup>,
@@ -68,7 +84,9 @@ seeded with fixed values, so that the tests repeat.
   verify. Wrong values, points, commitments, orders, contexts, batch sizes, parameters and public
   matrices are rejected, and bad prover inputs are errors. Proofs are deterministic in a seeded
   source, and with the system's source (`rand::rng()`) commitments and proofs differ each time and
-  all verify. Rejected attempts restart, and with one attempt allowed some proofs fail.
+  all verify. Rejected attempts restart, and with one attempt allowed some proofs fail. At the
+  set of 100 bits with 2<sup>16</sup> coefficients of the field of 128 bits with *k* = 4, a proof
+  verifies, the commitment opens and the encodings have the lengths of the parameters.
 * **Tampering** (`tests/tamper.rs`), at both fields of the shape with several rows and a batch of
   two: every integer part of a proof changed at nine places by up to six amounts, every field
   element,
@@ -87,8 +105,9 @@ seeded with fixed values, so that the tests repeat.
   source.
   These are regression values of this implementation, not independent known answers.
 * **Ignored tests**, run with `--ignored`: the mean number of attempts against *M* over 400
-  proofs, and a shape of the paper's size (*d* = 1024, *N* = 2<sup>14</sup>, μ = ν = 4, κ = 3,
-  *w* = 35, a batch of two), whose proofs verify and whose commitments open.
+  proofs, a shape of the paper's size (*d* = 1024, *N* = 2<sup>14</sup>, μ = ν = 4, κ = 3, *w* =
+  35, a batch of two), whose proofs verify and whose commitments open, and proofs at the other five
+  sets of 2<sup>16</sup> coefficients (every field and level).
 * The examples of the README and of the crate documentation, as doctests.
 * **Without the feature `parallel`** (`cargo test -p kafes-jindo --no-default-features`): the same
   tests on the calling thread, the pinned outputs included.
@@ -100,7 +119,11 @@ seeded with fixed values, so that the tests repeat.
   the system's randomness, and its transcript and its expansion of the matrices differ from this
   crate's by design.
 - No statistical test of the simulator of the paper's Theorem 7 against real transcripts.
-- No parameters at a security level, since there are none yet.
+- No proofs at the parameter sets of more than 2<sup>16</sup> coefficients in the tests: the
+  benchmarks (`benches/jindo.rs`) prove and verify at 2<sup>18</sup> and 2<sup>20</sup>.
+- The costs of the sets' instances are the Lattice Estimator's, which the crate does not carry:
+  the tests check the sets against the numbers of `tools/params.py`, and `--check` against the
+  estimator's outputs in `tools/`.
 
 ## Running the tests
 

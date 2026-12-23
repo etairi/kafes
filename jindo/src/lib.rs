@@ -25,15 +25,21 @@
 //!   [`JindoPcs::proof_to_bytes`]) and of the parameters ([`Choices::to_bytes`]).
 //! - **Parameters** ([`JindoParams`]) from explicit values, with every relation between them
 //!   checked and the bounds of the paper's theorems computed exactly.
+//! - **Security levels** of 128 bits ([`Security::bits128`], the default) and 100 bits
+//!   ([`Security::bits100`]): the parameter sets of [`JindoParams::preset`], for four fields of 128
+//!   to 512 bits ([`PresetField`]) and polynomials of $2^{16}$ to $2^{22}$ coefficients, one at a
+//!   time, whose Module-SIS and Module-LWE instances the Lattice Estimator costs at the level, with
+//!   the knowledge error and the statistical errors of hiding checked against $2^{-\lambda}$. The
+//!   challenge weights rest on a heuristic for the well-spreadness $\eta$ ([`security`]).
 //!
 //! The module [`pcs`] describes the protocol, the verifier's checks, the randomness, the
 //! statistical errors of hiding, the encodings, where this crate departs from the paper and from
 //! its reference implementation, and the limits: hiding for at most $n_0$ evaluations of a
 //! commitment, and proofs that anyone can re-randomize.
 //!
-//! **Not yet:** the security levels and the rule that derives parameters at a level
-//! ([`Security`], [`JindoParams::derive`]) are a stub until the Lattice Estimator's tables exist.
-//! Parameters built with [`JindoParams::new`] have no security level, only checked relations.
+//! Parameters built with [`JindoParams::new`] have no security level, only checked relations, and
+//! a batch of several polynomials at one point needs such parameters: the presets open one
+//! polynomial at a time.
 //!
 //! ## Example
 //!
@@ -93,6 +99,7 @@ pub mod error;
 pub mod fs;
 pub mod params;
 pub mod pcs;
+pub mod security;
 pub mod setup;
 
 mod arith;
@@ -115,8 +122,9 @@ mod word;
 mod zp;
 
 pub use error::{Check, Error, Result, VerifyError};
-pub use params::{Bounds, Choices, JindoParams, Ranges, Security};
+pub use params::{Bounds, Choices, JindoParams, Ranges};
 pub use pcs::{Commitment, JindoPcs, Opening, Proof, VERSION};
+pub use security::{PRESET_VARS, PresetField, Security};
 pub use zp::{Fp, Zp};
 
 // The README's example, compiled and run as a doctest.

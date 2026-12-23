@@ -2,7 +2,8 @@
 
 Part of the documentation of kafes-jindo, whose
 [README](https://github.com/etairi/kafes/blob/main/jindo/README.md) gives the overview. The crate
-has not been audited, and its parameters have no security level yet.
+has not been audited. Its security levels and parameter sets are in
+[docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md).
 
 ## What is guaranteed
 
@@ -27,13 +28,18 @@ paper"). The paper proves, for its interactive protocol:
 
 What this crate adds to that, and where it stops:
 
-- **No security level.** `JindoParams::new` checks every relation between explicit values,
-  among them that the Module-SIS bounds of the extracted relation (`Bounds::sis_inner`,
-  `Bounds::sis_outer`) lie below *q* and *q*<sub>*o*</sub>, without which nothing binds. It does not
-  check the hardness of Module-SIS and Module-LWE, the knowledge error or the statistical errors
-  of hiding against a level: the levels and the rule that derives parameters at one
-  (`Security`, `JindoParams::derive`) are a stub until the Lattice Estimator's tables exist
-  ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md)). The
+- **Security levels of 128 and 100 bits** for the sets of `JindoParams::preset`: four fields of
+  128 to 512 bits, polynomials of 2<sup>16</sup> to 2<sup>22</sup> coefficients, one at a time.
+  Their Module-SIS and Module-LWE instances were costed by the Lattice Estimator (commit 6876cd0,
+  core-SVP), each at its own modulus, bound and columns, and `JindoParams::preset` checks the
+  knowledge error and the statistical errors of hiding against 2<sup>−λ</sup>. The challenge
+  weights rest on a heuristic for η (assumption 4), and a batch of several polynomials at one
+  point needs parameters of its own
+  ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md)).
+- **No level for explicit parameters.** `JindoParams::new` checks every relation between explicit
+  values, among them that the Module-SIS bounds of the extracted relation (`Bounds::sis_inner`,
+  `Bounds::sis_outer`) lie below *q* and *q*<sub>*o*</sub>, without which nothing binds. It does
+  not check the hardness of Module-SIS and Module-LWE, which the crate cannot cost. The
   parameters of the tests and of the examples are toys.
 - **An exact verifier.** Line 9 of Fig. 7 holds exactly in *R*, as the extractor of Theorem 6
   needs, checked by an exact product in a basis of NTT primes above twice the bound of both sides,
@@ -44,12 +50,14 @@ What this crate adds to that, and where it stops:
   random oracle, every message absorbed before the challenge that follows it
   ([docs/encodings.md](https://github.com/etairi/kafes/blob/main/jindo/docs/encodings.md)). A
   prover may query the oracle many times and choose among the attempts of Π<sub>Agg</sub>, which
-  multiplies the knowledge error. Neither is counted here, and a level will have to.
+  multiplies the knowledge error. A level counts the attempts (*A* · 2*d*η for Π<sub>Agg</sub>)
+  and not the queries, as the levels of kafes-greyhound and kafes-hachi do not.
 - **Completeness.** Every proof that the honest prover returns verifies: every honest vector
   meets its bound, because an attempt whose mask has a column above its norm of Lemma 1 restarts,
   and the moduli keep the honest **h** and **s** from wrapping. The prover gives up after the
-  parameters' number of attempts *A*, each accepted with probability at least
-  (1 − 2<sup>−128</sup>)/*M*.
+  parameters' number of attempts *A*, each accepted with probability at least (1 − ε)/*M*, ε =
+  2*e*<sup>−98</sup> ("Hiding" below): with the presets it fails with probability below
+  2<sup>−187</sup>.
 - **Decoding.** Commitments and proofs decode only from their own encodings, and the verifier
   never panics on proof data. The property tests check this on random and changed inputs:
   evidence, not a proof.
@@ -84,9 +92,12 @@ It does not guarantee:
    Π<sub>Quad</sub> need the difference of two challenges invertible modulo *X*<sup>γ</sup> − *b*,
    which the paper ensures by the well-spreadness η of the challenge set (its Lemma 3 and Eq.
    (1)). The crate draws the challenges exactly uniform among the ternary elements of weight *w*,
-   the paper's set, but does not compute η. The paper estimates it by a heuristic, and 2*d*η is at
-   least 2*d*/*p*, so for *d* = 1024 a field of 128 bits cannot reach a knowledge error of
-   2<sup>−128</sup> with this extractor.
+   the paper's set. The paper evaluates η by a heuristic of Esgin, Steinfeld and Zhao that it does
+   not state, and the levels use a reconstruction of it (`JindoParams::knowledge_error_bits`), **a
+   heuristic, not a proof**, on which every challenge weight of the presets rests
+   ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md)). 2*d*η
+   is at least 2*d*/*p* for any challenge set, so a field of 128 bits cannot reach a knowledge
+   error of 2<sup>−128</sup> with this extractor.
 
 ## The norms of lines 7 and 8
 
@@ -111,7 +122,8 @@ the verifier rejects.
 
 ## Hiding
 
-**Commitments** hide under Module-LWE (assumption 2), at no level yet.
+**Commitments** hide under Module-LWE (assumption 2), which the presets' rank ν puts at their
+level.
 
 **Evaluation proofs.** The paper's Theorem 7 covers one evaluation of the interactive protocol
 with exact *D*<sub>σ</sub> masks, up to the 2<sup>−128</sup> of the rejection sampling. A proof of
@@ -122,8 +134,8 @@ rejection sampling's:
 |---|---|---|
 | the masks' sampler, kafes-sampling's `WideGaussian` | 2<sup>−186.5</sup> per coefficient, so *A*(*m*<sub>1</sub> + 1 + μ + ν)*n*<sub>0</sub>*d* · 2<sup>−186.5</sup> | kafes-sampling's documentation, computed in Sage against the exact distribution |
 | the restart of an attempt whose mask has a column above its norm of Lemma 1 | *A n*<sub>0</sub>\[(2/*e*)<sup>(*m*<sub>1</sub>+1)*d*/2</sup> + (2/*e*)<sup>(μ+ν)*d*/2</sup>\] | `JindoParams::restart_error_bits` |
-| the rejection sampling of Fig. 1, for the accepted aggregate | 2<sup>−128</sup> | Lyubashevsky, Nguyen and Plançon, ePrint 2022/284, Lemma 2.14, item 1 |
-| the index of the accepted attempt, which the proof carries | *A* · 2<sup>−128</sup> | each attempt is accepted with a probability between (1 − 2<sup>−128</sup>)/*M* and 1/*M*, whatever the secret |
+| the rejection sampling of Fig. 1, for the accepted aggregate | ε/*M*, ε = 2*e*<sup>−98</sup> ≈ 2<sup>−140.4</sup> | the proof of Lemma 2.14 of Lyubashevsky, Nguyen and Plançon, ePrint 2022/284 (below) |
+| the index of the accepted attempt, which the proof carries | *A*ε | each attempt is accepted with a probability between (1 − ε)/*M* and 1/*M*, whatever the secret |
 
 The restart is not in the paper. A column of *n* coefficients of *D*<sub>σ</sub> has a norm above
 σ√(2*n*) with probability below (2/*e*)<sup>*n*/2</sup> (the paper's Lemma 1, from Lyubashevsky,
@@ -132,14 +144,20 @@ same coins, a prover without the restart, as the paper's, gives the same proof u
 that it reaches draws such a mask, so the distance is at most the bound in the table.
 `JindoParams::restart_error_bits` gives a whole number of bits β with that bound at most
 2<sup>−β</sup>: 21 for the tests' smallest set (*d* = 64, *m*<sub>1</sub> = 2, μ = ν = 1,
-*n*<sub>0</sub> = 2, 32 attempts), whose exact error is 2<sup>−22.3</sup>, and more than 400 from
-*d* = 1024. A level will ask β ≥ λ, and the other errors at most 2<sup>−λ</sup> too: at λ = 128 the
-rejection sampling's 2<sup>−128</sup> and the attempts' *A* · 2<sup>−128</sup> need a wider margin
-than Lemma 2.14 gives.
+*n*<sub>0</sub> = 2, 32 attempts), whose exact error is 2<sup>−22.3</sup>, and more than 1200 in
+the presets.
 
-The paper's Lemma 2 states the rejection sampling's distance as 2<sup>−128</sup>/*M*, and the
-ePrint copy of Lyubashevsky, Nguyen and Plançon that it cites gives 2<sup>−128</sup>. The table
-takes the larger. The accounting of the table is ours, not the paper's.
+ε is the probability of the event that the rejection sampling's proof excludes. σ satisfies ln
+*M* ≥ 14*T*/σ + *T*<sup>2</sup>/(2σ<sup>2</sup>) for the bound *T* of the secret part **v**, so every
+mask **r** with ⟨**v**, **r**⟩ ≥ −14σ‖**v**‖ makes the ratio of the two distributions at most
+*M*, and Pr\[|⟨**v**, **r**⟩| > 14σ‖**v**‖\] ≤ 2*e*<sup>−98</sup> for **r** ← *D*<sub>σ</sub> (the
+tail bound and the general rejection sampling lemma of Lyubashevsky, EUROCRYPT 2012, Section 4).
+The paper's Lemma 2 states the distance as 2<sup>−128</sup>/*M* and the ePrint copy of
+Lyubashevsky, Nguyen and Plançon that it cites as 2<sup>−128</sup>: rounded statements of a proof
+that gives the smaller 2*e*<sup>−98</sup> for this tail parameter of 14. `JindoParams::hiding_error_bits` adds the table's errors exactly, with
+ε/*M* counted as ε, and a level asks the sum to be at most 2<sup>−λ</sup>: 2<sup>−132</sup> in
+every preset, mostly the (*A* + 1)ε of the rejection sampling and the index. The accounting of
+the table is ours, not the paper's.
 
 **Several evaluations of one commitment.** For each sub-polynomial *i* of a committed polynomial,
 an evaluation reveals Dcd(*ŷ*<sup>\*</sup><sub>*i*</sub>) = Dcd(*ŷ*<sub>*i*</sub>) +
@@ -228,6 +246,8 @@ the non-interactive transform.
 
 ## Input validation
 
+- `JindoParams::preset` refuses fields, sizes and levels without a set, and every set it returns
+  passes `JindoParams::new` and the checks of its level.
 - `JindoParams::new` refuses fields that are not prime or not of 128 to 1024 bits, ring degrees
   that are not powers of two from 64 to 4096 or that *k* does not divide, shapes and ranks out of
   their ranges, NTT primes that are not distinct primes ≡ 1 (mod 2*d*) below 2<sup>62</sup>, σ too

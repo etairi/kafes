@@ -1,10 +1,11 @@
 //! Completeness of [`JindoPcs`] at toy parameters (no security level) for fields of 128 and 256
 //! bits, for one and several polynomials at one point, with one and several rows in every
-//! matrix: the values are the polynomials' evaluations, the honest proofs verify, and the honest
-//! commitments open (the relaxed opening with $\mathbf c = 1$, $\alpha = 1$). Edge cases: the zero
-//! polynomial, coefficients and points of $p - 1$, points with zero coordinates, univariate
-//! points. Wrong values, points, commitments, contexts and parameters are rejected. Proofs are
-//! deterministic in a seeded random source and pinned, and differ with the system's.
+//! matrix, and at the presets of $2^{16}$ coefficients: the values are the polynomials'
+//! evaluations, the honest proofs verify, and the honest commitments open (the relaxed opening
+//! with $\mathbf c = 1$, $\alpha = 1$). Edge cases: the zero polynomial, coefficients and points
+//! of $p - 1$, points with zero coordinates, univariate points. Wrong values, points,
+//! commitments, contexts and parameters are rejected. Proofs are deterministic in a seeded random
+//! source and pinned, and differ with the system's.
 
 mod common;
 
@@ -508,5 +509,53 @@ fn a_shape_of_real_size_verifies() {
     );
     for ((c, o), coeffs) in h.commitments.iter().zip(&h.openings).zip(&h.coeffs) {
         assert!(h.pcs.open(c, coeffs, o).unwrap());
+    }
+}
+
+/// Commits, proves and verifies at a preset, and checks the sizes and the relaxed opening.
+fn preset_verifies(field: kafes_jindo::PresetField, vars: usize, level: kafes_jindo::Security) {
+    let params = JindoParams::preset(field, vars, level).unwrap();
+    let (com_len, proof_len) = (params.commitment_bytes(), params.proof_bytes(1));
+    let pcs = JindoPcs::new(params, &[0; 32]).unwrap();
+    let f = pcs.field().clone();
+    let coeffs = elements(&f, 160, vars as u64, pcs.params().len());
+    let point = elements(&f, 161, vars as u64, vars);
+    let h = Honest::with(pcs, vec![coeffs], point, 162);
+    assert_eq!(h.values[0], h.pcs.evaluate(&h.coeffs[0], &h.point).unwrap());
+    assert_eq!(h.verify(&h.proof), Ok(()), "{field:?} {vars} {level:?}");
+    assert!(
+        h.pcs
+            .open(&h.commitments[0], &h.coeffs[0], &h.openings[0])
+            .unwrap()
+    );
+    let com = h.pcs.commitment_to_bytes(&h.commitments[0]).unwrap();
+    let proof = h.pcs.proof_to_bytes(&h.proof).unwrap();
+    assert_eq!((com.len(), proof.len()), (com_len, proof_len));
+    assert_eq!(h.pcs.proof_from_bytes(&proof).unwrap(), h.proof);
+}
+
+/// The smallest preset at 100 bits: $2^{16}$ coefficients of the field of 128 bits with $k = 4$.
+#[test]
+fn a_preset_verifies() {
+    preset_verifies(
+        kafes_jindo::PresetField::P128K4,
+        16,
+        kafes_jindo::Security::bits100(),
+    );
+}
+
+/// Every field and level at $2^{16}$ coefficients.
+#[test]
+#[ignore = "five presets of 2^16 coefficients"]
+fn the_presets_of_16_variables_verify() {
+    use kafes_jindo::{PresetField, Security};
+    for (field, level) in [
+        (PresetField::P128K8, Security::bits100()),
+        (PresetField::P255K8, Security::bits100()),
+        (PresetField::P255K8, Security::bits128()),
+        (PresetField::P512K16, Security::bits100()),
+        (PresetField::P512K16, Security::bits128()),
+    ] {
+        preset_verifies(field, 16, level);
     }
 }

@@ -3,6 +3,8 @@
 docs-greyhound = ["rustdoc", "-p", "kafes-greyhound", "--lib", "--", "--html-in-header", "greyhound/docs/katex-header.html"]
 # The API documentation of kafes-hachi with KaTeX formulas, as on docs.rs.
 docs-hachi = ["rustdoc", "-p", "kafes-hachi", "--lib", "--", "--html-in-header", "hachi/docs/katex-header.html"]
+# The API documentation of kafes-jindo with KaTeX formulas, as on docs.rs.
+docs-jindo = ["rustdoc", "-p", "kafes-jindo", "--lib", "--", "--html-in-header", "jindo/docs/katex-header.html"]
 # The API documentation of kafes-math with KaTeX formulas, as on docs.rs.
 docs-math = ["rustdoc", "-p", "kafes-math", "--lib", "--", "--html-in-header", "math/docs/katex-header.html"]
 # The API documentation of kafes-sampling with KaTeX formulas, as on docs.rs.

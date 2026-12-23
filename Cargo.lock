@@ -626,6 +626,7 @@ dependencies = [
 name = "kafes-jindo"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "kafes-math",
  "kafes-sampling",
  "kafes-transcript",

@@ -86,9 +86,10 @@
 //!
 //! **Hiding.** The paper proves the commitments hiding under Module-LWE of rank $\nu$ (its Theorem
 //! 2) and its interactive evaluation protocol evaluation hiding for one evaluation (Definition 10,
-//! Theorem 7), with exact $D_\sigma$ masks. The parameters have no security level yet, so neither
-//! is quantified here. A proof of this crate has these statistical errors, for $A$ attempts, of
-//! which the paper counts only the rejection sampling's $2^{-128}$:
+//! Theorem 7), with exact $D_\sigma$ masks. A level ([`crate::security`]) asks Module-LWE of rank
+//! $\nu$ at its cost, and these statistical errors of a proof, for $A$ attempts, at most
+//! $2^{-\lambda}$ in all ([`crate::JindoParams::hiding_error_bits`]). The paper counts only the
+//! rejection sampling's:
 //! - the masks come from `WideGaussian`, within $2^{-186.5}$ of $D_\sigma$ per coefficient
 //!   (kafes-sampling), so a proof's masks are within $A (m_1 + 1 + \mu + \nu) n_0 d \cdot
 //!   2^{-186.5}$ of exact ones,
@@ -97,11 +98,14 @@
 //!   \rbrack$, which is $2^{-22.3}$ at the tests' smallest set ($d = 64$, $m_1 = 2$, $\mu = \nu =
 //!   1$, $n_0 = 2$, 32 attempts) and below $2^{-400}$ from $d = 1024$, and which
 //!   [`crate::JindoParams::restart_error_bits`] bounds in whole bits (21 for that set),
-//! - $\mathsf{Rej}$ leaves the accepted aggregate within $2^{-128}$ of the product of its secret
-//!   part's distribution and $D_\sigma$ (Lyubashevsky, Nguyen and Plançon, ePrint 2022/284,
-//!   Lemma 2.14, item 1, which the paper's Lemma 2 states with $2^{-128}/M$), and accepts with a
-//!   probability between $(1 - 2^{-128})/M$ and $1/M$ whatever the secret, so the index of the
-//!   accepted attempt, which the proof carries, adds at most $A \cdot 2^{-128}$.
+//! - $\mathsf{Rej}$ leaves the accepted aggregate within $\epsilon/M$ of the product of its
+//!   secret part's distribution and $D_\sigma$, and accepts with a probability between $(1 -
+//!   \epsilon)/M$ and $1/M$ whatever the secret, so the index of the accepted attempt, which the
+//!   proof carries, adds at most $A \epsilon$. Here $\epsilon = 2 e^{-98} \approx 2^{-140.4}$, the
+//!   probability that $\lvert \langle \mathbf v, \mathbf r \rangle \rvert$ exceeds $14 \sigma
+//!   \lVert \mathbf v \rVert$, which the proof of Lemma 2.14 of Lyubashevsky, Nguyen and Plançon
+//!   (ePrint 2022/284) gives for the tail parameter 14 of the relation of $\sigma$ and $M$, and
+//!   which the lemma and the paper's Lemma 2 state as $2^{-128}$ ([`crate::security`]).
 //!
 //! **Encodings** ([`JindoPcs::commitment_to_bytes`], [`JindoPcs::proof_to_bytes`]). A field
 //! element is its canonical bytes (`Zp::to_bytes`). The integers are packed by groups, each value

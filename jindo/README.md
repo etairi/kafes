@@ -17,9 +17,9 @@ three reductions, Π<sub>Split</sub>, Π<sub>Agg</sub> and Π<sub>Quad</sub>, ma
 hiding.
 
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
-polynomial commitment schemes. Not audited. **No security level yet**: parameters are explicit
-values whose relations the crate checks, and the levels of 128 and 100 bits await the Lattice
-Estimator's tables.
+polynomial commitment schemes. Not audited. Parameter sets at security levels of 128 and 100 bits
+(`JindoParams::preset`), for four fields of 128 to 512 bits and polynomials of 2<sup>16</sup> to
+2<sup>22</sup> coefficients, with Module-SIS and Module-LWE costed by the Lattice Estimator.
 
 ```toml
 [dependencies]
@@ -64,9 +64,19 @@ pcs.verify(&[commitment], &point, &values, &proof, &context)?;
 ```
 
 `Choices` holds the explicit values, and `JindoParams::new` checks every relation between them and
-computes the bounds of the paper's theorems. Prover and verifier build the same `JindoPcs` from the
-parameters and the 32-byte seed of the public matrices. The prover keeps the opening of each
-commitment, and `prove` takes up to `batch` openings and proves their values at one point.
+computes the bounds of the paper's theorems, with no security level. Prover and verifier build the
+same `JindoPcs` from the parameters and the 32-byte seed of the public matrices. The prover keeps
+the opening of each commitment, and `prove` takes up to `batch` openings and proves their values at
+one point. At a level, `JindoParams::preset` gives the parameters:
+
+```rust,no_run
+use kafes_jindo::{JindoParams, JindoPcs, PresetField, Security};
+
+// 128 bits, the field of 255 bits (b = 3611623616, k = 8), polynomials of 2^20 coefficients.
+let params = JindoParams::preset(PresetField::P255K8, 20, Security::bits128())?;
+let pcs = JindoPcs::new(params, &[0u8; 32])?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Features
 
@@ -90,10 +100,41 @@ commitment, and `prove` takes up to `batch` openings and proves their values at 
   ([docs/encodings.md](https://github.com/etairi/kafes/blob/main/jindo/docs/encodings.md)).
 - The feature `parallel`, on by default: Rayon's threads. Without it everything runs on the
   calling thread, with the same results.
-- Not yet: the security levels and the rule that derives parameters at a level (`Security`,
-  `JindoParams::derive`, a stub until the Lattice Estimator's tables exist,
-  [docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md)),
-  benchmarks and fuzz targets.
+- Not yet: parameters at a level for other fields and sizes and for batches of several
+  polynomials, which take explicit values without a level, vector kernels of Jindo's own (the
+  transforms of kafes-math have theirs), and fuzz targets.
+
+## Security
+
+Two levels, 128 bits (`Security::bits128()`, the default) and 100 bits (`Security::bits100()`),
+and 24 parameter sets at them (`JindoParams::preset(field, vars, level)`): the fields `P128K4`
+(*b* = 2<sup>32</sup> − 80, *k* = 4) and `P128K8` (*b* = 60256, *k* = 8) of 128 bits at 100 bits,
+and `P255K8` (*b* = 3611623616, *k* = 8) and `P512K16` (*b* = 2<sup>32</sup> − 50, *k* = 16) of
+255 and 512 bits at both, for 2<sup>16</sup>, 2<sup>18</sup>, 2<sup>20</sup> and 2<sup>22</sup>
+coefficients. The sets have commitments of 72 to 896 KiB and proofs of 264 KiB to 1.6 MiB, and a
+proof takes about 2.40 attempts of Π<sub>Agg</sub> on average.
+
+- The levels rest on the Lattice Estimator's costs (commit 6876cd0, core-SVP 2<sup>0.292β</sup>)
+  of each set's Module-SIS instances, in the Euclidean norm at the bounds of the relation that the
+  paper's Corollary 1 extracts, and of its Module-LWE instance, each costed at its own modulus,
+  bound and columns. The crate cannot cost them itself: `tools/` holds the rule, the instances and
+  their costs.
+- `JindoParams::preset` checks every set with every relation of `JindoParams::new`, its knowledge
+  error, computed exactly, and its statistical errors of hiding, the restart of the masks
+  included, against 2<sup>−λ</sup>.
+- The challenge weights rest on a **heuristic** for the well-spreadness η of the challenges, a
+  reconstruction of the one that the paper uses and does not state. The fields of 128 bits have
+  no set at 128 bits: their knowledge error is at least (*A* + 1) · 2*d*/*p*, above
+  2<sup>−128</sup>.
+- A batch of several polynomials at one point needs parameters of its own: the sets open one
+  polynomial at a time.
+- `JindoParams::new` takes explicit values without a level, and the test parameters are toys.
+
+[docs/parameters.md](https://github.com/etairi/kafes/blob/main/jindo/docs/parameters.md) gives the
+sets, their costs, how they were derived and the open points, and
+[docs/security.md](https://github.com/etairi/kafes/blob/main/jindo/docs/security.md) what the paper
+proves, what the crate adds and where it stops: hiding for at most *n*<sub>0</sub> evaluations of
+a commitment, and proofs that anyone can re-randomize.
 
 ## Side channels
 
@@ -107,7 +148,23 @@ assumptions, what the paper proves and what this crate adds and leaves out.
 
 ## Performance
 
-No measurements yet: benchmarks will come with the parameter sets of the security levels.
+On one thread of an AMD EPYC Milan (AVX2), at the parameter sets, for 2<sup>16</sup> and
+2<sup>20</sup> coefficients:
+
+| level | field | *N* | commit | prove | verify | commitment | proof |
+|---|---|---|---|---|---|---|---|
+| 100 | `P128K4` | 2<sup>16</sup> | 66.0 ms | 92.0 ms | 20.9 ms | 76,801 B | 277,141 B |
+| 100 | `P128K4` | 2<sup>20</sup> | 942 ms | 729 ms | 52.0 ms | 159,745 B | 685,077 B |
+| 128 | `P255K8` | 2<sup>16</sup> | 157 ms | 210 ms | 35.8 ms | 100,353 B | 399,781 B |
+| 128 | `P255K8` | 2<sup>20</sup> | 1.61 s | 1.69 s | 81.1 ms | 212,993 B | 1,063,461 B |
+
+A proof takes 2.40 attempts of Π<sub>Agg</sub> on average, and its time here is the expected one,
+from two measurements: a proof of one attempt plus 1.40 times the time of an attempt (about half
+of a one-attempt proof at 2<sup>20</sup> coefficients). The products in *R*<sub>*q*</sub> take
+kafes-math's transforms with the processor's vector instructions, and Jindo has no vector kernels
+of its own yet.
+[docs/performance.md](https://github.com/etairi/kafes/blob/main/jindo/docs/performance.md) gives
+every measurement, at 2<sup>18</sup> coefficients too, and the method.
 
 ## Testing
 
@@ -115,9 +172,12 @@ The tests check every operation of the field, the encoding and the rings against
 oracles, honest commitments and proofs at fields of 128 and 256 bits, alone and in batches, with
 edge polynomials and points, the rejection of every part of a proof and of a statement when
 changed, the exact comparison of sums of norms, the bounds and relations of the parameters, and
-the encodings by property tests. Outputs at fixed inputs are pinned by their SHA-256, as regression
-values. [docs/testing.md](https://github.com/etairi/kafes/blob/main/jindo/docs/testing.md) lists
-what is tested.
+the encodings by property tests. Every parameter set of the levels reproduces the sizes, bounds and
+errors that its script computes, with weights that are the least, and proofs at the sets of
+2<sup>16</sup> coefficients verify. Outputs at fixed inputs are pinned by their SHA-256, as
+regression values.
+[docs/testing.md](https://github.com/etairi/kafes/blob/main/jindo/docs/testing.md) lists what is
+tested.
 
 ## Minimum Rust version
 

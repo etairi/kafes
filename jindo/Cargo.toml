@@ -15,7 +15,7 @@ include = [
     "/src",
     "/tests",
     "/benches",
-    "/examples",
+    "/tools/*.py",
     "/docs/katex-header.html",
     "/docs/*.md",
     "/README.md",
@@ -51,3 +51,12 @@ proptest.workspace = true
 rand_chacha.workspace = true
 # For the pinned outputs.
 sha2.workspace = true
+
+# The benchmarks (`benches/jindo.rs`, `docs/performance.md`) on the targets that CI builds them for:
+# criterion's `alloca` compiles C for the target.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"))'.dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "jindo"
+harness = false

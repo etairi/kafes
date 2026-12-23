@@ -310,12 +310,3 @@ fn bytes_round_trip_and_the_digest_names_every_value() {
     other.sigma = other.least_sigma().unwrap();
     assert_ne!(JindoParams::new(other).unwrap().digest(), p.digest());
 }
-
-#[test]
-fn the_rule_is_a_stub() {
-    assert!(matches!(
-        JindoParams::derive(4294967276, 8, 20, Security::bits128(), 1),
-        Err(Error::Parameter(_))
-    ));
-    assert_eq!(Security::bits100().lambda(), 100);
-}

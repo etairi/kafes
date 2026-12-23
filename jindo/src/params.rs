@@ -59,8 +59,9 @@
 //!   range of an encoding below $2^{125}$, and the sums of the rejection in 128 bits,
 //! - the exact products of line 9 have a covering basis of at most 8 of kafes-math's NTT primes.
 //!
-//! **Levels** ([`Security`], [`JindoParams::derive`]) are a stub in this version: the sets of 100
-//! and 128 bits come from Lattice Estimator runs that are not done yet.
+//! **Levels.** [`JindoParams::new`] gives a parameter set no security level: the Module-SIS
+//! bounds below their moduli are a necessary condition of binding, not a level. The sets at 100
+//! and 128 bits are [`JindoParams::preset`]'s ([`crate::security`]).
 
 use crate::bits;
 use crate::error::{Error, Result};
@@ -831,7 +832,8 @@ impl JindoParams {
     /// $A \epsilon$ for $A$ attempts. This is $2^{-\beta}$ or less for $\beta = \lfloor h \cdot
     /// 0.4426950408 \rfloor - 1 - \lceil \log_2(A n_0) \rceil$, $h = \min\lbrace m_1 + 1, \mu +
     /// \nu \rbrace d/2$, since $A \epsilon \le 2 A n_0 (2/e)^h$ and $\log_2(e/2) > 0.4426950408$.
-    /// It is 0 when that difference is negative. A level will ask $\beta \ge \lambda$.
+    /// It is 0 when that difference is negative. A level counts it among the statistical errors of
+    /// hiding ([`JindoParams::hiding_error_bits`]).
     pub fn restart_error_bits(&self) -> u32 {
         self.restart_bits
     }
@@ -866,50 +868,6 @@ impl JindoParams {
             + bits::packed_len(c.n0 * c.d, r.z)
             + bits::packed_len((c.m1 + 1) * c.d, r.f)
             + bits::packed_len((c.mu + c.nu) * c.d, r.r)
-    }
-}
-
-/// A security level, **a stub in this version**: the levels of 128 bits ([`Security::bits128`],
-/// to be the default) and 100 bits ([`Security::bits100`]) name what [`JindoParams::derive`] will
-/// target once its tables exist.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Security {
-    lambda: u32,
-}
-
-impl Security {
-    /// 128 bits.
-    pub const fn bits128() -> Self {
-        Self { lambda: 128 }
-    }
-
-    /// 100 bits.
-    pub const fn bits100() -> Self {
-        Self { lambda: 100 }
-    }
-
-    /// $\lambda$.
-    pub const fn lambda(&self) -> u32 {
-        self.lambda
-    }
-}
-
-impl JindoParams {
-    /// **Stub, not implemented in this version.** The parameter rule will pick, for the field of
-    /// $p = b^k + 1$, polynomials of `vars` variables, a level and a batch, the parameters of the
-    /// smallest commitment and proof whose Module-SIS and Module-LWE instances the Lattice
-    /// Estimator puts at the level, with the knowledge error and the statistical errors of the
-    /// masks within it ([`JindoParams::restart_error_bits`] at least $\lambda$ among them). Until
-    /// those tables exist it refuses every input: build parameters with [`JindoParams::new`].
-    ///
-    /// # Errors
-    /// Always [`Error::Parameter`].
-    pub fn derive(b: u64, k: u32, vars: usize, level: Security, batch: usize) -> Result<Self> {
-        Err(parameter(format!(
-            "no parameter rule yet (p = {b}^{k} + 1, {vars} variables, {} bits, batch {batch}): \
-             the levels await the Lattice Estimator's tables",
-            level.lambda()
-        )))
     }
 }
 
