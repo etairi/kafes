@@ -1,9 +1,7 @@
 //! The prover of the evaluation proof, [`JindoPcs::prove`]: $\Pi_{\mathrm{Split}}$,
 //! $\Pi_{\mathrm{Agg}}$ with its masks and attempts, and $\Pi_{\mathrm{Quad}}$ (`crate::pcs`).
 
-use crate::arith::{
-    SumSq, digits_acc, lift_i128, scalar_digits, sparse_acc_i64, sparse_acc_i128, sparse_acc_wide,
-};
+use crate::arith::{SumSq, dense, digits_acc, lift_i64, lift_i128, scalar_digits, sparse_acc_wide};
 use crate::bits;
 use crate::error::{Error, Result};
 use crate::fs::{self, Fs};
@@ -11,11 +9,103 @@ use crate::pcs::{
     Commitment, DOMAIN_ATTEMPT, DOMAIN_MASK, DOMAIN_REJ, JindoPcs, Opening, Proof, Vectors, inner,
 };
 use crate::rej;
+use crate::rns::{Eval, Prepared, Ring};
 use crate::zp::Fp;
+use core::convert::Infallible;
 use kafes_math::par::prelude::*;
-use kafes_sampling::ShakePrg;
+use kafes_sampling::{ShakePrg, ShakePrgLanes};
 use num_bigint::BigUint;
-use rand::{CryptoRng, Rng};
+use rand::{CryptoRng, Rng, TryRng};
+
+/// The masks of an attempt whose streams are squeezed together, [`ShakePrgLanes`]' lanes: eight,
+/// the states of the widest Keccak kernel of kafes-simd (AVX-512F, two of four with AVX2, four of
+/// two with NEON).
+const MASK_LANES: usize = 8;
+
+/// The streams of a [`ShakePrgLanes`], each read in order as a [`ShakePrg`] of the same seed,
+/// domain and index reads its own: a squeeze gives every stream its next block, which waits in
+/// that stream's buffer until it is read.
+struct LaneStreams {
+    prg: ShakePrgLanes,
+    buffers: Vec<Vec<u8>>,
+    read: Vec<usize>,
+    blocks: Vec<[u8; ShakePrgLanes::BLOCK]>,
+}
+
+impl LaneStreams {
+    fn new(prg: ShakePrgLanes) -> Self {
+        let lanes = prg.lanes();
+        Self {
+            prg,
+            buffers: vec![Vec::new(); lanes],
+            read: vec![0; lanes],
+            blocks: vec![[0; ShakePrgLanes::BLOCK]; lanes],
+        }
+    }
+
+    /// The next `dst.len()` bytes of stream `lane`.
+    fn take(&mut self, lane: usize, dst: &mut [u8]) {
+        let mut filled = 0;
+        while filled < dst.len() {
+            if self.read[lane] == self.buffers[lane].len() {
+                self.prg.squeeze(&mut self.blocks);
+                for ((buffer, read), block) in self
+                    .buffers
+                    .iter_mut()
+                    .zip(self.read.iter_mut())
+                    .zip(&self.blocks)
+                {
+                    // Drop what the stream has read, keep what it has not.
+                    buffer.drain(..*read);
+                    *read = 0;
+                    buffer.extend_from_slice(block);
+                }
+            }
+            let available = &self.buffers[lane][self.read[lane]..];
+            let n = available.len().min(dst.len() - filled);
+            dst[filled..filled + n].copy_from_slice(&available[..n]);
+            self.read[lane] += n;
+            filled += n;
+        }
+    }
+}
+
+/// One stream of [`LaneStreams`] as a random source, read as [`ShakePrg`] reads: `next_u64` the
+/// next 8 bytes little-endian, `next_u32` the next 4, `fill_bytes` the next `dst.len()`.
+struct Lane<'a> {
+    streams: &'a mut LaneStreams,
+    lane: usize,
+}
+
+impl TryRng for Lane<'_> {
+    type Error = Infallible;
+
+    fn try_next_u32(&mut self) -> core::result::Result<u32, Infallible> {
+        let mut bytes = [0u8; 4];
+        self.streams.take(self.lane, &mut bytes);
+        Ok(u32::from_le_bytes(bytes))
+    }
+
+    fn try_next_u64(&mut self) -> core::result::Result<u64, Infallible> {
+        let (buffer, read) = (
+            &self.streams.buffers[self.lane],
+            self.streams.read[self.lane],
+        );
+        if let Some(bytes) = buffer.get(read..read + 8) {
+            let word = u64::from_le_bytes(bytes.try_into().expect("eight bytes"));
+            self.streams.read[self.lane] += 8;
+            return Ok(word);
+        }
+        let mut bytes = [0u8; 8];
+        self.streams.take(self.lane, &mut bytes);
+        Ok(u64::from_le_bytes(bytes))
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> core::result::Result<(), Infallible> {
+        self.streams.take(self.lane, dst);
+        Ok(())
+    }
+}
 
 /// The accepted attempt of $\Pi_{\mathrm{Agg}}$.
 struct Aggregate {
@@ -40,6 +130,36 @@ fn attempt_key(key: &[u8; 32], digest: &[u8; 32]) -> [u8; 32] {
 }
 
 impl JindoPcs {
+    /// The `elements` masks of an attempt of key `akey` (`crate::pcs`, "Randomness"): element $e$
+    /// from kafes-sampling's `WideGaussian` on the stream `(akey, DOMAIN_MASK, e)`, the streams of
+    /// [`MASK_LANES`] consecutive elements squeezed together, each read in its order.
+    fn masks(&self, akey: &[u8; 32], elements: usize) -> Result<Vec<Vec<i64>>> {
+        let d = self.params.degree();
+        let groups = (0..elements.div_ceil(MASK_LANES))
+            .into_par_iter()
+            .map(|group| {
+                let first = group * MASK_LANES;
+                let indices: Vec<u64> = (first..elements.min(first + MASK_LANES))
+                    .map(|e| e as u64)
+                    .collect();
+                let mut streams = LaneStreams::new(ShakePrgLanes::new(akey, DOMAIN_MASK, &indices));
+                let mut out = vec![vec![0i64; d]; indices.len()];
+                // Coefficient by coefficient across the lanes, so that the buffers stay short.
+                for t in 0..d {
+                    for (lane, x) in out.iter_mut().enumerate() {
+                        let mut source = Lane {
+                            streams: &mut streams,
+                            lane,
+                        };
+                        x[t] = self.gauss.sample(&mut source)?;
+                    }
+                }
+                Ok(out)
+            })
+            .collect::<Result<Vec<Vec<Vec<i64>>>>>()?;
+        Ok(groups.into_iter().flatten().collect())
+    }
+
     /// The transcript after the statement, which the prover and the verifier share
     /// ([`crate::fs`]).
     pub(crate) fn statement(
@@ -234,6 +354,12 @@ impl JindoPcs {
     /// The attempts of $\Pi_{\mathrm{Agg}}$ (`crate::pcs`, "Evaluation proof" and "Randomness")
     /// with the proof's `key`: the transcript `fs` gains the accepted attempt's counter and
     /// messages and $\alpha$.
+    ///
+    /// The aggregates $\sum \alpha_{\iota,i} \hat{\mathbf F}^*_{\iota,i}$, $\sum \alpha_{\iota,i}
+    /// \mathbf R_{\iota,i}$ and $\sum \alpha_{\iota,i} \hat{\mathbf t}_{\iota,i}$ are integer
+    /// products, computed exactly in the bases `ring_agg` and `ring_agg_t` of the set-up, which
+    /// cover their bounds: the transforms of the sub-polynomials' entries once per proof, and in
+    /// each attempt those of $\alpha$, one sum of products per entry and its inverse transform.
     fn aggregate(
         &self,
         openings: &[&Opening],
@@ -249,51 +375,66 @@ impl JindoPcs {
         let width = c.nu + c.mu;
         let size = m1 * n0 * g;
         let ranges = self.params.ranges();
-        // The columns of every sub-polynomial's matrix, its randomness and its t-hat, at index
-        // iota m0 + i.
-        let encoded: Vec<Vec<Vec<i64>>> = openings
+        let (ring_agg, ring_agg_t) = (&self.setup.ring_agg, &self.setup.ring_agg_t);
+        // The transforms of the columns of every sub-polynomial's matrix, its randomness and its
+        // t-hat, at index iota m0 + i.
+        let subs: Vec<(&Opening, usize)> = openings
             .iter()
-            .flat_map(|o| (0..m0).map(move |i| (o, i)))
-            .collect::<Vec<_>>()
-            .into_par_iter()
+            .flat_map(|o| (0..m0).map(move |i| (*o, i)))
+            .collect();
+        let f_hat = subs
+            .par_iter()
             .map(|(o, i)| {
                 self.columns(
                     &o.coeffs[i * size..(i + 1) * size],
                     &o.blinders[i * n0 * g..(i + 1) * n0 * g],
                 )
-                .into_iter()
+                .iter()
                 .flatten()
-                .collect()
+                .map(|x| Ok(ring_agg.ntt(&ring_agg.from_i64(x)?)))
+                .collect::<Result<Vec<Eval>>>()
             })
-            .collect();
-        let rs: Vec<&[Vec<i64>]> = openings
-            .iter()
-            .flat_map(|o| (0..m0).map(move |i| &o.r[i * n0 * width..(i + 1) * n0 * width]))
-            .collect();
-        let ts: Vec<&[Vec<i128>]> = openings
-            .iter()
-            .flat_map(|o| (0..m0).map(move |i| &o.t_hat[i * c.mu * n0..(i + 1) * c.mu * n0]))
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
+        let r_hat = subs
+            .par_iter()
+            .map(|(o, i)| {
+                o.r[i * n0 * width..(i + 1) * n0 * width]
+                    .iter()
+                    .map(|x| Ok(ring_agg.ntt(&ring_agg.from_i64(x)?)))
+                    .collect::<Result<Vec<Eval>>>()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let t_hat_hat = subs
+            .par_iter()
+            .map(|(o, i)| {
+                o.t_hat[i * c.mu * n0..(i + 1) * c.mu * n0]
+                    .iter()
+                    .map(|x| Ok(ring_agg_t.ntt(&ring_agg_t.from_i128(x)?)))
+                    .collect::<Result<Vec<Eval>>>()
+            })
+            .collect::<Result<Vec<_>>>()?;
         // The norms of Lemma 1 for a column of the mask: 2 sigma^2 n for n coefficients. An
         // attempt with a column above them restarts (`crate::pcs`, "Hiding", for what that costs).
         let sigma_sq = BigUint::from(c.sigma) * BigUint::from(c.sigma);
         let bound_f = &sigma_sq * BigUint::from(2 * (m1 + 1) * d);
         let bound_r = &sigma_sq * BigUint::from(2 * width * d);
         let elements = (m1 + 1) * n0 + width * n0;
+        // The factors of the decoded mask columns in the mask's evaluation: w0_k v1_j, and w0_k x*
+        // for the blinding row.
+        let factors: Vec<Fp> = (0..n0)
+            .flat_map(|k| {
+                (0..=m1).map(move |j| {
+                    let coef = if j < m1 { &v.v1[j] } else { x_star };
+                    field.mul(&v.w0[k], coef)
+                })
+            })
+            .collect();
         for attempt in 0..c.attempts {
             let attempt = attempt as u16;
             let mut fa = fs.clone();
             fa.attempt(attempt);
             let akey = attempt_key(key, &fa.digest());
-            let masks = (0..elements)
-                .into_par_iter()
-                .map(|e| {
-                    let mut prg = ShakePrg::new(&akey, DOMAIN_MASK, e as u64);
-                    let mut x = vec![0i64; d];
-                    self.gauss.fill(&mut prg, &mut x)?;
-                    Ok(x)
-                })
-                .collect::<Result<Vec<Vec<i64>>>>()?;
+            let masks = self.masks(&akey, elements)?;
             let (mf, mr) = masks.split_at((m1 + 1) * n0);
             let within = (0..n0).all(|k| {
                 let mut f = SumSq::default();
@@ -330,20 +471,12 @@ impl JindoPcs {
                 .iter()
                 .map(|t| lift_i128(ring_qo, t))
                 .collect::<Result<Vec<_>>>()?;
-            let mut mask_evaluation = vec![field.zero(); g];
-            for k in 0..n0 {
-                let mut column = vec![field.zero(); g];
-                for j in 0..=m1 {
-                    let coef = if j < m1 { &v.v1[j] } else { x_star };
-                    let decoded = self.encoding.dcd(&mf[k * (m1 + 1) + j])?;
-                    for (o, x) in column.iter_mut().zip(&decoded) {
-                        *o = field.add(o, &field.mul(coef, x));
-                    }
-                }
-                for (o, x) in mask_evaluation.iter_mut().zip(&column) {
-                    *o = field.add(o, &field.mul(&v.w0[k], x));
-                }
-            }
+            // sum_k w0_k sum_j v1_j Dcd(mask entry (j, k)) = Dcd of sum_(k, j) w0_k v1_j (entry
+            // (j, k)) with field coefficients, the decoding being linear.
+            let columns: Vec<&[i64]> = mf.iter().map(Vec::as_slice).collect();
+            let mask_evaluation = self
+                .encoding
+                .dcd_elements(&field.combine_i64(&factors, &columns));
             fa.message(
                 fs::LABEL_MASK_COMMITMENT,
                 &bits::pack(mask_commitment.iter().flatten(), ranges.u),
@@ -351,30 +484,40 @@ impl JindoPcs {
             fa.fields(fs::LABEL_MASK_EVALUATION, field, &mask_evaluation);
             let alphas = fa.challenges(fs::LABEL_ALPHA, openings.len() * m0, d, c.weight)?;
             // The aggregates, without and with the mask.
-            let aggregate = |entries: &[&[Vec<i64>]], count: usize| -> Vec<Vec<i64>> {
+            let prepared = |ring: &Ring| -> Result<Vec<Prepared>> {
+                alphas
+                    .iter()
+                    .map(|a| Ok(ring.prepare(&ring.from_i64(&dense(a, d))?)))
+                    .collect()
+            };
+            let (alpha_f, alpha_t) = (prepared(ring_agg)?, prepared(ring_agg_t)?);
+            let aggregate = |hats: &[Vec<Eval>], count: usize| -> Result<Vec<Vec<i64>>> {
                 (0..count)
                     .into_par_iter()
                     .map(|e| {
-                        let mut acc = vec![0i64; d];
-                        for (alpha, x) in alphas.iter().zip(entries) {
-                            sparse_acc_i64(&mut acc, alpha, &x[e]);
-                        }
-                        acc
+                        let pairs: Vec<(&Prepared, &Eval)> =
+                            alpha_f.iter().zip(hats).map(|(a, h)| (a, &h[e])).collect();
+                        lift_i64(ring_agg, &ring_agg.inner_prepared(&pairs))
                     })
                     .collect()
             };
-            let encoded_refs: Vec<&[Vec<i64>]> = encoded.iter().map(Vec::as_slice).collect();
-            let vf = aggregate(&encoded_refs, (m1 + 1) * n0);
-            let vr = aggregate(&rs, width * n0);
-            let t_hat: Vec<Vec<i128>> = (0..c.mu * n0)
+            let vf = aggregate(&f_hat, (m1 + 1) * n0)?;
+            let vr = aggregate(&r_hat, width * n0)?;
+            let t_hat = (0..c.mu * n0)
+                .into_par_iter()
                 .map(|e| {
-                    let mut acc = t_mask[e].clone();
-                    for (alpha, t) in alphas.iter().zip(&ts) {
-                        sparse_acc_i128(&mut acc, alpha, &t[e]);
+                    let pairs: Vec<(&Prepared, &Eval)> = alpha_t
+                        .iter()
+                        .zip(&t_hat_hat)
+                        .map(|(a, h)| (a, &h[e]))
+                        .collect();
+                    let mut acc = lift_i128(ring_agg_t, &ring_agg_t.inner_prepared(&pairs))?;
+                    for (a, x) in acc.iter_mut().zip(&t_mask[e]) {
+                        *a += x;
                     }
-                    acc
+                    Ok(acc)
                 })
-                .collect();
+                .collect::<Result<Vec<Vec<i128>>>>()?;
             // Rej on the stacked secret part against the stacked mask.
             let secret: Vec<&[i64]> = vf.iter().chain(&vr).map(Vec::as_slice).collect();
             let mask: Vec<&[i64]> = mf.iter().chain(mr).map(Vec::as_slice).collect();

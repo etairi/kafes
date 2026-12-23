@@ -12,7 +12,9 @@ use crate::rns::{Poly, Ring};
 use num_bigint::{BigInt, BigUint, Sign};
 
 /// $\mathrm{acc} \leftarrow \mathrm{acc} + c\,a$ in $\mathcal R$ for $c = \sum_m s_m X^{t_m}$ given
-/// by its terms $(t_m, s_m)$, $t_m < d$ and $s_m = \pm 1$, with $X^d = -1$.
+/// by its terms $(t_m, s_m)$, $t_m < d$ and $s_m = \pm 1$, with $X^d = -1$. The reference of the
+/// prover's aggregates in the tests, which the prover computes by exact transforms.
+#[cfg(test)]
 pub(crate) fn sparse_acc_i64(acc: &mut [i64], terms: &[(usize, i8)], a: &[i64]) {
     let d = a.len();
     debug_assert_eq!(acc.len(), d);
@@ -36,34 +38,52 @@ pub(crate) fn sparse_acc_i64(acc: &mut [i64], terms: &[(usize, i8)], a: &[i64]) 
     }
 }
 
-/// [`sparse_acc_i64`] into a wider accumulator.
+/// [`sparse_acc_i64`] into a wider accumulator: additions and subtractions, no products.
 pub(crate) fn sparse_acc_wide(acc: &mut [i128], terms: &[(usize, i8)], a: &[i64]) {
     let d = a.len();
     debug_assert_eq!(acc.len(), d);
     for &(t, s) in terms {
-        let s = i128::from(s);
         let (low, high) = acc.split_at_mut(t);
-        for (o, x) in high.iter_mut().zip(&a[..d - t]) {
-            *o += s * i128::from(*x);
-        }
-        for (o, x) in low.iter_mut().zip(&a[d - t..]) {
-            *o -= s * i128::from(*x);
+        if s > 0 {
+            for (o, x) in high.iter_mut().zip(&a[..d - t]) {
+                *o += i128::from(*x);
+            }
+            for (o, x) in low.iter_mut().zip(&a[d - t..]) {
+                *o -= i128::from(*x);
+            }
+        } else {
+            for (o, x) in high.iter_mut().zip(&a[..d - t]) {
+                *o -= i128::from(*x);
+            }
+            for (o, x) in low.iter_mut().zip(&a[d - t..]) {
+                *o += i128::from(*x);
+            }
         }
     }
 }
 
-/// [`sparse_acc_i64`] on `i128` vectors.
+/// [`sparse_acc_i64`] on `i128` vectors: additions and subtractions, no products. A reference of
+/// the tests, as [`sparse_acc_i64`].
+#[cfg(test)]
 pub(crate) fn sparse_acc_i128(acc: &mut [i128], terms: &[(usize, i8)], a: &[i128]) {
     let d = a.len();
     debug_assert_eq!(acc.len(), d);
     for &(t, s) in terms {
-        let s = i128::from(s);
         let (low, high) = acc.split_at_mut(t);
-        for (o, x) in high.iter_mut().zip(&a[..d - t]) {
-            *o += s * x;
-        }
-        for (o, x) in low.iter_mut().zip(&a[d - t..]) {
-            *o -= s * x;
+        if s > 0 {
+            for (o, x) in high.iter_mut().zip(&a[..d - t]) {
+                *o += x;
+            }
+            for (o, x) in low.iter_mut().zip(&a[d - t..]) {
+                *o -= x;
+            }
+        } else {
+            for (o, x) in high.iter_mut().zip(&a[..d - t]) {
+                *o -= x;
+            }
+            for (o, x) in low.iter_mut().zip(&a[d - t..]) {
+                *o += x;
+            }
         }
     }
 }
@@ -188,11 +208,19 @@ pub(crate) fn roots_at_most(x: &BigUint, y: &BigUint, z: &BigUint, bound: &BigUi
 /// [`Error::Protocol`] if one leaves `i128` (the parameters keep every lifted value within its
 /// range, below $2^{125}$).
 pub(crate) fn lift_i128(ring: &Ring, a: &Poly) -> Result<Vec<i128>> {
-    ring.lift(a)
-        .iter()
-        .map(|x| {
-            i128::try_from(x).map_err(|_| Error::Protocol("a lifted value leaves i128".into()))
-        })
+    ring.lift_i128(a)
+        .ok_or_else(|| Error::Protocol("a lifted value leaves i128".into()))
+}
+
+/// The centered representatives of the coefficients of $a$ as `i64`.
+///
+/// # Errors
+/// [`Error::Protocol`] if one leaves `i64` (the parameters keep the aggregates of the prover
+/// below $2^{63}$).
+pub(crate) fn lift_i64(ring: &Ring, a: &Poly) -> Result<Vec<i64>> {
+    lift_i128(ring, a)?
+        .into_iter()
+        .map(|x| i64::try_from(x).map_err(|_| Error::Protocol("a lifted value leaves i64".into())))
         .collect()
 }
 

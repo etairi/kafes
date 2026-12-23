@@ -77,6 +77,20 @@ impl Divisor {
         (q1, r)
     }
 
+    /// The quotient and remainder of a word $u$ by $b$: $u 2^s$ as two words, whose high one is below
+    /// $2^s \le D$, divided by $D$.
+    #[inline(always)]
+    fn div_word(&self, u: u64) -> (u64, u64) {
+        let s = self.shift;
+        let (u1, u0) = if s == 0 {
+            (0, u)
+        } else {
+            (u >> (64 - s), u << s)
+        };
+        let (q, r) = self.div_2by1(u1, u0);
+        (q, r >> s)
+    }
+
     /// $x \leftarrow \lfloor x / b \rfloor$ on the limbs of $x$ (least significant first), and return
     /// $x \bmod b$. The dividend is divided as $x 2^s$ by $D = b 2^s$, which has the same quotient
     /// and the remainder $(x \bmod b) 2^s$.
@@ -111,6 +125,8 @@ pub(crate) struct Encoding {
     gamma: usize,
     k: usize,
     divisor: Divisor,
+    /// The divisor $b^2$ when it is below $2^{64}$, for the digits two at a time.
+    pairs: Option<Divisor>,
     /// $b^j$ for $j < k$, as elements: $X^{i + \gamma j} \equiv b^j X^i \pmod{X^\gamma - b}$.
     b_powers: Vec<Fp>,
 }
@@ -141,6 +157,7 @@ impl Encoding {
             gamma: d / k,
             k,
             divisor: Divisor::new(field.base()),
+            pairs: field.base().checked_mul(field.base()).map(Divisor::new),
             b_powers,
         })
     }
@@ -207,18 +224,40 @@ impl Encoding {
 
     /// Write the $k$ digits of $a$ at the coefficients $i + \gamma j$ of `out`: $k - 1$ divisions
     /// by $b$ give the digits $0, \dots, k-2$, and the quotient left, at most $b$ (exactly $b$ for
-    /// $a = b^k$), is digit $k - 1$.
+    /// $a = b^k$), is digit $k - 1$. With $b^2 < 2^{64}$ the divisions go by $b^2$, $k/2 - 1$ of
+    /// them ($k$ is even), and each remainder, below $b^2$, and the quotient left, at most $b^2$
+    /// (exactly $b^2$ for $a = b^k$), split into two digits by a division of a word by $b$: the same
+    /// digits, with half the divisions of the number.
     fn digits_into(&self, a: &Fp, i: usize, out: &mut [u64]) {
         let mut x = self.field.canonical(a);
         let mut len = self.field.limbs();
+        let g = self.gamma;
+        if let Some(pairs) = &self.pairs
+            && self.k >= 2
+        {
+            for j in 0..self.k / 2 - 1 {
+                let r = pairs.div_rem(&mut x[..len]);
+                while len > 1 && x[len - 1] == 0 {
+                    len -= 1;
+                }
+                let (high, low) = self.divisor.div_word(r);
+                out[i + g * 2 * j] = low;
+                out[i + g * (2 * j + 1)] = high;
+            }
+            debug_assert!(len == 1 && x[0] <= self.field.base() * self.field.base());
+            let (high, low) = self.divisor.div_word(x[0]);
+            out[i + g * (self.k - 2)] = low;
+            out[i + g * (self.k - 1)] = high;
+            return;
+        }
         for j in 0..self.k - 1 {
-            out[i + self.gamma * j] = self.divisor.div_rem(&mut x[..len]);
+            out[i + g * j] = self.divisor.div_rem(&mut x[..len]);
             while len > 1 && x[len - 1] == 0 {
                 len -= 1;
             }
         }
         debug_assert!(len == 1 && x[0] <= self.field.base());
-        out[i + self.gamma * (self.k - 1)] = x[0];
+        out[i + g * (self.k - 1)] = x[0];
     }
 
     /// $\mathrm{Dcd}(a) \in \mathbb Z_p^\gamma$ for $a \in \mathcal R$ given by its $d$ integer
@@ -245,6 +284,27 @@ impl Encoding {
                 acc
             })
             .collect())
+    }
+
+    /// $\mathrm{Dcd}$ of an element of $\mathbb Z_p\[X\]/(X^d + 1)$ given by its $d$ coefficients
+    /// as field elements, $\sum_{j<k} e_{i + \gamma j} b^j$ for each slot $i$, by Horner's rule:
+    /// [`Encoding::dcd`] of integer coefficients is this of their residues.
+    ///
+    /// # Panics
+    /// Unless there are $d$ coefficients.
+    pub(crate) fn dcd_elements(&self, e: &[Fp]) -> Vec<Fp> {
+        assert_eq!(e.len(), self.d, "Dcd takes d coefficients");
+        let field = &self.field;
+        let b = field.base_elem();
+        (0..self.gamma)
+            .map(|i| {
+                let mut acc = e[i + self.gamma * (self.k - 1)];
+                for j in (0..self.k - 1).rev() {
+                    acc = field.add(&field.mul(&acc, &b), &e[i + self.gamma * j]);
+                }
+                acc
+            })
+            .collect()
     }
 
     /// Panic unless every element has $\gamma$ coefficients.

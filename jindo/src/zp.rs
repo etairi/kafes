@@ -481,11 +481,86 @@ impl Zp {
     }
 
     /// The canonical value of $a$, in $[0, p)$, as limbs (least significant first, the limbs from
-    /// [`Zp::limbs`] on zero).
+    /// [`Zp::limbs`] on zero): Montgomery's reduction of the limbs of $a$, $a R^{-1} \bmod p$, the
+    /// product by one without its multiplications.
     pub(crate) fn canonical(&self, a: &Fp) -> [u64; MAX_LIMBS] {
-        let mut one = [0u64; MAX_LIMBS];
-        one[0] = 1;
-        self.mont_mul(&a.0, &one)
+        self.redc_wide(&a.0[..self.n])
+    }
+
+    /// Montgomery's reduction $x R^{-1} \bmod p$ in $[0, p)$ of an integer $x < p R$ given by at
+    /// most $2n$ limbs (least significant first): for each of the $n$ low limbs, $m p$ with $m =
+    /// t_i (-p^{-1}) \bmod 2^{64}$ is added at that limb, which clears it, and the high $n$ limbs
+    /// that remain hold $(x + M p)/R < 2p$, which one subtraction reduces.
+    fn redc_wide(&self, x: &[u64]) -> Limbs {
+        let n = self.n;
+        debug_assert!(x.len() <= 2 * n);
+        let p = &self.p;
+        let mut t = [0u64; 2 * MAX_LIMBS + 1];
+        t[..x.len()].copy_from_slice(x);
+        for i in 0..n {
+            let m = u128::from(t[i].wrapping_mul(self.neg_inv));
+            let mut carry = 0u64;
+            for j in 0..n {
+                let s = u128::from(t[i + j]) + m * u128::from(p[j]) + u128::from(carry);
+                t[i + j] = s as u64;
+                carry = (s >> 64) as u64;
+            }
+            let mut k = i + n;
+            while carry != 0 {
+                let s = u128::from(t[k]) + u128::from(carry);
+                t[k] = s as u64;
+                carry = (s >> 64) as u64;
+                k += 1;
+            }
+        }
+        let mut out = [0u64; MAX_LIMBS];
+        out[..n].copy_from_slice(&t[n..2 * n]);
+        if t[2 * n] != 0 || !less(&out, p, n) {
+            sub_assign(&mut out, p, n);
+        }
+        out
+    }
+
+    /// $\sum_j c_j m_{j,u}$ for every index $u$, for elements $c_j$ and vectors $m_j$ of signed
+    /// words of one length: the products are summed without reduction, the positive and the
+    /// negative ones apart, in $n + 2$ limbs, and each sum is reduced once. With $c_j R$ (the
+    /// Montgomery form of $c_j R$) as the factors, Montgomery's reduction of a sum of $J$ products
+    /// gives the Montgomery form of the sum, for $J 2^{63} < R$, which holds for $n \ge 2$ limbs
+    /// and any $J < 2^{65}$.
+    ///
+    /// # Panics
+    /// Unless there are as many vectors as elements, all of one length.
+    pub(crate) fn combine_i64(&self, c: &[Fp], m: &[&[i64]]) -> Vec<Fp> {
+        assert_eq!(c.len(), m.len(), "one vector per element");
+        let n = self.n;
+        let len = m.first().map_or(0, |x| x.len());
+        assert!(m.iter().all(|x| x.len() == len), "vectors of one length");
+        // Per index: the positive sum, then the negative one, w limbs each.
+        let w = n + 2;
+        let mut sums = vec![0u64; 2 * w * len];
+        for (cj, mj) in c.iter().zip(m) {
+            let a = self.mont_mul(&cj.0, &self.r2);
+            for (sum, x) in sums.chunks_exact_mut(2 * w).zip(mj.iter()) {
+                let (pos, neg) = sum.split_at_mut(w);
+                let target = if *x >= 0 { pos } else { neg };
+                let x = u128::from(x.unsigned_abs());
+                let mut carry = 0u64;
+                for (t, ai) in target[..n].iter_mut().zip(&a[..n]) {
+                    let s = u128::from(*t) + u128::from(*ai) * x + u128::from(carry);
+                    *t = s as u64;
+                    carry = (s >> 64) as u64;
+                }
+                let s = u128::from(target[n]) + u128::from(carry);
+                target[n] = s as u64;
+                target[n + 1] += (s >> 64) as u64;
+            }
+        }
+        sums.chunks_exact(2 * w)
+            .map(|sum| {
+                let (pos, neg) = sum.split_at(w);
+                self.sub(&Fp(self.redc_wide(pos)), &Fp(self.redc_wide(neg)))
+            })
+            .collect()
     }
 
     /// The element of canonical little-endian bytes, exactly [`Zp::byte_len`] of them.
@@ -523,15 +598,30 @@ impl Zp {
     }
 
     /// A uniform element: kafes-sampling's [`uniform_below_big`] of $p$, which rejects the words
-    /// whose value (of $\lceil \log_2 p \rceil$ bits) is $p$ or more.
+    /// whose value (of $\lceil \log_2 p \rceil$ bits) is $p$ or more, with the same draws on the
+    /// limbs of the field.
     ///
     /// [`uniform_below_big`]: kafes_sampling::uniform::uniform_below_big
     ///
     /// # Errors
     /// [`Error::Sampling`] if the source is not uniform (256 rejections in a row).
     pub fn random<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
-        let v = kafes_sampling::uniform::uniform_below_big(rng, &self.modulus)?;
-        self.from_biguint(&v)
+        // The draws of uniform_below_big on limbs: the n words of p - 1's bit length (that of p,
+        // as p - 1 = b^k is not a power of two less one), least significant first, the top word
+        // masked, kept if below p.
+        let n = self.n;
+        let top_mask = u64::MAX >> (64 * n as u64 - self.bits);
+        let mut x = [0u64; MAX_LIMBS];
+        for _ in 0..kafes_sampling::uniform::MAX_TRIES {
+            for limb in x[..n].iter_mut() {
+                *limb = rng.next_u64();
+            }
+            x[n - 1] &= top_mask;
+            if less(&x, &self.p, n) {
+                return Ok(self.to_mont(&x));
+            }
+        }
+        Err(kafes_sampling::Error::RejectionLimit(kafes_sampling::uniform::MAX_TRIES).into())
     }
 
     /// A uniform nonzero element: $1 + {}$[`uniform_below_big`] of $p - 1$.

@@ -126,7 +126,7 @@ impl JindoPcs {
             let mut sum = ring_q.zero();
             for (k, ck) in challenges.iter().enumerate() {
                 let t = to_q(&proof.t_hat[k * c.mu + j])?;
-                sum = ring_q.add(&sum, &ring_q.mul_sparse(&t, ck)?);
+                ring_q.mul_sparse_acc(&mut sum, &t, ck)?;
             }
             *hj = ring_q.sub(hj, &ring_q.scale(&sum, bt));
         }
@@ -202,7 +202,7 @@ impl JindoPcs {
             for (alpha, commitment) in alphas.chunks_exact(m0).zip(commitments) {
                 for (i, a) in alpha.iter().enumerate() {
                     let ui = ring_qo.from_i128(&commitment.u[i * c.kappa + j])?;
-                    u = ring_qo.add(&u, &ring_qo.mul_sparse(&ui, a)?);
+                    ring_qo.mul_sparse_acc(&mut u, &ui, a)?;
                 }
             }
             *sj = ring_qo.sub(sj, &ring_qo.scale(&u, bu));

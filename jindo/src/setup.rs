@@ -7,16 +7,22 @@
 //! residues modulo $p_l$ are kafes-sampling's `matrix::expand_entries(seed, domain, 0, rows cols,
 //! d, p_l)`, row by row, with the domain [`DOMAIN_MATRIX`] followed by the name, a byte `/` and
 //! $p_l$ in eight bytes little-endian. The residues are the entries' evaluations (their
-//! transforms, as kafes-math's `NttPlan` orders them), which are uniform exactly when the
-//! coefficients are, and save the forward transforms.
+//! transforms, in the natural order of kafes-math's `NttPlan`, which `crate::rns` puts in the
+//! order of its own transforms), which are uniform exactly when the coefficients are, and save the
+//! forward transforms.
 
 use crate::error::{Error, Result};
 use crate::params::JindoParams;
 use crate::rns::{Eval, Poly, PreparedMatrix, Ring};
 use kafes_sampling::matrix::expand_entries;
+use num_bigint::BigUint;
 
 /// The first part of the domain of every public matrix.
 pub const DOMAIN_MATRIX: &[u8] = b"kafes-jindo/v1/pp/";
+
+/// The bits of the primes of the prover's aggregates: below $2^{50}$, a sum of $2^{14}$ products
+/// of residues stays below $p 2^{64}$ before its reduction (`crate::rns`).
+const AGG_BITS: u32 = 50;
 
 /// The rings and the public matrices of a parameter set.
 #[derive(Clone, Debug)]
@@ -29,6 +35,13 @@ pub(crate) struct Setup {
     pub(crate) ring_qo: Ring,
     /// The basis of the exact products of line 9 of Fig. 7.
     pub(crate) ring_exact: Ring,
+    /// The basis of the prover's aggregates $\sum \alpha_{\iota,i} \hat{\mathbf F}^*_{\iota,i}$ and
+    /// $\sum \alpha_{\iota,i} \mathbf R_{\iota,i}$, whose coefficients are at most $m_0 L w
+    /// \max\lbrace b, B_\chi \rbrace$ in absolute value: primes of 50 bits (`crate::prove`).
+    pub(crate) ring_agg: Ring,
+    /// The basis of the prover's aggregate $\sum \alpha_{\iota,i} \hat{\mathbf t}_{\iota,i}$, of
+    /// coefficients at most $m_0 L w$ times [`crate::Ranges::t`].
+    pub(crate) ring_agg_t: Ring,
     /// $\mathbf A$, $\mu \times (m_1 + 1)$.
     pub(crate) a: PreparedMatrix,
     /// $\mathbf B'$, $\mu \times \nu$.
@@ -80,6 +93,10 @@ impl Setup {
         let ring_q = Ring::new(c.d, &c.q)?;
         let ring_qo = Ring::new(c.d, &c.q_o)?;
         let ring_exact = Ring::covering(c.d, params.consistency_bound())?;
+        let spread = BigUint::from(c.m0) * BigUint::from(c.batch) * BigUint::from(c.weight);
+        let ring_agg = Ring::covering_with(c.d, AGG_BITS, &(&spread * c.b.max(c.chi)))?;
+        let ring_agg_t =
+            Ring::covering_with(c.d, AGG_BITS, &(&spread * BigUint::from(params.ranges().t)))?;
         let a = matrix(&ring_q, seed, b"A", c.mu, c.m1 + 1)?;
         let b = matrix(&ring_q, seed, b"B'", c.mu, c.nu)?;
         let d = matrix(&ring_qo, seed, b"D", c.kappa, c.mu * c.n0)?;
@@ -88,6 +105,8 @@ impl Setup {
             ring_q,
             ring_qo,
             ring_exact,
+            ring_agg,
+            ring_agg_t,
             a,
             b,
             d,
@@ -109,13 +128,13 @@ impl Setup {
                 r.len()
             )));
         }
-        let af = self.ring_q.mat_vec(&self.a, f)?;
-        let br = self.ring_q.mat_vec(&self.b, &r[..nu])?;
-        Ok(af
-            .iter()
-            .zip(&br)
-            .zip(&r[nu..])
-            .map(|((x, y), e)| self.ring_q.add(&self.ring_q.add(x, y), e))
-            .collect())
+        // A f + B' r_1 summed before the inverse transforms, then r_2.
+        let mut t = self
+            .ring_q
+            .mat_vec_sum(&[(&self.a, f), (&self.b, &r[..nu])])?;
+        for (x, e) in t.iter_mut().zip(&r[nu..]) {
+            *x = self.ring_q.add(x, e);
+        }
+        Ok(t)
     }
 }

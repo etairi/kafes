@@ -105,6 +105,7 @@ pub mod setup;
 mod arith;
 mod bits;
 mod commit;
+mod ntt;
 mod prove;
 mod rej;
 mod verify;

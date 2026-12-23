@@ -8,14 +8,18 @@
 //! [`Ring::covering`]: the nine primes just below $2^{62}$ with $2^{13} \mid p - 1$, so for every
 //! $d \le 4096$), or from [`ntt_primes`], which lists the largest primes $\equiv 1 \pmod{2d}$
 //! below $2^{\mathrm{bits}}$ for moduli of other sizes, or from the caller ([`Ring::new`]). Each
-//! prime gets kafes-math's [`NttPlan`] for the root $\psi = x^{(p-1)/2d}$ of its least quadratic
-//! non-residue $x$ (so $\psi^d = -1$ and $\psi$ has order $2d$).
+//! prime gets the transforms of [`crate::ntt`] for the root $\psi = x^{(p-1)/2d}$ of its least
+//! quadratic non-residue $x$ (so $\psi^d = -1$ and $\psi$ has order $2d$).
 //!
-//! **Elements.** A [`Poly`] holds the coefficients' residues and an [`Eval`] the evaluations
-//! $a(\psi_l^{2j+1})$ of the transforms, both prime by prime ($L d$ words, the residues modulo
-//! $p_l$ at $[l d, (l+1) d)$), reduced. A [`Prepared`] operand is an [`Eval`] in Montgomery's form
-//! (each residue times $2^{64} \bmod p_l$), so that its product with an [`Eval`] costs one
-//! Montgomery reduction. The matrices of the commitments are prepared once
+//! **Elements.** A [`Poly`] holds the coefficients' residues and an [`Eval`] the evaluations of
+//! the transforms, both prime by prime ($L d$ words, the residues modulo $p_l$ at $[l d, (l+1)
+//! d)$), reduced. The evaluations are in the order of [`crate::ntt`], $a(\psi_l^{2 \mathrm{rev}(j)
+//! + 1})$ at entry $j$, and [`Ring::eval_from_residues`] takes them in the natural order of
+//! kafes-math's `NttPlan`, $a(\psi_l^{2j + 1})$ at entry $j$, in which the public matrices are
+//! sampled. A [`Prepared`] operand is an [`Eval`] in Montgomery's form (each residue times
+//! $2^{64} \bmod p_l$), so that a product with an [`Eval`] costs one Montgomery reduction, and a
+//! sum of products one reduction per coefficient: the products of a row of a matrix are summed in
+//! 128 bits before their reduction. The matrices of the commitments are prepared once
 //! ([`PreparedMatrix`]).
 //!
 //! **Integers.** The integer of a residue class is its centered representative in $(-Q/2, Q/2]$,
@@ -34,9 +38,10 @@
 
 use crate::celpc::check_terms;
 use crate::error::{Error, Result};
+use crate::ntt::{Ntt, bit_reverse};
 use crate::word;
 use crate::zp::biguint_of;
-use kafes_math::ntt::{MAX_DEGREE, NTT_PRIMES, NttPlan};
+use kafes_math::ntt::{MAX_DEGREE, NTT_PRIMES};
 use num_bigint::{BigInt, BigUint, Sign};
 use num_traits::One;
 
@@ -53,7 +58,7 @@ const MAG_LIMBS: usize = MAX_PRIMES + 1;
 const ACC_LIMBS: usize = 2 * MAG_LIMBS + 1;
 
 /// One NTT prime $p < 2^{62}$, $p \equiv 1 \pmod{2d}$, with the constants of Montgomery's reduction
-/// for $R = 2^{64}$ and its transform plan.
+/// for $R = 2^{64}$, of Barrett's reduction of words, and its transforms.
 #[derive(Clone, Debug)]
 pub(crate) struct Prime {
     p: u64,
@@ -61,13 +66,19 @@ pub(crate) struct Prime {
     neg_inv: u64,
     /// $2^{128} \bmod p$: Montgomery's product by it is the product by $2^{64}$.
     r2: u64,
-    plan: NttPlan,
+    /// $\lfloor 2^{64} / p \rfloor$.
+    barrett: u64,
+    /// The most products of residues that a sum in 128 bits takes before its Montgomery
+    /// reduction: $\lfloor (2^{64} - 1) / p \rfloor$, at least 4, so that the sum stays below
+    /// $p 2^{64}$.
+    lazy: usize,
+    ntt: Ntt,
 }
 
 impl Prime {
-    /// The prime $p$ (checked by the caller) and its plan for degree $d$.
+    /// The prime $p$ (checked by the caller) and its transforms for degree $d$.
     fn new(p: u64, d: usize) -> Result<Self> {
-        let plan = NttPlan::new(p, d, root_of_unity(p, d))?;
+        let ntt = Ntt::new(p, d, root_of_unity(p, d));
         // p^-1 mod 2^64 by Newton's iteration, as in the field.
         let mut x: u64 = 1;
         for _ in 0..6 {
@@ -79,7 +90,9 @@ impl Prime {
             p,
             neg_inv: x.wrapping_neg(),
             r2: word::mul_mod(r, r, p),
-            plan,
+            barrett: ((1u128 << 64) / u128::from(p)) as u64,
+            lazy: (u64::MAX / p) as usize,
+            ntt,
         })
     }
 
@@ -132,31 +145,86 @@ impl Prime {
         if a == 0 { 0 } else { self.p - a }
     }
 
+    /// $x \bmod p$ for a word, by Barrett's reduction: with $m = \lfloor 2^{64}/p \rfloor$, the
+    /// estimate $k = \lfloor x m / 2^{64} \rfloor$ is $\lfloor x/p \rfloor$ or one less, as $x/p
+    /// - 1 < x m / 2^{64} \le x/p$, so $x - kp$ lies in $[0, 2p)$ and one subtraction reduces it.
+    #[inline(always)]
+    fn reduce_u64(&self, x: u64) -> u64 {
+        let k = ((u128::from(x) * u128::from(self.barrett)) >> 64) as u64;
+        let r = x - k * self.p;
+        if r >= self.p { r - self.p } else { r }
+    }
+
     /// $x \bmod p$ for a signed word.
+    #[inline(always)]
     fn reduce_i64(&self, x: i64) -> u64 {
-        let r = x.unsigned_abs() % self.p;
+        let r = self.reduce_u64(x.unsigned_abs());
         if x < 0 { self.neg(r) } else { r }
     }
 
+    /// $x \bmod p$ for a double word $x = h 2^{64} + l$: with $h$ reduced, $(h \bmod p) 2^{64} + l <
+    /// p 2^{64}$, whose Montgomery reduction is $x 2^{-64} \bmod p$, and the product by $2^{64}$
+    /// in Montgomery's form gives back $x \bmod p$.
+    #[inline(always)]
+    fn reduce_u128(&self, x: u128) -> u64 {
+        let high = self.reduce_u64((x >> 64) as u64);
+        self.to_mont(self.redc((u128::from(high) << 64) | (x & u128::from(u64::MAX))))
+    }
+
     /// $x \bmod p$ for a signed double word.
+    #[inline(always)]
     fn reduce_i128(&self, x: i128) -> u64 {
-        let r = (x.unsigned_abs() % u128::from(self.p)) as u64;
+        let r = self.reduce_u128(x.unsigned_abs());
         if x < 0 { self.neg(r) } else { r }
+    }
+
+    /// $\mathrm{out}_t = 2^{-64} \sum_j x_{j,t} y_{j,t} \bmod p$ for the pairs of residues
+    /// $(x_j, y_j)$ (each below $p$), with `acc` as scratch: the products are summed in 128 bits,
+    /// [`Prime::lazy`](Prime) at a time, and each sum is reduced once, by Montgomery's reduction
+    /// (a sum below $p 2^{64}$). For a prepared $x_j$, in Montgomery's form, the result is $\sum_j
+    /// x_j y_j \bmod p$ itself, the sum of the Montgomery products of the pairs.
+    fn sum_products<'a>(
+        &self,
+        pairs: impl IntoIterator<Item = (&'a [u64], &'a [u64])>,
+        out: &mut [u64],
+        acc: &mut [u128],
+    ) {
+        out.fill(0);
+        acc.fill(0);
+        let mut pending = 0;
+        for (x, y) in pairs {
+            for ((a, x), y) in acc.iter_mut().zip(x).zip(y) {
+                *a += u128::from(*x) * u128::from(*y);
+            }
+            pending += 1;
+            if pending == self.lazy {
+                for (o, a) in out.iter_mut().zip(acc.iter_mut()) {
+                    *o = self.add(*o, self.redc(*a));
+                    *a = 0;
+                }
+                pending = 0;
+            }
+        }
+        if pending > 0 {
+            for (o, a) in out.iter_mut().zip(acc.iter()) {
+                *o = self.add(*o, self.redc(*a));
+            }
+        }
     }
 
     /// $x \bmod p$ for the integer of little-endian limbs: Horner's rule in $2^{64}$, each step a
     /// product by $2^{64}$ in Montgomery's form.
     fn reduce_limbs(&self, limbs: impl DoubleEndedIterator<Item = u64>) -> u64 {
-        limbs
-            .rev()
-            .fold(0, |r, limb| self.add(self.to_mont(r), limb % self.p))
+        limbs.rev().fold(0, |r, limb| {
+            self.add(self.to_mont(r), self.reduce_u64(limb))
+        })
     }
 }
 
 /// The primitive $2d$-th root of unity $x^{(p-1)/2d}$ modulo a prime $p \equiv 1 \pmod{2d}$, for the
 /// least quadratic non-residue $x$: $\psi^d = x^{(p-1)/2} = -1$ by Euler's criterion, and $d$ is a
 /// power of two, so $\psi$ has order $2d$.
-fn root_of_unity(p: u64, d: usize) -> u64 {
+pub(crate) fn root_of_unity(p: u64, d: usize) -> u64 {
     let x = (2..p)
         .find(|x| word::pow_mod(*x, (p - 1) / 2, p) == p - 1)
         .expect("an odd prime has a quadratic non-residue");
@@ -415,6 +483,30 @@ impl Ring {
         )))
     }
 
+    /// The ring of degree $d$ over the fewest primes of [`ntt_primes`]`(d, bits, ..)`, the largest
+    /// below $2^{\mathrm{bits}}$, whose product $Q$ exceeds $2B$, as [`Ring::covering`] with primes
+    /// of another size.
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] if [`MAX_PRIMES`] primes do not suffice, or as [`ntt_primes`] and
+    /// [`Ring::new`].
+    pub(crate) fn covering_with(d: usize, bits: u32, bound: &BigUint) -> Result<Self> {
+        let twice = bound << 1u32;
+        let primes = ntt_primes(d, bits, MAX_PRIMES, &[])?;
+        let mut product = BigUint::one();
+        for (count, p) in primes.iter().enumerate() {
+            product *= *p;
+            if product > twice {
+                return Self::new(d, &primes[..=count]);
+            }
+        }
+        Err(Error::Parameter(format!(
+            "no basis of at most {MAX_PRIMES} primes of {bits} bits exceeds twice a bound of {} \
+             bits",
+            bound.bits()
+        )))
+    }
+
     /// The degree $d$.
     pub(crate) fn degree(&self) -> usize {
         self.d
@@ -493,13 +585,22 @@ impl Ring {
         Ok(Poly { data })
     }
 
-    /// The evaluations of residues, prime by prime, as [`Ring::from_residues`] checks them.
+    /// The element of evaluations given prime by prime in the natural order of kafes-math's
+    /// `NttPlan` ($a(\psi_l^{2j+1})$ at entry $j$, module documentation), as
+    /// [`Ring::from_residues`] checks them: the residues are put in the order of the transforms.
     ///
     /// # Errors
     /// As [`Ring::from_residues`].
     pub(crate) fn eval_from_residues(&self, data: Vec<u64>) -> Result<Eval> {
         self.check_residues(&data)?;
-        Ok(Eval { data })
+        let d = self.d;
+        let mut ordered = vec![0u64; data.len()];
+        for (out, natural) in ordered.chunks_exact_mut(d).zip(data.chunks_exact(d)) {
+            for (j, o) in out.iter_mut().enumerate() {
+                *o = natural[bit_reverse(j, d)];
+            }
+        }
+        Ok(Eval { data: ordered })
     }
 
     fn check_residues(&self, data: &[u64]) -> Result<()> {
@@ -537,7 +638,7 @@ impl Ring {
     pub(crate) fn from_u64(&self, a: &[u64]) -> Result<Poly> {
         self.check_len(a.len())?;
         Ok(Poly {
-            data: self.build(|prime, t| a[t] % prime.p),
+            data: self.build(|prime, t| prime.reduce_u64(a[t])),
         })
     }
 
@@ -631,7 +732,7 @@ impl Ring {
         self.check(&[&a.data]);
         let mut data = a.data.clone();
         for (prime, chunk) in self.primes.iter().zip(data.chunks_exact_mut(self.d)) {
-            prime.plan.forward(chunk).expect("a chunk has d residues");
+            prime.ntt.forward(chunk);
         }
         Eval { data }
     }
@@ -641,10 +742,18 @@ impl Ring {
     /// # Panics
     /// Unless $a$ is an element of this ring.
     pub(crate) fn intt(&self, a: &Eval) -> Poly {
+        self.intt_owned(a.clone())
+    }
+
+    /// [`Ring::intt`] in place.
+    ///
+    /// # Panics
+    /// Unless $a$ is an element of this ring.
+    pub(crate) fn intt_owned(&self, a: Eval) -> Poly {
         self.check(&[&a.data]);
-        let mut data = a.data.clone();
+        let mut data = a.data;
         for (prime, chunk) in self.primes.iter().zip(data.chunks_exact_mut(self.d)) {
-            prime.plan.inverse(chunk).expect("a chunk has d residues");
+            prime.ntt.inverse(chunk);
         }
         Poly { data }
     }
@@ -736,13 +845,46 @@ impl Ring {
                 b.len()
             )));
         }
-        let mut acc = Eval {
-            data: vec![0; self.primes.len() * self.d],
-        };
-        for (x, y) in a.iter().zip(b) {
-            self.mul_add_prepared(&mut acc, &self.prepare(x), &self.ntt(y));
+        let xs: Vec<Eval> = a.iter().map(|x| self.ntt(x)).collect();
+        let ys: Vec<Eval> = b.iter().map(|y| self.ntt(y)).collect();
+        let d = self.d;
+        let mut data = vec![0u64; self.primes.len() * d];
+        let mut acc = vec![0u128; d];
+        for (l, (prime, out)) in self.primes.iter().zip(data.chunks_exact_mut(d)).enumerate() {
+            let span = l * d..(l + 1) * d;
+            let pairs = xs
+                .iter()
+                .zip(&ys)
+                .map(|(x, y)| (&x.data[span.clone()], &y.data[span.clone()]));
+            prime.sum_products(pairs, out, &mut acc);
+            // Plain evaluations: the sums times 2^-64, brought back by a product by 2^64.
+            for o in out.iter_mut() {
+                *o = prime.to_mont(*o);
+            }
         }
-        Ok(self.intt(&acc))
+        Ok(self.intt_owned(Eval { data }))
+    }
+
+    /// $\sum_i a_i b_i$ in $\mathcal R_Q$ for prepared $a_i$ and evaluations $b_i$: the products
+    /// summed in 128 bits, each sum reduced once, and one inverse transform.
+    ///
+    /// # Panics
+    /// Unless the entries are elements of this ring.
+    pub(crate) fn inner_prepared(&self, pairs: &[(&Prepared, &Eval)]) -> Poly {
+        let d = self.d;
+        for (a, b) in pairs {
+            self.check(&[&a.data, &b.data]);
+        }
+        let mut data = vec![0u64; self.primes.len() * d];
+        let mut acc = vec![0u128; d];
+        for (l, (prime, out)) in self.primes.iter().zip(data.chunks_exact_mut(d)).enumerate() {
+            let span = l * d..(l + 1) * d;
+            let terms = pairs
+                .iter()
+                .map(|(a, b)| (&a.data[span.clone()], &b.data[span.clone()]));
+            prime.sum_products(terms, out, &mut acc);
+        }
+        self.intt_owned(Eval { data })
     }
 
     /// The matrix of `rows` by `cols` entries, given row by row, prepared for products.
@@ -799,8 +941,8 @@ impl Ring {
         })
     }
 
-    /// $M v$: the transforms of $v$, the products with the prepared entries accumulated row by row,
-    /// and one inverse transform per row.
+    /// $M v$: the transforms of $v$, the products with the prepared entries summed row by row in
+    /// 128 bits, each sum reduced once, and one inverse transform per row.
     ///
     /// # Errors
     /// [`Error::Shape`] unless $v$ has one entry per column.
@@ -808,25 +950,58 @@ impl Ring {
     /// # Panics
     /// Unless the entries are elements of this ring.
     pub(crate) fn mat_vec(&self, m: &PreparedMatrix, v: &[Poly]) -> Result<Vec<Poly>> {
-        if v.len() != m.cols {
-            return Err(Error::Shape(format!(
-                "a matrix of {} columns times a vector of {} entries",
-                m.cols,
-                v.len()
-            )));
+        self.mat_vec_sum(&[(m, v)])
+    }
+
+    /// $\sum_k M_k v_k$ for matrices of the same number of rows: as [`Ring::mat_vec`], with the
+    /// products of every term summed before the one inverse transform of each row.
+    ///
+    /// # Errors
+    /// [`Error::Shape`] unless each $v_k$ has one entry per column of $M_k$ and the matrices have
+    /// the same number of rows.
+    ///
+    /// # Panics
+    /// Unless the entries are elements of this ring.
+    pub(crate) fn mat_vec_sum(&self, terms: &[(&PreparedMatrix, &[Poly])]) -> Result<Vec<Poly>> {
+        let rows = terms.first().map_or(0, |(m, _)| m.rows);
+        for (m, v) in terms {
+            if v.len() != m.cols {
+                return Err(Error::Shape(format!(
+                    "a matrix of {} columns times a vector of {} entries",
+                    m.cols,
+                    v.len()
+                )));
+            }
+            if m.rows != rows {
+                return Err(Error::Shape(format!(
+                    "a sum of products of matrices of {} and {} rows",
+                    rows, m.rows
+                )));
+            }
         }
-        let v: Vec<Eval> = v.iter().map(|x| self.ntt(x)).collect();
-        Ok((0..m.rows)
-            .map(|i| {
-                let mut acc = Eval {
-                    data: vec![0; self.primes.len() * self.d],
-                };
-                for (a, x) in m.entries[i * m.cols..(i + 1) * m.cols].iter().zip(&v) {
-                    self.mul_add_prepared(&mut acc, a, x);
-                }
-                self.intt(&acc)
-            })
-            .collect())
+        let evals: Vec<Vec<Eval>> = terms
+            .iter()
+            .map(|(_, v)| v.iter().map(|x| self.ntt(x)).collect())
+            .collect();
+        let d = self.d;
+        let mut acc = vec![0u128; d];
+        let mut out = Vec::with_capacity(rows);
+        for i in 0..rows {
+            let mut data = vec![0u64; self.primes.len() * d];
+            for (l, (prime, chunk)) in self.primes.iter().zip(data.chunks_exact_mut(d)).enumerate()
+            {
+                let span = l * d..(l + 1) * d;
+                let pairs = terms.iter().zip(&evals).flat_map(|((m, _), v)| {
+                    m.entries[i * m.cols..(i + 1) * m.cols]
+                        .iter()
+                        .zip(v)
+                        .map(|(a, x)| (&a.data[span.clone()], &x.data[span.clone()]))
+                });
+                prime.sum_products(pairs, chunk, &mut acc);
+            }
+            out.push(self.intt_owned(Eval { data }));
+        }
+        Ok(out)
     }
 
     /// $c a$ for $c = \sum_m s_m X^{t_m}$ given by its terms $(t_m, s_m)$, $t_m < d$ and
@@ -839,28 +1014,39 @@ impl Ring {
     /// # Panics
     /// Unless $a$ is an element of this ring.
     pub(crate) fn mul_sparse(&self, a: &Poly, c: &[(usize, i8)]) -> Result<Poly> {
-        self.check(&[&a.data]);
+        let mut out = self.zero();
+        self.mul_sparse_acc(&mut out, a, c)?;
+        Ok(out)
+    }
+
+    /// $\mathrm{acc} \leftarrow \mathrm{acc} + c a$ for $c$ as in [`Ring::mul_sparse`]: for each term
+    /// $(t, s)$, $s a_j$ is added at $j + t$ for $j < d - t$ and subtracted at $j + t - d$ for the
+    /// others ($X^d = -1$), two loops of additions or subtractions modulo each prime.
+    ///
+    /// # Errors
+    /// [`Error::Shape`] for an exponent $t \ge d$ or a sign other than $\pm 1$.
+    ///
+    /// # Panics
+    /// Unless $a$ and the accumulator are elements of this ring.
+    pub(crate) fn mul_sparse_acc(&self, acc: &mut Poly, a: &Poly, c: &[(usize, i8)]) -> Result<()> {
+        self.check(&[&a.data, &acc.data]);
         check_terms(c, self.d)?;
         let d = self.d;
-        let mut data = vec![0u64; a.data.len()];
-        for ((prime, x), out) in self.chunks(&a.data).zip(data.chunks_exact_mut(d)) {
+        for ((prime, x), out) in self.chunks(&a.data).zip(acc.data.chunks_exact_mut(d)) {
+            let p = prime.p;
             for &(t, sign) in c {
-                for (j, xj) in x.iter().enumerate() {
-                    // X^t a_j X^j = a_j X^(j+t), and X^(j+t) = -X^(j+t-d) past the degree.
-                    let (m, wrapped) = if j + t < d {
-                        (j + t, false)
-                    } else {
-                        (j + t - d, true)
-                    };
-                    out[m] = if wrapped == (sign < 0) {
-                        prime.add(out[m], *xj)
-                    } else {
-                        prime.sub(out[m], *xj)
-                    };
+                let (low, high) = out.split_at_mut(t);
+                let (head, tail) = x.split_at(d - t);
+                if sign > 0 {
+                    add_assign_mod(high, head, p);
+                    sub_assign_mod(low, tail, p);
+                } else {
+                    sub_assign_mod(high, head, p);
+                    add_assign_mod(low, tail, p);
                 }
             }
         }
-        Ok(Poly { data })
+        Ok(())
     }
 
     /// The mixed-radix digits of coefficient $t$ of the residues `data`, into `v`, and whether the
@@ -897,10 +1083,12 @@ impl Ring {
                 v[j]
             }
         };
+        // X < Q < 2^(62 L) takes at most L limbs, and Q - X too.
+        let len = self.primes.len().min(MAG_LIMBS);
         for j in (0..self.primes.len()).rev() {
             let p = u128::from(self.primes[j].p);
             let mut carry = u128::from(digit(j));
-            for limb in out.iter_mut() {
+            for limb in out[..len].iter_mut() {
                 let s = u128::from(*limb) * p + carry;
                 *limb = s as u64;
                 carry = s >> 64;
@@ -939,6 +1127,28 @@ impl Ring {
     /// Unless $a$ is an element of this ring.
     pub(crate) fn lift(&self, a: &Poly) -> Vec<BigInt> {
         (0..self.d).map(|t| self.lift_coeff(a, t)).collect()
+    }
+
+    /// The centered representatives of the coefficients of $a$ as `i128`, without big integers,
+    /// or `None` if one has an absolute value of $2^{127}$ or more.
+    ///
+    /// # Panics
+    /// Unless $a$ is an element of this ring.
+    pub(crate) fn lift_i128(&self, a: &Poly) -> Option<Vec<i128>> {
+        self.check(&[&a.data]);
+        let mut v = [0u64; MAX_PRIMES];
+        let mut m = [0u64; MAG_LIMBS];
+        let mut out = Vec::with_capacity(self.d);
+        for t in 0..self.d {
+            let negative = self.digits(&a.data, t, &mut v);
+            self.magnitude(&v, negative, &mut m);
+            if m[2..].iter().any(|x| *x != 0) || m[1] >> 63 != 0 {
+                return None;
+            }
+            let x = ((u128::from(m[1]) << 64) | u128::from(m[0])) as i128;
+            out.push(if negative { -x } else { x });
+        }
+        Some(out)
     }
 
     /// $\lVert a \rVert_2^2$ of the centered representatives, exactly.
@@ -1144,6 +1354,26 @@ pub(crate) fn sparse_terms(c: &[i64]) -> Result<Vec<(usize, i8)>> {
             ))),
         })
         .collect()
+}
+
+/// $\mathrm{out} \leftarrow \mathrm{out} + x \bmod p$, entry by entry, for residues below $p <
+/// 2^{62}$: a loop that vectorizes.
+#[inline(always)]
+fn add_assign_mod(out: &mut [u64], x: &[u64], p: u64) {
+    for (o, x) in out.iter_mut().zip(x) {
+        let s = *o + *x;
+        *o = if s >= p { s - p } else { s };
+    }
+}
+
+/// $\mathrm{out} \leftarrow \mathrm{out} - x \bmod p$, entry by entry, for residues below $p <
+/// 2^{62}$.
+#[inline(always)]
+fn sub_assign_mod(out: &mut [u64], x: &[u64], p: u64) {
+    for (o, x) in out.iter_mut().zip(x) {
+        let s = *o + p - *x;
+        *o = if s >= p { s - p } else { s };
+    }
 }
 
 /// $\mathrm{acc} \leftarrow \mathrm{acc} + m^2$ on limbs.
