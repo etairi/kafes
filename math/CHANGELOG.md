@@ -3,9 +3,9 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.1.2] - 2026-12-24
 
-Products, transforms and every value are those of 0.1.1, bit for bit.
+Products, transforms and every value are those of 0.1.1, bit for bit. It needs kafes-simd 0.2.
 
 ### Added
 
@@ -14,9 +14,8 @@ Products, transforms and every value are those of 0.1.1, bit for bit.
   loops `kafes_simd::vectorize` compiles for the processor's widest instructions, with the exact
   arithmetic of the transforms, and in eight 64-bit words in Montgomery's form with AVX-512 IFMA
   (`IfmaField`, and `IfmaLanes`, aligned to cache lines) for *q* below about 2<sup>49</sup>.
-  `RangeNodes::values_lanes`, with
-  `lane_constants`, `LaneConstants` and `LaneScratch`, evaluates a range polynomial at the nodes
-  of several pairs at once with either.
+  `RangeNodes::values_lanes`, with `lane_constants`, `LaneConstants` and `LaneScratch`, evaluates a
+  range polynomial at the nodes of several pairs at once with either.
 - `par`: the parallel iterators of the kafes crates, Rayon's with the feature `parallel` and
   sequential stand-ins without it.
 - The feature `parallel`, on by default: Rayon's threads. Without it every loop runs on the
@@ -26,10 +25,9 @@ Products, transforms and every value are those of 0.1.1, bit for bit.
 ### Changed
 
 - The transforms, products and reductions of `fma` and `rns` run through `kafes_simd::vectorize`:
-  compiled
-  for AVX-512, or AVX2 with FMA, when the processor has them, chosen at run time, with the lifts,
-  layouts and CRT around them. A build for baseline x86-64, as crates.io's, then multiplies as
-  fast as one with `-C target-cpu=native`, where it was 7 to 26 times slower (an EPYC Milan, one
+  compiled for AVX-512, or AVX2 with FMA, when the processor has them, chosen at run time, with the
+  lifts, layouts and CRT around them. A build for baseline x86-64, as crates.io's, then multiplies
+  as fast as one with `-C target-cpu=native`, where it was 7 to 26 times slower (an EPYC Milan, one
   thread). `fma::vector_instructions` reports the instructions in use.
 - A ring of a modulus and degree shares one multiplication plan with the other rings of the same
   modulus and degree, made once per process (the most recent 32 are kept), and the plans' tables

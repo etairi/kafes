@@ -39,11 +39,11 @@ serde_json = "1"
 sha2 = "0.10"
 shake = "0.1"
 thiserror = "2"
-kafes-greyhound = { path = "greyhound", version = "0.2.1", default-features = false }
-kafes-math = { path = "math", version = "0.1.0", default-features = false }
-kafes-sampling = { path = "sampling", version = "0.1.0" }
+kafes-greyhound = { path = "greyhound", version = "0.2.2", default-features = false }
+kafes-math = { path = "math", version = "0.1.2", default-features = false }
+kafes-sampling = { path = "sampling", version = "0.1.2" }
 kafes-simd = { path = "simd", version = "0.2.0" }
-kafes-transcript = { path = "transcript", version = "0.1.0" }
+kafes-transcript = { path = "transcript", version = "0.1.2" }
 
 # Tests run optimized (the arithmetic tests are heavy); overflow checks and debug assertions stay on.
 [profile.test]

@@ -1,6 +1,6 @@
 [package]
 name = "kafes-hachi"
-version = "0.2.0"
+version = "0.2.1"
 description = "Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156): commitments to multilinear polynomials and vectors over extension fields of a prime field, recursive evaluation proofs, optional masks, and Greyhound as an optional tail"
 documentation = "https://docs.rs/kafes-hachi"
 readme = "README.md"

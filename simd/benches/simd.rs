@@ -10,7 +10,7 @@
 //! | `keccak/one/{portable,kernels}` | Keccak-f\[1600\] on one state ([`keccak_f1600_one_with`]) |
 //! | `keccak/{4,8}-states/{portable,kernels}` | on four and eight states ([`keccak_f1600_with`]) |
 //! | `shake128-lanes/{1,4,8}/{portable,kernels}` | SHAKE128 of that many 48-byte messages, 16 blocks of 168 bytes from each |
-//! | `keep-below/{portable,kernels}` | the words of one block below a 33-bit bound ([`keep_below_with`]) |
+//! | `keep-below/{portable,kernels}` | the words of one block below a 33-bit bound ([`keep_below_with`]), `kernels` with the AVX-512F selection where present |
 //!
 //! `kernels` is what [`kernels`] finds on the processor (printed first), and `portable` is
 //! [`Kernels::PORTABLE`]. On a processor without a kernel the two rows run the same code.
@@ -81,7 +81,10 @@ fn keep_below(c: &mut Criterion) {
     // A block whose words pass the 33-bit mask about half the time below q.
     let block: [u8; 168] = core::array::from_fn(|i| (i as u8).wrapping_mul(151).wrapping_add(7));
     let (mask, q) = ((1u64 << 33) - 1, (1u64 << 32) + 15);
-    for (name, choice) in choices() {
+    for (name, mut choice) in choices() {
+        // `kernels()` leaves out the AVX-512F selection, slower where measured: ask for it, which
+        // `keep_below_with` runs where the processor has AVX-512F.
+        choice.keep_avx512 = name == "kernels";
         group.bench_function(name, |b| {
             let mut out = [0u64; 24];
             b.iter(|| keep_below_with(choice, black_box(&block), mask, q, &mut out));

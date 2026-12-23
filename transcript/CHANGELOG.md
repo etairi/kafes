@@ -3,6 +3,16 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.1.2] - 2026-12-24
+
+Transcripts and challenges are those of 0.1.1, byte for byte.
+
+### Changed
+
+- It needs kafes-simd 0.2, as the other kafes crates now do, so that a build has one kafes-simd.
+- The performance notes (`docs/performance.md`) measure five processors, x86-64 with AVX2 or
+  AVX-512 and AArch64.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

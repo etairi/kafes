@@ -3,7 +3,9 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.1.2] - 2026-12-24
+
+Samples are those of 0.1.1, bit for bit. It needs kafes-simd 0.2.
 
 ### Added
 

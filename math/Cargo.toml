@@ -1,6 +1,6 @@
 [package]
 name = "kafes-math"
-version = "0.1.1"
+version = "0.1.2"
 description = "Modulus-generic arithmetic for lattice-based proofs: integers modulo a runtime prime, exact products in power-of-two cyclotomic rings, gadget decompositions, extension fields in Hachi's subfield basis and the maps between field and ring"
 documentation = "https://docs.rs/kafes-math"
 readme = "README.md"

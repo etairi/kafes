@@ -3,9 +3,10 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.2.2] - 2026-12-24
 
-Parameters, commitments and proofs are those of 0.2.1, byte for byte.
+Parameters, commitments and proofs are those of 0.2.1, byte for byte. It needs kafes-math 0.1.2
+(`par`) and kafes-sampling 0.1.2 (`ShakePrgLanes`).
 
 ### Added
 
@@ -17,7 +18,9 @@ Parameters, commitments and proofs are those of 0.2.1, byte for byte.
 - The public matrices read the streams of their blocks eight at a time in lockstep
   (`kafes_sampling::ShakePrgLanes`), with the vector kernels of kafes-simd: the same entries.
 - The arithmetic of kafes-math runs with the processor's widest vector instructions, chosen at
-  run time, so a build without `-C target-cpu=native` is no longer slower.
+  run time, so committing is as fast in a build for baseline x86-64 as in one for the processor.
+  jali's LaBRADOR, most of a proof, still proves twice as fast built for x86-64-v3 (AVX2, FMA,
+  BMI2) or for the processor (`docs/performance.md`).
 
 ## [0.2.1] - 2026-12-23
 

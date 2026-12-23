@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-greyhound"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "criterion",
  "jali",
@@ -607,7 +607,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-hachi"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "kafes-greyhound",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-math"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "criterion",
  "crypto-bigint",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-sampling"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "criterion",
  "kafes-simd",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-transcript"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "criterion",
  "kafes-simd",

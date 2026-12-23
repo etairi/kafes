@@ -3,7 +3,10 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-24
+
+Every kernel returns the bits of the portable code, as before. `Kernels` is `#[non_exhaustive]`,
+so this release breaks code that builds it field by field.
 
 ### Added
 
@@ -28,6 +31,9 @@ versioning](https://semver.org). Before 1.0, a minor version may break the API.
   or `kernels()` with its fields set.
 - `kernels()` reports the kernels that the process uses, and the `*_with` functions run any
   kernel that the processor has, so that the tests compare them all.
+- `keep_below` no longer takes its AVX-512 kernel by default: the portable code was faster on an
+  Intel Sapphire Rapids and an AMD EPYC Genoa. `keep_below_with` runs it where the processor has
+  AVX-512F, and the tests compare it.
 
 ## [0.1.1] - 2026-12-21
 

@@ -1,6 +1,6 @@
 [package]
 name = "kafes-sampling"
-version = "0.1.1"
+version = "0.1.2"
 description = "Samplers for lattice-based proofs: a SHAKE128 PRG, exact uniform and short samplers, ℓ₁-ball challenges, seeded matrices, uniform rejection sampling and discrete Gaussians"
 documentation = "https://docs.rs/kafes-sampling"
 readme = "README.md"

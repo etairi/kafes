@@ -392,8 +392,9 @@ pub fn vectorize_choices() -> [Kernels; 3] {
 /// The words of a SHAKE128 block (168 bytes, 21 little-endian 64-bit words) that a rejection
 /// sampler keeps, in order: each word ANDed with `mask` and kept if below `q`. The kept words are
 /// written to the start of `out` (the words after them are unspecified), and their number and
-/// their bits (bit $j$ for word $j$) are returned. With the AVX-512F kernel of [`kernels`] the
-/// words are compared eight at a time and compressed, otherwise one by one: the same output.
+/// their bits (bit $j$ for word $j$) are returned. The words are compared one by one: the
+/// AVX-512F kernel, which compares them eight at a time and compresses them, was slower where
+/// measured, so [`kernels`] leaves it out. [`keep_below_with`] runs it: the same output.
 #[inline]
 pub fn keep_below(block: &[u8; 168], mask: u64, q: u64, out: &mut [u64; 24]) -> (usize, u32) {
     keep_below_with(kernels(), block, mask, q, out)
@@ -409,9 +410,9 @@ pub fn keep_below_with(
     out: &mut [u64; 24],
 ) -> (usize, u32) {
     #[cfg(target_arch = "x86_64")]
-    if use_kernels.keep_avx512 && kernels().keep_avx512 {
-        // SAFETY: the processor has AVX-512F (`kernels`), and the kernel reads only the block and
-        // writes only `out`.
+    if kernels_present(use_kernels).keep_avx512 {
+        // SAFETY: the processor has AVX-512F (`kernels_present`), and the kernel reads only the
+        // block and writes only `out`.
         return unsafe { select_x86::keep_below_avx512(block, mask, q, out) };
     }
     let _ = use_kernels;
