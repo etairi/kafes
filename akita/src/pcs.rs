@@ -37,8 +37,8 @@ use crate::{Error, Result};
 /// protocol. No schedule carries a security claim yet.
 #[derive(Clone, Debug)]
 pub struct Akita {
-    plan: Plan,
-    ctx: Ctx,
+    pub(crate) plan: Plan,
+    pub(crate) ctx: Ctx,
 }
 
 /// A commitment under the root's shape: the outer image $\mathbf u$, $S_B n_B d_B$ residues by
@@ -53,6 +53,11 @@ impl Commitment {
     /// The payload.
     pub fn payload(&self) -> &[u64] {
         &self.payload
+    }
+
+    /// The commitment with a decoded payload (`crate::encode`).
+    pub(crate) fn from_payload(payload: Vec<u64>) -> Self {
+        Self { payload }
     }
 }
 

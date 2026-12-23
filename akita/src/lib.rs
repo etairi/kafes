@@ -30,6 +30,9 @@
 //!   sum-check of degree 3 (Section 7.4).
 //! - **Terminal** (Section 8.2): the last fold binds the inner state of its successor, and the
 //!   terminal reveals the partials and the response and checks them directly.
+//! - **Encodings** (App. L.1 and L.2, [`Akita::proof_to_bytes`], [`Akita::commitment_to_bytes`]):
+//!   canonical bytes whose every count and width the schedule fixes, without a header, which
+//!   decode only from themselves.
 //!
 //! The parts below them: the field $E$ on kafes-math's `Fqk<4>` in the paper's ring-subfield
 //! basis, multilinear tables in the paper's little-endian variable order, a sum-check engine in
@@ -38,9 +41,10 @@
 //!
 //! **Not yet**: direct coefficient packing at levels 0 and 1, the quotient-free check, the exact
 //! $\ell_2$ route, setup offloading, batches of several claims or groups, the terminal's
-//! last-block variant, encodings of proofs, and above all a parameter rule with security levels. **No schedule carries a security
-//! claim.** The verifier evaluates the relation's public weights by brute force, in time linear in
-//! the witness and the matrices.
+//! last-block variant, a prefix code for the terminal's response (App. L.2), and above all a
+//! parameter rule with security levels. **No schedule carries a security claim.** The verifier
+//! evaluates the relation's public weights by brute force, in time linear in the witness and the
+//! matrices.
 //!
 //! ## Example
 //!
@@ -81,6 +85,13 @@
 //! let (commitment, opening) = akita.commit(&f)?;
 //! let proof = akita.prove(&[1; 32], &commitment, &opening, &point, &value)?;
 //! akita.verify(&[1; 32], &commitment, &point, &value, &proof)?;
+//!
+//! // Commitments and proofs encode to bytes, and decode only from their own encodings.
+//! let bytes = akita.proof_to_bytes(&proof);
+//! assert_eq!(bytes.len(), akita.proof_bytes());
+//! let proof = akita.proof_from_bytes(&bytes)?;
+//! let commitment = akita.commitment_from_bytes(&akita.commitment_to_bytes(&commitment))?;
+//! akita.verify(&[1; 32], &commitment, &point, &value, &proof)?;
 //! # Ok(())
 //! # }
 //! ```
@@ -103,6 +114,7 @@ mod challenges;
 mod commit;
 mod compress;
 mod ctx;
+mod encode;
 mod field;
 mod fold;
 mod fs;

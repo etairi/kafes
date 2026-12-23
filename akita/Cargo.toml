@@ -28,5 +28,7 @@ rand.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The property tests of the encodings (round trips and the rejection of anything else).
+proptest.workspace = true
 # The digest of the operator-norm tables, pinned against the reference implementation's.
 sha2.workspace = true
