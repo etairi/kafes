@@ -1,6 +1,6 @@
 [package]
 name = "kafes-akita"
-version = "0.1.0"
+version = "0.1.1"
 description = "Akita (Dao et al., ePrint 2026/1983) over the 32-bit prime 2^32 - 99: commitments to multilinear polynomials, compressed to 128 bytes, folds by direct coefficient packing and by the evaluation trace, the terminal, canonical encodings, and parameter sets at 100 bits"
 documentation = "https://docs.rs/kafes-akita"
 readme = "README.md"
