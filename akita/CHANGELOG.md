@@ -3,11 +3,10 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-24
 
-The first version, to be released as 0.1.0. It needs kafes-math 0.1.2, kafes-sampling 0.1.2 and
-kafes-transcript 0.1.2. Four parameter sets at 100 bits carry its security claim, and no other
-schedule does.
+The first release. It needs kafes-math 0.1.2, kafes-sampling 0.1.2 and kafes-transcript 0.1.2.
+Four parameter sets at 100 bits carry its security claim, and no other schedule does.
 
 ### Added
 
