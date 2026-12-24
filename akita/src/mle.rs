@@ -4,6 +4,7 @@
 //! $2y + 1$. kafes-hachi's tables take the opposite order (the first variable as the most
 //! significant bit), so the two must not be mixed.
 
+use crate::field::{self, DEGREE, E};
 use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
 
@@ -13,7 +14,7 @@ pub(crate) const PARALLEL_FROM: usize = 1 << 10;
 
 /// $\widetilde{eq}(\mathbf a, \mathbf b) = \prod_j (a_j b_j + (1 - a_j)(1 - b_j))$ for points of
 /// equal length.
-pub(crate) fn eq_eval<const K: usize>(field: &Fqk<K>, a: &[Ext<K>], b: &[Ext<K>]) -> Ext<K> {
+pub(crate) fn eq_eval(field: &Fqk<DEGREE>, a: &[E], b: &[E]) -> E {
     debug_assert_eq!(a.len(), b.len(), "points of one length");
     let one = field.one();
     a.iter().zip(b).fold(one, |acc, (x, y)| {
@@ -23,13 +24,19 @@ pub(crate) fn eq_eval<const K: usize>(field: &Fqk<K>, a: &[Ext<K>], b: &[Ext<K>]
     })
 }
 
-/// The table $(\widetilde{eq}(\mathbf r, x))_{x < 2^\mu}$ of a point $\mathbf r \in E^\mu$, entry
-/// $x$ at its little-endian address: $\prod_j r_j$ over the bits $x_j = 1$ times $\prod_j (1 -
-/// r_j)$ over the bits $x_j = 0$. Variable $j$ doubles the table: the entries with bit $j$ set are
-/// the previous ones times $r_j$, the others times $1 - r_j$.
-pub(crate) fn eq_table<const K: usize>(field: &Fqk<K>, point: &[Ext<K>]) -> Vec<Ext<K>> {
+/// The table $(\widetilde{eq}(\mathbf r, x))_{x < 2^\mu}$ of a point $\mathbf r \in E^\mu$ of
+/// canonical coordinates, entry $x$ at its little-endian address: $\prod_j r_j$ over the bits $x_j =
+/// 1$ times $\prod_j (1 - r_j)$ over the bits $x_j = 0$. Variable $j$ doubles the table: the entries
+/// with bit $j$ set are the previous ones times $r_j$, the others times $1 - r_j$.
+pub(crate) fn eq_table(field: &Fqk<DEGREE>, point: &[E]) -> Vec<E> {
+    eq_table_from(field, field.one(), point)
+}
+
+/// $c \, \widetilde{eq}(\mathbf r, x)$ for every $x$ ([`eq_table`] started from $c$ in place of 1),
+/// for canonical $c$ and $\mathbf r$.
+pub(crate) fn eq_table_from(field: &Fqk<DEGREE>, c: E, point: &[E]) -> Vec<E> {
     let mut table = Vec::with_capacity(1 << point.len());
-    table.push(field.one());
+    table.push(field.reduce(&c));
     for r in point {
         let n = table.len();
         table.resize(2 * n, field.zero());
@@ -38,35 +45,27 @@ pub(crate) fn eq_table<const K: usize>(field: &Fqk<K>, point: &[Ext<K>]) -> Vec<
             .zip(high.par_iter_mut())
             .with_min_len(PARALLEL_FROM)
             .for_each(|(lo, hi)| {
-                *hi = field.mul(lo, r);
-                *lo = field.sub(lo, hi);
+                *hi = field::mul(lo, r);
+                *lo = field::sub(lo, hi);
             });
     }
     table
 }
 
 /// The table with variable $0$ bound to $r$: entry $y$ is $f\[2y\] + r (f\[2y + 1\] - f\[2y\])$, for a
-/// table of even length.
-pub(crate) fn bind_low<const K: usize>(
-    field: &Fqk<K>,
-    table: &[Ext<K>],
-    r: &Ext<K>,
-) -> Vec<Ext<K>> {
+/// table of even length and canonical entries.
+pub(crate) fn bind_low(_field: &Fqk<DEGREE>, table: &[E], r: &E) -> Vec<E> {
     debug_assert!(table.len().is_multiple_of(2), "a table of even length");
     table
         .par_chunks(2)
         .with_min_len(PARALLEL_FROM)
-        .map(|pair| field.add(&pair[0], &field.mul(r, &field.sub(&pair[1], &pair[0]))))
+        .map(|pair| field::add(&pair[0], &field::mul(r, &field::sub(&pair[1], &pair[0]))))
         .collect()
 }
 
-/// The multilinear extension of a table of $2^\mu$ values at $\mathbf r \in E^\mu$, binding
-/// variable $0$ (the least significant bit of the address) first.
-pub(crate) fn evaluate<const K: usize>(
-    field: &Fqk<K>,
-    table: &[Ext<K>],
-    point: &[Ext<K>],
-) -> Ext<K> {
+/// The multilinear extension of a table of $2^\mu$ canonical values at $\mathbf r \in E^\mu$,
+/// binding variable $0$ (the least significant bit of the address) first.
+pub(crate) fn evaluate(field: &Fqk<DEGREE>, table: &[E], point: &[E]) -> E {
     debug_assert_eq!(table.len(), 1 << point.len(), "a table of 2^mu values");
     let mut current = table.to_vec();
     for r in point {
@@ -75,8 +74,39 @@ pub(crate) fn evaluate<const K: usize>(
     current.first().copied().unwrap_or_else(|| field.zero())
 }
 
+/// $\widetilde{eq}(\mathbf r, x)$ for any address $x < 2^\mu$ of a point $\mathbf r \in E^\mu$: the
+/// tables of the low and the high half of its coordinates, whose entries at the two halves of the
+/// address multiply to it ([`EqAt::at`]).
+pub(crate) struct EqAt {
+    low: Vec<E>,
+    high: Vec<E>,
+    split: usize,
+}
+
+impl EqAt {
+    /// The tables of `point`.
+    pub(crate) fn new(field: &Fqk<DEGREE>, point: &[E]) -> Self {
+        let split = point.len() / 2;
+        Self {
+            low: eq_table(field, &point[..split]),
+            high: eq_table(field, &point[split..]),
+            split,
+        }
+    }
+
+    /// $\widetilde{eq}(\mathbf r, x)$, or zero for an address beyond the point's $2^\mu$.
+    #[inline(always)]
+    pub(crate) fn at(&self, x: usize) -> E {
+        let mask = (1 << self.split) - 1;
+        match self.high.get(x >> self.split) {
+            Some(high) => field::mul(&self.low[x & mask], high),
+            None => Ext([0u64; DEGREE]),
+        }
+    }
+}
+
 /// $\sum_x a_x b_x$ over two tables of one length.
-pub(crate) fn inner<const K: usize>(field: &Fqk<K>, a: &[Ext<K>], b: &[Ext<K>]) -> Ext<K> {
+pub(crate) fn inner(field: &Fqk<DEGREE>, a: &[E], b: &[E]) -> E {
     debug_assert_eq!(a.len(), b.len(), "tables of one length");
     a.iter().zip(b).fold(field.zero(), |acc, (x, y)| {
         field.add(&acc, &field.mul(x, y))
@@ -86,7 +116,7 @@ pub(crate) fn inner<const K: usize>(field: &Fqk<K>, a: &[Ext<K>], b: &[Ext<K>]) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::{DEGREE, E, p32};
+    use crate::field::p32;
     use kafes_sampling::ShakePrg;
     use kafes_sampling::uniform::uniform_mod_q;
 
@@ -118,6 +148,27 @@ mod tests {
             // The table sums to one.
             let sum = table.iter().fold(field.zero(), |a, b| field.add(&a, b));
             assert_eq!(sum, field.one());
+        }
+    }
+
+    /// Point evaluations of eq are the entries of the table, zero beyond it, and a table started
+    /// from c is c times the table.
+    #[test]
+    fn point_evaluations_are_the_entries_of_the_table() {
+        let field = p32().unwrap();
+        for mu in [0usize, 1, 2, 5, 8] {
+            let point = random(&field, 50 + mu as u8, mu);
+            let table = eq_table(&field, &point);
+            let at = EqAt::new(&field, &point);
+            for (x, value) in table.iter().enumerate() {
+                assert_eq!(at.at(x), *value, "mu = {mu}, x = {x}");
+            }
+            assert_eq!(at.at(1 << mu), field.zero());
+            let c = random(&field, 60, 1)[0];
+            let scaled = eq_table_from(&field, c, &point);
+            for (x, value) in table.iter().enumerate() {
+                assert_eq!(scaled[x], field.mul(&c, value), "mu = {mu}, x = {x}");
+            }
         }
     }
 

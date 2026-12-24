@@ -48,12 +48,13 @@ use crate::ctx::Ctx;
 use crate::error::VerifyError;
 use crate::field::{self, DEGREE, E};
 use crate::fs::Fs;
+use crate::fused::Fused;
 use crate::mle;
 use crate::packing;
 use crate::range::{self, RangeProof};
 use crate::relation::{self, ChainMaps, Point, Private, Public};
 use crate::schedule::{FoldGeometry, OpeningMethod, Path, Plan};
-use crate::sumcheck::{self, Shape, Summand, Term};
+use crate::sumcheck::{self, Shape};
 use crate::tensor::{self, TensorProof};
 use crate::trace;
 use crate::{Error, Result};
@@ -356,18 +357,6 @@ fn chain_maps(ctx: &Ctx, fold: &FoldGeometry) -> Result<Option<ChainMaps>> {
     Ok(Some([[map(0, 0)?, map(1, 0)?], [map(0, 1)?, map(1, 1)?]]))
 }
 
-/// The summand of the fused sum-check: $\tilde w m + k \tilde w (\tilde w + 1)$ over the tables
-/// $(w, m, k)$, $k$ the weights of [`range_weights`].
-fn fused_terms(field: &Fqk<DEGREE>) -> Vec<Term<DEGREE>> {
-    [vec![0, 1], vec![2, 0, 0], vec![2, 0]]
-        .into_iter()
-        .map(|factors| Term {
-            coefficient: field.one(),
-            factors,
-        })
-        .collect()
-}
-
 /// $I_{bin}$ (Remark 6.2): the witness addresses of the digits of both stages of both chains,
 /// their padding included, at a compressed level, and nothing otherwise.
 fn binary_spans(fold: &FoldGeometry) -> Vec<Range<usize>> {
@@ -405,11 +394,11 @@ fn range_weights(
     gamma: &E,
     zeta: Option<&E>,
 ) -> Vec<E> {
-    let eq = mle::eq_table(field, r_virt);
-    let mut k: Vec<E> = eq.par_iter().map(|e| field.mul(e, gamma)).collect();
+    let mut k = mle::eq_table_from(field, *gamma, r_virt);
     if let Some(zeta) = zeta {
+        let eq = mle::EqAt::new(field, r_virt);
         for x in binary_spans(fold).into_iter().flatten() {
-            k[x] = field.add(&k[x], &field.mul(&eq[x], zeta));
+            k[x] = field::add(&k[x], &field::mul(&eq.at(x), zeta));
         }
     }
     k
@@ -658,15 +647,10 @@ pub(crate) fn prove(
     let gamma = fs.field_challenge(b"akita/fold/gamma", field)?;
     let (m, row_target) = public.weights(field, &alpha, &tau1)?;
     let sum = field.add(&row_target, &field.mul(&gamma, &image));
-    let table: Vec<E> = w.par_iter().map(|x| field::from_i64(field, *x)).collect();
     let k = range_weights(field, fold, &r_virt, &gamma, zeta.as_ref());
-    let summand = Summand::new(vec![table, m, k], fused_terms(field))?;
+    let tables = Fused::new(field, &w, m, k)?;
     let shape = Shape::standard(lay.variables, 3);
-    let (relation, fused) = if strict {
-        sumcheck::prove(field, fs, &shape, &sum, summand)?
-    } else {
-        sumcheck::prove_relaxed(field, fs, &shape, &sum, summand)?
-    };
+    let (relation, fused) = sumcheck::prove_rounds(field, fs, &shape, &sum, tables, strict)?;
     let value = fused.evaluations[0];
     fs.absorb(b"akita/fold/value", field, &[value]);
     Ok((

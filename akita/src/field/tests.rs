@@ -242,3 +242,42 @@ fn the_encoding_is_the_reference_encoding() {
     assert_eq!(coordinate_bytes(257), 2);
     assert_eq!(coordinate_bytes(65537), 3);
 }
+
+/// The arithmetic of the hot loops gives the elements of `Fqk`: sums, differences, products and
+/// scalings of extreme and random elements, and the reduction of words at the boundaries.
+#[test]
+fn the_word_arithmetic_is_that_of_the_field() {
+    let field = p32().unwrap();
+    let q = field.modulus();
+    let xs = samples(&field);
+    for x in &xs {
+        for y in xs.iter().step_by(7) {
+            assert_eq!(add(x, y), field.add(x, y), "{x:?} + {y:?}");
+            assert_eq!(sub(x, y), field.sub(x, y), "{x:?} - {y:?}");
+            assert_eq!(mul(x, y), field.mul(x, y), "{x:?} * {y:?}");
+        }
+        for c in [0, 1, 2, 99, q / 2, q - 2, q - 1] {
+            assert_eq!(scale(x, c), field.scale(x, c), "{c} * {x:?}");
+        }
+    }
+    for x in [
+        0,
+        1,
+        q - 1,
+        q,
+        q + 1,
+        2 * q,
+        1 << 32,
+        (1 << 32) + 98,
+        u64::MAX,
+        u64::MAX - q,
+    ] {
+        assert_eq!(reduce64(x), x % q, "{x}");
+    }
+    let mut prg = ShakePrg::new(&[9; 32], b"kafes-akita/test/field-words", 0);
+    for _ in 0..10_000 {
+        let x = kafes_sampling::uniform::uniform_below(&mut prg, u64::MAX).unwrap();
+        assert_eq!(reduce64(x), x % q, "{x}");
+        assert!(fold(x) < 100 << 32);
+    }
+}

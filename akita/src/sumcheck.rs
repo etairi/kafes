@@ -46,9 +46,13 @@
 //! 0, 1, \dots$ of its round polynomial by additions, sums the products of each term over the pairs
 //! on Rayon's threads (field sums do not depend on their order, so the messages do not depend on
 //! the number of threads), interpolates once and binds every table: $O(2^\mu)$ operations per table
-//! and per factor of a term, times the degree.
+//! and per factor of a term, times the degree. A summand with structure computes its rounds
+//! itself ([`Rounds`]): the fused relation sum-check (`crate::fold`) and the stages of the range
+//! check (`crate::range`) do, and their round polynomials are the same polynomials, so the
+//! messages are the same.
 
 use crate::error::VerifyError;
+use crate::field::{self, DEGREE, E};
 use crate::mle::{self, PARALLEL_FROM};
 use crate::{Error, Result};
 use kafes_math::fqk::LazySum;
@@ -109,6 +113,7 @@ impl<const K: usize> Summand<K> {
     }
 
     /// The number $\mu$ of variables.
+    #[cfg(test)]
     pub(crate) fn variables(&self) -> usize {
         self.variables
     }
@@ -284,6 +289,60 @@ pub(crate) trait Hooks<const K: usize> {
     fn challenge(&mut self, field: &Fqk<K>, round: usize) -> Result<Ext<K>>;
 }
 
+/// The tables of a sum-check as the prover's rounds read and bind them: [`Summand`] for any
+/// summand, and the summands of `crate::fold` and `crate::range`, which compute the same round
+/// polynomials from their structure.
+pub(crate) trait Rounds<const K: usize> {
+    /// The number of variables still free.
+    fn variables(&self) -> usize;
+    /// The degree of the summand ([`Summand::degree`]).
+    fn degree(&self) -> usize;
+    /// The values at the nodes $z = 0, \dots,$ `nodes` $- 1$ of the round polynomial of the
+    /// current tables, $\sum_y w_y p(y, z)$ ([`round_values`]), with the weights $w_y$ of the
+    /// equality-factored format or $w_y = 1$.
+    fn values(&self, field: &Fqk<K>, weights: Option<&[Ext<K>]>, nodes: usize) -> Vec<Ext<K>>;
+    /// Binds the current variable, bit 0 of the address, to `r` ([`mle::bind_low`]).
+    fn bind(&mut self, field: &Fqk<K>, r: &Ext<K>);
+    /// The value of every table after the last round, in the summand's order.
+    fn evaluations(&self) -> Vec<Ext<K>>;
+    /// The summand at these values of its tables ([`combine`]).
+    ///
+    /// # Errors
+    /// [`Error::Shape`] for values of another number of tables.
+    fn combine(&self, field: &Fqk<K>, values: &[Ext<K>]) -> Result<Ext<K>>;
+}
+
+impl Rounds<DEGREE> for Summand<DEGREE> {
+    fn variables(&self) -> usize {
+        self.variables
+    }
+
+    fn degree(&self) -> usize {
+        Summand::degree(self)
+    }
+
+    fn values(&self, field: &Fqk<DEGREE>, weights: Option<&[E]>, nodes: usize) -> Vec<E> {
+        round_values(field, &self.tables, &self.terms, weights, nodes)
+    }
+
+    fn bind(&mut self, field: &Fqk<DEGREE>, r: &E) {
+        self.tables = self
+            .tables
+            .iter()
+            .map(|t| mle::bind_low(field, t, r))
+            .collect();
+        self.variables = self.variables.saturating_sub(1);
+    }
+
+    fn evaluations(&self) -> Vec<E> {
+        self.tables.iter().map(|t| t[0]).collect()
+    }
+
+    fn combine(&self, field: &Fqk<DEGREE>, values: &[E]) -> Result<E> {
+        combine(field, &self.terms, values)
+    }
+}
+
 /// The matrix that maps the values of a polynomial of degree below `n` at the nodes $0, \dots, n -
 /// 1$ to its coefficients: row $k$, column $i$ holds the coefficient of $X^k$ in the Lagrange
 /// polynomial $\prod_{m \ne i} (X - m)/(i - m)$ of node $i$.
@@ -343,13 +402,13 @@ fn horner<const K: usize>(field: &Fqk<K>, coefficients: &[Ext<K>], r: &Ext<K>) -
 /// $\sum_y w_y \sum_t c_t \prod_{i \in S_t} f_i(y, z)$ with $w_y = \widetilde{eq}(\tau_{>j}, y)$ in
 /// the equality-factored format or $w_y = 1$, and with $f_i(y, z) = f_i\[2y\] + z (f_i\[2y + 1\] -
 /// f_i\[2y\])$ the table's line through its pair $y$.
-fn round_values<const K: usize>(
-    field: &Fqk<K>,
-    tables: &[Vec<Ext<K>>],
-    terms: &[Term<K>],
-    weights: Option<&[Ext<K>]>,
+fn round_values(
+    field: &Fqk<DEGREE>,
+    tables: &[Vec<E>],
+    terms: &[Term<DEGREE>],
+    weights: Option<&[E]>,
     nodes: usize,
-) -> Vec<Ext<K>> {
+) -> Vec<E> {
     let pairs = tables[0].len() / 2;
     let width = terms.len() * nodes;
     let zero = field.zero();
@@ -362,11 +421,11 @@ fn round_values<const K: usize>(
                 // Every table at the nodes z, by additions of the pair's difference.
                 for (table, row) in tables.iter().zip(at.chunks_exact_mut(nodes)) {
                     let (a, b) = (table[2 * y], table[2 * y + 1]);
-                    let delta = field.sub(&b, &a);
+                    let delta = field::sub(&b, &a);
                     let mut v = a;
                     for slot in row.iter_mut() {
                         *slot = v;
-                        v = field.add(&v, &delta);
+                        v = field::add(&v, &delta);
                     }
                 }
                 let weight = weights.map(|w| w[y]);
@@ -374,9 +433,9 @@ fn round_values<const K: usize>(
                     for (z, slot) in out.iter_mut().enumerate() {
                         let product = term.factors.iter().fold(weight, |p, i| {
                             let v = at[i * nodes + z];
-                            Some(p.map_or(v, |p| field.mul(&p, &v)))
+                            Some(p.map_or(v, |p| field::mul(&p, &v)))
                         });
-                        *slot = field.add(slot, &product.unwrap_or_else(|| field.one()));
+                        *slot = field::add(slot, &product.unwrap_or_else(|| field.one()));
                     }
                 }
                 (sums, at)
@@ -387,7 +446,7 @@ fn round_values<const K: usize>(
             || vec![zero; width],
             |mut a, b| {
                 for (x, y) in a.iter_mut().zip(&b) {
-                    *x = field.add(x, y);
+                    *x = field::add(x, y);
                 }
                 a
             },
@@ -407,10 +466,10 @@ fn round_values<const K: usize>(
 /// The table of pair sums $w'_y = w_{2y} + w_{2y+1}$: $\widetilde{eq}(\tau_{>j}, \cdot)$ becomes
 /// $\widetilde{eq}(\tau_{>j+1}, \cdot)$, as the two values of $\widetilde{eq}(\tau_{j+1}, \cdot)$
 /// on a bit sum to one.
-fn pair_sums<const K: usize>(field: &Fqk<K>, w: &[Ext<K>]) -> Vec<Ext<K>> {
+fn pair_sums(w: &[E]) -> Vec<E> {
     w.par_chunks(2)
         .with_min_len(PARALLEL_FROM)
-        .map(|p| field.add(&p[0], &p[1]))
+        .map(|p| field::add(&p[0], &p[1]))
         .collect()
 }
 
@@ -420,13 +479,13 @@ fn pair_sums<const K: usize>(field: &Fqk<K>, w: &[Ext<K>]) -> Vec<Ext<K>> {
 /// [`Error::Parameter`] for a shape that the engine does not take or a summand of higher degree
 /// than the shape allows, [`Error::Shape`] for a summand with another number of variables,
 /// [`Error::Protocol`] if the claim is not the sum, a sampling error from the hooks.
-pub(crate) fn prove<const K: usize, H: Hooks<K>>(
-    field: &Fqk<K>,
+pub(crate) fn prove<H: Hooks<DEGREE>>(
+    field: &Fqk<DEGREE>,
     hooks: &mut H,
-    shape: &Shape<K>,
-    claim: &Ext<K>,
-    summand: Summand<K>,
-) -> Result<(Proof<K>, Opening<K>)> {
+    shape: &Shape<DEGREE>,
+    claim: &E,
+    summand: Summand<DEGREE>,
+) -> Result<(Proof<DEGREE>, Opening<DEGREE>)> {
     prove_with(field, hooks, shape, claim, summand, true)
 }
 
@@ -436,45 +495,58 @@ pub(crate) fn prove<const K: usize, H: Hooks<K>>(
 ///
 /// # Errors
 /// As [`prove`], except [`Error::Protocol`].
-pub(crate) fn prove_relaxed<const K: usize, H: Hooks<K>>(
-    field: &Fqk<K>,
+pub(crate) fn prove_relaxed<H: Hooks<DEGREE>>(
+    field: &Fqk<DEGREE>,
     hooks: &mut H,
-    shape: &Shape<K>,
-    claim: &Ext<K>,
-    summand: Summand<K>,
-) -> Result<(Proof<K>, Opening<K>)> {
+    shape: &Shape<DEGREE>,
+    claim: &E,
+    summand: Summand<DEGREE>,
+) -> Result<(Proof<DEGREE>, Opening<DEGREE>)> {
     prove_with(field, hooks, shape, claim, summand, false)
 }
 
 /// [`prove`], with the checks of the claim if `strict`.
-fn prove_with<const K: usize, H: Hooks<K>>(
-    field: &Fqk<K>,
+fn prove_with<H: Hooks<DEGREE>>(
+    field: &Fqk<DEGREE>,
     hooks: &mut H,
-    shape: &Shape<K>,
-    claim: &Ext<K>,
-    summand: Summand<K>,
+    shape: &Shape<DEGREE>,
+    claim: &E,
+    summand: Summand<DEGREE>,
     strict: bool,
-) -> Result<(Proof<K>, Opening<K>)> {
+) -> Result<(Proof<DEGREE>, Opening<DEGREE>)> {
+    prove_rounds(field, hooks, shape, claim, summand, strict)
+}
+
+/// [`prove`] for any tables with rounds of their own ([`Rounds`]), with the checks of the claim if
+/// `strict`: the same messages as [`prove`] of a [`Summand`] of the same polynomial.
+///
+/// # Errors
+/// As [`prove`] (without the checks of the claim unless `strict`).
+pub(crate) fn prove_rounds<H: Hooks<DEGREE>, R: Rounds<DEGREE>>(
+    field: &Fqk<DEGREE>,
+    hooks: &mut H,
+    shape: &Shape<DEGREE>,
+    claim: &E,
+    mut tables: R,
+    strict: bool,
+) -> Result<(Proof<DEGREE>, Opening<DEGREE>)> {
     shape.check(field)?;
-    if summand.variables() != shape.rounds {
+    if tables.variables() != shape.rounds {
         return Err(Error::Shape(format!(
             "a summand over {} variables for a sum-check of {} rounds",
-            summand.variables(),
+            tables.variables(),
             shape.rounds
         )));
     }
-    if summand.degree() > shape.summand_degree() {
+    if tables.degree() > shape.summand_degree() {
         return Err(Error::Parameter(format!(
             "a summand of degree {} for a sum-check that allows {}",
-            summand.degree(),
+            tables.degree(),
             shape.summand_degree()
         )));
     }
     hooks.begin(field, shape, claim);
     let claim = field.reduce(claim);
-    let Summand {
-        mut tables, terms, ..
-    } = summand;
     let nodes = shape.nodes();
     let matrix = interpolation(field.zq(), nodes);
     // The claim check reads the round polynomial at 0 and 1, also when it is a constant.
@@ -488,7 +560,7 @@ fn prove_with<const K: usize, H: Hooks<K>>(
     let mut point = Vec::with_capacity(shape.rounds);
     let mut rounds = Vec::with_capacity(shape.rounds);
     for j in 0..shape.rounds {
-        let values = round_values(field, &tables, &terms, weights.as_deref(), evaluated);
+        let values = tables.values(field, weights.as_deref(), evaluated);
         let total = match &shape.eq {
             None => field.add(&values[0], &values[1]),
             Some(tau) => {
@@ -519,17 +591,17 @@ fn prove_with<const K: usize, H: Hooks<K>>(
         hooks.absorb_round(field, j, &message);
         let r = hooks.challenge(field, j)?;
         running = horner(field, &full, &r);
-        tables = tables.iter().map(|t| mle::bind_low(field, t, &r)).collect();
+        tables.bind(field, &r);
         if let Some(w) = &mut weights
             && w.len() > 1
         {
-            *w = pair_sums(field, w);
+            *w = pair_sums(w);
         }
         point.push(r);
         rounds.push(message);
     }
-    let evaluations: Vec<Ext<K>> = tables.iter().map(|t| t[0]).collect();
-    if strict && combine(field, &terms, &evaluations)? != running {
+    let evaluations = tables.evaluations();
+    if strict && tables.combine(field, &evaluations)? != running {
         return Err(Error::Protocol(
             "the summand at the point is not the reduced claim (a false claim)".into(),
         ));

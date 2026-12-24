@@ -143,6 +143,7 @@ mod encode;
 mod field;
 mod fold;
 mod fs;
+mod fused;
 mod mle;
 mod packing;
 mod pcs;

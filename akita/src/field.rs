@@ -103,5 +103,95 @@ pub(crate) fn is_canonical<const K: usize>(field: &Fqk<K>, x: &Ext<K>) -> bool {
     x.0.iter().all(|c| *c < field.modulus())
 }
 
+/// $2^{32} \bmod p_{32}$.
+const TWO_32: u64 = 99;
+
+/// The bits below $2^{32}$.
+const LOW_32: u64 = 0xffff_ffff;
+
+/// $128 q$, a multiple of $q$ above every folded product ([`fold`]), which a difference adds so
+/// that it stays nonnegative.
+const OFFSET: u64 = P32 << 7;
+
+/// $x \equiv (x \gg 32) \cdot 99 + (x \bmod 2^{32}) \pmod q$, below $100 \cdot 2^{32} < 2^{39}$ for
+/// every $x < 2^{64}$, as $2^{32} \equiv 99$.
+#[inline(always)]
+pub(crate) fn fold(x: u64) -> u64 {
+    (x >> 32) * TWO_32 + (x & LOW_32)
+}
+
+/// $x \bmod p_{32}$ for every $x < 2^{64}$: two folds ([`fold`]) leave less than $2^{32} + 99^2 <
+/// 2q$, and one subtraction ends it.
+#[inline(always)]
+pub(crate) fn reduce64(x: u64) -> u64 {
+    let t = fold(fold(x));
+    if t >= P32 { t - P32 } else { t }
+}
+
+/// $x + y$ in $E$ for canonical coordinates: the sum of `Fqk::add`.
+#[inline(always)]
+pub(crate) fn add(x: &E, y: &E) -> E {
+    let mut out = [0u64; DEGREE];
+    for t in 0..DEGREE {
+        let s = x.0[t] + y.0[t];
+        out[t] = if s >= P32 { s - P32 } else { s };
+    }
+    Ext(out)
+}
+
+/// $x - y$ in $E$ for canonical coordinates: the difference of `Fqk::sub`.
+#[inline(always)]
+pub(crate) fn sub(x: &E, y: &E) -> E {
+    let mut out = [0u64; DEGREE];
+    for t in 0..DEGREE {
+        out[t] = if x.0[t] >= y.0[t] {
+            x.0[t] - y.0[t]
+        } else {
+            x.0[t] + P32 - y.0[t]
+        };
+    }
+    Ext(out)
+}
+
+/// The folded product of two residues, below $2^{39}$ ([`fold`]).
+#[inline(always)]
+fn product(a: u64, b: u64) -> u64 {
+    fold(a * b)
+}
+
+/// $xy$ in $E$ for canonical coordinates, by the product rule of `Fqk::mul` (the module
+/// documentation) on words: each of the 16 products of coordinates is below $q^2 < 2^{64}$ and
+/// is folded below $2^{39}$ ([`fold`]), a coordinate sums at most seven of them and the offsets of
+/// its subtracted ones, below $2^{42}$, and [`reduce64`] reduces it. The same element as
+/// `Fqk::mul`, which the tests compare.
+#[inline(always)]
+pub(crate) fn mul(x: &E, y: &E) -> E {
+    debug_assert!(
+        x.0.iter().chain(&y.0).all(|c| *c < P32),
+        "canonical factors"
+    );
+    let [a0, a1, a2, a3] = x.0;
+    let [b0, b1, b2, b3] = y.0;
+    let p = product;
+    let tail = p(a1, b1) + p(a2, b2) + p(a3, b3);
+    let (p12, p21, p23, p32, p33) = (p(a1, b2), p(a2, b1), p(a2, b3), p(a3, b2), p(a3, b3));
+    let z0 = p(a0, b0) + 2 * tail;
+    let z1 = p(a0, b1) + p(a1, b0) + p12 + p21 + p23 + p32;
+    let z2 = p(a0, b2) + p(a2, b0) + p(a1, b1) + p(a1, b3) + p(a3, b1) + (OFFSET - p33);
+    let z3 = p(a0, b3) + p(a3, b0) + p12 + p21 + (OFFSET - p23) + (OFFSET - p32);
+    Ext([reduce64(z0), reduce64(z1), reduce64(z2), reduce64(z3)])
+}
+
+/// $c x$ in $E$ for a residue $c < q$ and canonical coordinates: the product of `Fqk::scale`.
+#[inline(always)]
+pub(crate) fn scale(x: &E, c: u64) -> E {
+    debug_assert!(c < P32, "a canonical scalar");
+    let mut out = [0u64; DEGREE];
+    for t in 0..DEGREE {
+        out[t] = reduce64(x.0[t] * c);
+    }
+    Ext(out)
+}
+
 #[cfg(test)]
 mod tests;

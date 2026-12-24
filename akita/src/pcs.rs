@@ -150,7 +150,8 @@ impl Akita {
             )));
         }
         let table: Vec<E> = evaluations.iter().map(|x| field.from_base(*x)).collect();
-        Ok(crate::mle::evaluate(field, &table, point))
+        let point: Vec<E> = point.iter().map(|x| field.reduce(x)).collect();
+        Ok(crate::mle::evaluate(field, &table, &point))
     }
 
     /// The transcript of an opening after its preamble (module documentation).
@@ -205,8 +206,9 @@ impl Akita {
             ));
         }
         let mut fs = self.preamble(context, commitment, point, value);
+        // The arithmetic of the hot loops takes canonical coordinates (`crate::field::mul`).
         let mut claim = Claim {
-            point: point.to_vec(),
+            point: point.iter().map(|x| self.ctx.field.reduce(x)).collect(),
             value: self.ctx.field.reduce(value),
         };
         let mut folds = Vec::with_capacity(self.plan.folds.len());
