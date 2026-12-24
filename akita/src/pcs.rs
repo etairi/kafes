@@ -16,8 +16,8 @@
 //! Section 5.6). Then every fold runs (`crate::fold`), each on the claim that the previous one
 //! left, and the terminal ends the proof (`crate::terminal`).
 //!
-//! **Security.** None is claimed for any schedule yet: the parameter rule, its Module-SIS
-//! estimates and its knowledge-error sums are not written. The tests use small schedules chosen
+//! **Security.** The schedules of [`Schedule::preset`] carry the level of 100 bits
+//! (`crate::security`), and no other schedule carries a claim. The tests use small schedules chosen
 //! for speed.
 
 use crate::commit::{self, Committed};
@@ -34,7 +34,7 @@ use crate::{Error, Result};
 /// and expands the public matrices from the seed, [`Akita::commit`] commits to the evaluations of
 /// a polynomial, and [`Akita::prove`] and [`Akita::verify`] prove and check an opening at a point
 /// of $E^{\ell_0}$ under a 32-byte context that binds the proof to its place in the caller's
-/// protocol. No schedule carries a security claim yet.
+/// protocol. Only the schedules of [`Schedule::preset`] carry a security claim.
 #[derive(Clone, Debug)]
 pub struct Akita {
     pub(crate) plan: Plan,

@@ -253,9 +253,8 @@ impl Family {
         if self.twos > 0 { 2 } else { 1 }
     }
 
-    /// $|C| = \binom{d}{s} \binom{s}{n_2} 2^s$, exactly (Section 3.2).
-    // For the parameter rule, which is not written yet: the certified floors and the tests read it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// $|C| = \binom{d}{s} \binom{s}{n_2} 2^s$, exactly (Section 3.2), which the knowledge error
+    /// of a schedule counts (`crate::security`).
     pub(crate) fn size(&self) -> BigUint {
         let s = self.weight();
         (binomial(self.d, s) * binomial(s, self.twos)) << s

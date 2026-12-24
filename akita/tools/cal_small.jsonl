@@ -1,0 +1,150 @@
+{"n": 64, "m": 192, "bound": 3, "shape": "gsa", "cost": 1477.0765161645832, "beta": 191}
+{"n": 64, "m": 192, "bound": 3, "shape": "gsa", "cost": 1477.0765161645832, "beta": 191}
+{"n": 64, "m": 192, "bound": 3, "shape": "gsa", "cost": 1477.0765161645832, "beta": 191}
+{"n": 64, "m": 192, "bound": 3, "shape": "gsa", "cost": 1477.0765161645832, "beta": 191}
+{"n": 64, "m": 192, "bound": 3, "shape": "gsa", "cost": 1477.0765161645832, "beta": 191}
+{"n": 64, "m": 192, "bound": 7, "shape": "gsa", "cost": 1242.3857627124685, "beta": 191}
+{"n": 64, "m": 192, "bound": 7, "shape": "gsa", "cost": 1242.3857627124685, "beta": 191}
+{"n": 64, "m": 16384, "bound": 7, "shape": "lgsa", "cost": 73.87599999999999, "beta": 253}
+{"n": 64, "m": 192, "bound": 7, "shape": "gsa", "cost": 1242.3857627124685, "beta": 191}
+{"n": 64, "m": 16384, "bound": 3, "shape": "lgsa", "cost": 117.67599999999999, "beta": 403}
+{"n": 64, "m": 192, "bound": 7, "shape": "gsa", "cost": 1242.3857627124685, "beta": 191}
+{"n": 64, "m": 65536, "bound": 3, "shape": "lgsa", "cost": 85.848, "beta": 294}
+{"n": 64, "m": 65536, "bound": 7, "shape": "lgsa", "cost": 54.604, "beta": 187}
+{"n": 64, "m": 192, "bound": 7, "shape": "gsa", "cost": 1242.3857627124685, "beta": 191}
+{"n": 64, "m": 192, "bound": 15, "shape": "gsa", "cost": 1031.312713213842, "beta": 191}
+{"n": 64, "m": 16384, "bound": 15, "shape": "lgsa", "cost": 49.63999999999999, "beta": 170}
+{"n": 64, "m": 192, "bound": 15, "shape": "gsa", "cost": 1031.312713213842, "beta": 191}
+{"n": 64, "m": 65536, "bound": 15, "shape": "lgsa", "cost": 36.791999999999994, "beta": 126}
+{"n": 64, "m": 192, "bound": 15, "shape": "gsa", "cost": 1031.312713213842, "beta": 191}
+{"n": 64, "m": 262144, "bound": 7, "shape": "lgsa", "cost": 40.004, "beta": 137}
+{"n": 64, "m": 192, "bound": 15, "shape": "gsa", "cost": 1031.312713213842, "beta": 191}
+{"n": 64, "m": 262144, "bound": 3, "shape": "lgsa", "cost": 62.196, "beta": 213}
+{"n": 64, "m": 192, "bound": 15, "shape": "gsa", "cost": 1031.312713213842, "beta": 191}
+{"n": 64, "m": 16384, "bound": 31, "shape": "lgsa", "cost": 34.163999999999994, "beta": 117}
+{"n": 64, "m": 192, "bound": 31, "shape": "gsa", "cost": 830.3880432540151, "beta": 191}
+{"n": 64, "m": 262144, "bound": 15, "shape": "lgsa", "cost": 26.572, "beta": 91}
+{"n": 64, "m": 192, "bound": 31, "shape": "gsa", "cost": 830.3880432540151, "beta": 191}
+{"n": 64, "m": 65536, "bound": 31, "shape": "lgsa", "cost": 24.819999999999997, "beta": 85}
+{"n": 64, "m": 192, "bound": 31, "shape": "gsa", "cost": 830.3880432540151, "beta": 191}
+{"n": 64, "m": 262144, "bound": 31, "shape": "lgsa", "cost": 16.644, "beta": 57}
+{"n": 64, "m": 192, "bound": 31, "shape": "gsa", "cost": 830.3880432540151, "beta": 191}
+{"n": 64, "m": 1048576, "bound": 3, "shape": "lgsa", "cost": 45.26, "beta": 155}
+{"n": 64, "m": 192, "bound": 31, "shape": "gsa", "cost": 830.3880432540151, "beta": 191}
+{"n": 64, "m": 16384, "bound": 63, "shape": "lgsa", "cost": 23.067999999999998, "beta": 79}
+{"n": 64, "m": 192, "bound": 63, "shape": "gsa", "cost": 634.6010904366018, "beta": 191}
+{"n": 64, "m": 1048576, "bound": 7, "shape": "lgsa", "cost": 28.616, "beta": 98}
+{"n": 64, "m": 192, "bound": 63, "shape": "gsa", "cost": 634.6010904366018, "beta": 191}
+{"n": 64, "m": 1048576, "bound": 15, "shape": "lgsa", "cost": 18.104, "beta": 62}
+{"n": 64, "m": 192, "bound": 63, "shape": "gsa", "cost": 634.6010904366018, "beta": 191}
+{"n": 64, "m": 65536, "bound": 63, "shape": "lgsa", "cost": 15.475999999999999, "beta": 53}
+{"n": 64, "m": 192, "bound": 63, "shape": "gsa", "cost": 634.6010904366018, "beta": 191}
+{"n": 64, "m": 262144, "bound": 63, "shape": "lgsa", "cost": 11.68, "beta": 40}
+{"n": 64, "m": 192, "bound": 63, "shape": "gsa", "cost": 634.6010904366018, "beta": 191}
+{"n": 128, "m": 16384, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 128, "m": 384, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 65536, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 128, "m": 384, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 262144, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 128, "m": 384, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 64, "m": 1048576, "bound": 31, "shape": "lgsa", "cost": 11.68, "beta": 40}
+{"n": 128, "m": 384, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 1048576, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 128, "m": 384, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 16384, "bound": 7, "shape": "lgsa", "cost": 190.968, "beta": 654}
+{"n": 128, "m": 384, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 65536, "bound": 7, "shape": "lgsa", "cost": 148.92, "beta": 510}
+{"n": 128, "m": 384, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 4194304, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 128, "m": 384, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 262144, "bound": 7, "shape": "lgsa", "cost": 115.92399999999999, "beta": 397}
+{"n": 128, "m": 384, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 64, "m": 1048576, "bound": 63, "shape": "lgsa", "cost": 11.68, "beta": 40}
+{"n": 128, "m": 384, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 16384, "bound": 15, "shape": "lgsa", "cost": 136.364, "beta": 467}
+{"n": 128, "m": 384, "bound": 15, "shape": "gsa", "cost": 2055.7849222581744, "beta": 383}
+{"n": 128, "m": 65536, "bound": 15, "shape": "lgsa", "cost": 108.03999999999999, "beta": 370}
+{"n": 128, "m": 384, "bound": 15, "shape": "gsa", "cost": 2055.7849222581744, "beta": 383}
+{"n": 128, "m": 262144, "bound": 15, "shape": "lgsa", "cost": 85.264, "beta": 292}
+{"n": 128, "m": 384, "bound": 15, "shape": "gsa", "cost": 2055.7849222581744, "beta": 383}
+{"n": 128, "m": 1048576, "bound": 7, "shape": "lgsa", "cost": 90.52, "beta": 310}
+{"n": 128, "m": 384, "bound": 15, "shape": "gsa", "cost": 2055.7849222581744, "beta": 383}
+{"n": 128, "m": 1048576, "bound": 15, "shape": "lgsa", "cost": 67.16, "beta": 230}
+{"n": 128, "m": 384, "bound": 15, "shape": "gsa", "cost": 2055.7849222581744, "beta": 383}
+{"n": 128, "m": 16384, "bound": 31, "shape": "lgsa", "cost": 101.324, "beta": 347}
+{"n": 128, "m": 384, "bound": 31, "shape": "gsa", "cost": 1653.9410159382526, "beta": 383}
+{"n": 128, "m": 65536, "bound": 31, "shape": "lgsa", "cost": 80.884, "beta": 277}
+{"n": 128, "m": 384, "bound": 31, "shape": "gsa", "cost": 1653.9410159382526, "beta": 383}
+{"n": 128, "m": 262144, "bound": 31, "shape": "lgsa", "cost": 64.24, "beta": 220}
+{"n": 128, "m": 384, "bound": 31, "shape": "gsa", "cost": 1653.9410159382526, "beta": 383}
+{"n": 64, "m": 4194304, "bound": 7, "shape": "lgsa", "cost": 19.855999999999998, "beta": 68}
+{"n": 128, "m": 384, "bound": 31, "shape": "gsa", "cost": 1653.9410159382526, "beta": 383}
+{"n": 64, "m": 4194304, "bound": 15, "shape": "lgsa", "cost": 11.68, "beta": 40}
+{"n": 128, "m": 384, "bound": 31, "shape": "gsa", "cost": 1653.9410159382526, "beta": 383}
+{"n": 64, "m": 4194304, "bound": 3, "shape": "lgsa", "cost": 32.412, "beta": 111}
+{"n": 128, "m": 384, "bound": 63, "shape": "gsa", "cost": 1262.3892651907202, "beta": 383}
+{"n": 128, "m": 16384, "bound": 63, "shape": "lgsa", "cost": 76.79599999999999, "beta": 263}
+{"n": 128, "m": 384, "bound": 63, "shape": "gsa", "cost": 1262.3892651907202, "beta": 383}
+{"n": 128, "m": 65536, "bound": 63, "shape": "lgsa", "cost": 61.611999999999995, "beta": 211}
+{"n": 128, "m": 384, "bound": 63, "shape": "gsa", "cost": 1262.3892651907202, "beta": 383}
+{"n": 128, "m": 262144, "bound": 63, "shape": "lgsa", "cost": 49.348, "beta": 169}
+{"n": 128, "m": 384, "bound": 63, "shape": "gsa", "cost": 1262.3892651907202, "beta": 383}
+{"n": 64, "m": 4194304, "bound": 31, "shape": "lgsa", "cost": 11.68, "beta": 40}
+{"n": 128, "m": 384, "bound": 63, "shape": "gsa", "cost": 1262.3892651907202, "beta": 383}
+{"n": 256, "m": 16384, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 65536, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 262144, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 1048576, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 1048576, "bound": 31, "shape": "lgsa", "cost": 51.099999999999994, "beta": 175}
+{"n": 256, "m": 768, "bound": 3, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 16384, "bound": 7, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 65536, "bound": 7, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 262144, "bound": 7, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 4194304, "bound": 3, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 1048576, "bound": 7, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 7, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 16384, "bound": 15, "shape": "lgsa", "cost": 333.756, "beta": 1143}
+{"n": 256, "m": 768, "bound": 15, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 65536, "bound": 15, "shape": "lgsa", "cost": 273.02, "beta": 935}
+{"n": 256, "m": 768, "bound": 15, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 64, "m": 4194304, "bound": 63, "shape": "lgsa", "cost": 11.68, "beta": 40}
+{"n": 256, "m": 768, "bound": 15, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 4194304, "bound": 7, "shape": "lgsa", "cost": null, "error": "OverflowError: (34, 'Numerical result out of range')"}
+{"n": 256, "m": 768, "bound": 15, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 1048576, "bound": 63, "shape": "lgsa", "cost": 39.128, "beta": 134}
+{"n": 256, "m": 768, "bound": 15, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 16384, "bound": 31, "shape": "lgsa", "cost": 255.20799999999997, "beta": 874}
+{"n": 256, "m": 768, "bound": 31, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 262144, "bound": 15, "shape": "lgsa", "cost": 222.212, "beta": 761}
+{"n": 256, "m": 768, "bound": 31, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 65536, "bound": 31, "shape": "lgsa", "cost": 211.11599999999999, "beta": 723}
+{"n": 256, "m": 768, "bound": 31, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 262144, "bound": 31, "shape": "lgsa", "cost": 174.03199999999998, "beta": 596}
+{"n": 256, "m": 768, "bound": 31, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 1048576, "bound": 15, "shape": "lgsa", "cost": 181.332, "beta": 621}
+{"n": 256, "m": 768, "bound": 31, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 16384, "bound": 63, "shape": "lgsa", "cost": 200.01999999999998, "beta": 685}
+{"n": 256, "m": 768, "bound": 63, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 65536, "bound": 63, "shape": "lgsa", "cost": 167.024, "beta": 572}
+{"n": 256, "m": 768, "bound": 63, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 4194304, "bound": 7, "shape": "lgsa", "cost": 70.95599999999999, "beta": 243}
+{"n": 256, "m": 768, "bound": 63, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 262144, "bound": 63, "shape": "lgsa", "cost": 138.992, "beta": 476}
+{"n": 256, "m": 768, "bound": 63, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 256, "m": 1048576, "bound": 31, "shape": "lgsa", "cost": 143.37199999999999, "beta": 491}
+{"n": 256, "m": 768, "bound": 63, "shape": "gsa", "cost": Infinity, "beta": 43}
+{"n": 128, "m": 4194304, "bound": 31, "shape": "lgsa", "cost": 40.588, "beta": 139}
+{"n": 128, "m": 4194304, "bound": 15, "shape": "lgsa", "cost": 53.144, "beta": 182}
+{"n": 256, "m": 1048576, "bound": 63, "shape": "lgsa", "cost": 115.63199999999999, "beta": 396}
+{"n": 128, "m": 4194304, "bound": 63, "shape": "lgsa", "cost": 30.951999999999998, "beta": 106}
+{"n": 256, "m": 4194304, "bound": 15, "shape": "lgsa", "cost": 148.628, "beta": 509}
+{"n": 256, "m": 4194304, "bound": 31, "shape": "lgsa", "cost": 118.844, "beta": 407}
+{"n": 256, "m": 4194304, "bound": 63, "shape": "lgsa", "cost": 96.36, "beta": 330}

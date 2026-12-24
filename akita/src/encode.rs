@@ -344,6 +344,14 @@ fn terminal_bits(c: &TerminalCounts) -> usize {
         + c.response * response_bits(c.bound) as usize
 }
 
+/// The bytes of every proof on a checked plan ([`Akita::proof_bytes`]).
+pub(crate) fn proof_bytes(plan: &Plan) -> usize {
+    let folds: usize = (0..plan.folds.len())
+        .map(|h| fold_bits(&fold_counts(plan, h).expect("a checked schedule")))
+        .sum();
+    (folds + terminal_bits(&terminal_counts(plan))).div_ceil(8)
+}
+
 fn put_tensor(w: &mut Writer, t: &TensorProof) {
     w.elements(&t.partials);
     w.sumcheck(&t.sumcheck);
@@ -480,10 +488,7 @@ impl Akita {
     /// The bytes of the encoding of every proof of this scheme, which depends on the schedule
     /// only (module documentation of `crate::encode`, also in `docs/encodings.md`).
     pub fn proof_bytes(&self) -> usize {
-        let folds: usize = (0..self.plan.folds.len())
-            .map(|h| fold_bits(&fold_counts(&self.plan, h).expect("a checked schedule")))
-            .sum();
-        (folds + terminal_bits(&terminal_counts(&self.plan))).div_ceil(8)
+        proof_bytes(&self.plan)
     }
 
     /// The canonical encoding of a proof (module documentation of `crate::encode`). For a value

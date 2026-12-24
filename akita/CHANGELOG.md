@@ -6,9 +6,22 @@ versioning](https://semver.org). Before 1.0, a minor version may break the API.
 ## [Unreleased]
 
 The first version, to be released as 0.1.0. It needs kafes-math 0.1.2, kafes-sampling 0.1.2 and
-kafes-transcript 0.1.2. No schedule carries a security claim yet.
+kafes-transcript 0.1.2. Four parameter sets at 100 bits carry its security claim, and no other
+schedule does.
 
 ### Added
+
+- Parameter sets at 100 bits for polynomials of 2<sup>16</sup>, 2<sup>20</sup>, 2<sup>22</sup> and
+  2<sup>24</sup> evaluations (`Schedule::preset`, `Security`, `PRESET_VARS`), whose Module-SIS
+  instances the Lattice Estimator costs at 100 bits (classical ADPS16, the lesser of GSA and LGSA,
+  `tools/sis_instances.jsonl`) and whose Fiat-Shamir error, the paper's Eq. (195), is at most
+  2<sup>−100</sup> for 2<sup>15</sup> queries (`QUERY_BUDGET`), with proofs of 71,987 to 78,916
+  bytes and 128-byte commitments (`docs/parameters.md`). The maps of 32 rows, which the script
+  cannot cost, rest on direct calls of the estimator.
+- The paper's knowledge error of a schedule, Eqs. (194) and (195), computed exactly
+  (`Schedule::knowledge_error_bits`, `Schedule::fiat_shamir_bits`).
+- Benchmarks of commitments, proofs and verification at the presets (`benches/akita.rs`,
+  `docs/performance.md`).
 
 - Akita (Dao, Bodaghi, Khajehpour, Vitto, Badakhshan, Georghiades, Liu, Zhang and Thaler,
   Cryptology ePrint Archive 2026/1983) at the 32-bit profile of the paper's evaluation, *q* =
@@ -49,4 +62,5 @@ kafes-transcript 0.1.2. No schedule carries a security claim yet.
   sizes in checked arithmetic.
 - The feature `parallel`, on by default: Rayon's threads. Without it everything runs on the
   calling thread, with the same results.
-- `docs/security.md`, `docs/encodings.md`, `docs/testing.md` and `docs/parameters.md`.
+- `docs/security.md`, `docs/encodings.md`, `docs/testing.md`, `docs/parameters.md` and
+  `docs/performance.md`.

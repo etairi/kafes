@@ -20,8 +20,13 @@ SHAKE128 streams, and is not byte-compatible with the paper's reference implemen
 ([LayerZero-Labs/akita](https://github.com/LayerZero-Labs/akita)).
 
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
-polynomial commitment schemes. Not audited. **No parameter rule yet: no schedule carries a
-security claim**, and the schedules of the examples and tests are chosen for speed
+polynomial commitment schemes. Not audited. **Four parameter sets at 100 bits**
+(`Schedule::preset`), for polynomials of 2<sup>16</sup>, 2<sup>20</sup>, 2<sup>22</sup> and
+2<sup>24</sup> evaluations, carry its security claim: their Module-SIS instances cost at least
+2<sup>100</sup> under the Lattice Estimator's classical core-SVP model (the compression maps of
+32 rows by direct calls of the estimator, which the costing script cannot make), and their
+Fiat-Shamir error, the paper's Eq. (195), is at most 2<sup>−100</sup> for 2<sup>15</sup> queries
+to the random oracle. No other schedule carries a claim, and there is no level of 128 bits yet
 ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
 Schedules outside the paper's analysed family are refused. Not implemented yet: the
 quotient-free check, the exact ℓ<sub>2</sub> route, setup offloading, batches of several claims,
@@ -37,46 +42,24 @@ kafes-akita = "0.1"
 ## Usage
 
 ```rust
-use kafes_akita::{Akita, D64, Ext, Level, MODULUS, OpeningMethod, Schedule, Terminal};
+use kafes_akita::{Akita, Ext, MODULUS, Schedule, Security};
 
-// One compressed fold and the terminal on a polynomial in 12 variables, with parameters chosen
-// for speed, which carry no security claim: 2^12 evaluations in 8 blocks of 2 ring elements of
-// degree 256, packed by coefficients, with fold challenges in the subring of degree 64.
-let level = Level {
-    d_a: 256,
-    method: OpeningMethod::Packing { d_car: 64 },
-    n_a: 1,
-    block: 2,
-    b_open: 16,
-    d_b: 32,
-    n_b: 1,
-    slices: 2,
-    family: D64,
-    b_fold: 16,
-    fold_digits: 4,
-    d_d: 32,
-    n_d: 1,
-    b_quot: 16,
-    b_range: 16,
-    nonces: 16,
-    compressed: true,
-};
-// The fold's witness of 2^16 entries, in 32 blocks: a response of at most 32 * 51 * 16.
-let terminal = Terminal { d_a: 64, n_a: 1, block: 32, family: D64, bound: 32 * 51 * 16, nonces: 16 };
-let schedule = Schedule { variables: 12, base: 16, levels: vec![level], terminal };
+// The parameter set of 100 bits for polynomials of 2^16 evaluations.
+let schedule = Schedule::preset(16, Security::bits100())?;
 let akita = Akita::new(&schedule, &[0u8; 32])?; // the public seed of the matrices
 
-let f: Vec<u64> = (0..1u64 << 12).map(|x| x * x % MODULUS).collect();
-let point: Vec<Ext<4>> = (0..12u64).map(|j| Ext([j + 1, 2 * j, 3, j * j])).collect();
+let f: Vec<u64> = (0..1u64 << 16).map(|x| x * x % MODULUS).collect();
+let point: Vec<Ext<4>> = (0..16u64).map(|j| Ext([j + 1, 2 * j, 3, j * j])).collect();
 let value = akita.evaluate(&f, &point)?;
 let (commitment, opening) = akita.commit(&f)?;
 let context = [1u8; 32]; // binds the proof to the caller's transcript
 let proof = akita.prove(&context, &commitment, &opening, &point, &value)?;
 akita.verify(&context, &commitment, &point, &value, &proof)?;
 
-// A compressed commitment takes 128 bytes, and encodings decode only from themselves.
+// A commitment takes 128 bytes and this proof 71,987, and encodings decode only from themselves.
 let bytes = akita.commitment_to_bytes(&commitment);
 assert_eq!(bytes.len(), 128);
+assert_eq!(akita.proof_bytes(), 71_987);
 let commitment = akita.commitment_from_bytes(&bytes)?;
 let proof = akita.proof_from_bytes(&akita.proof_to_bytes(&proof))?;
 akita.verify(&context, &commitment, &point, &value, &proof)?;
@@ -86,9 +69,11 @@ akita.verify(&context, &commitment, &point, &value, &proof)?;
 A `Schedule` holds the parameters of every fold and of the terminal, from which prover and
 verifier derive the same geometry. The opening method of each fold is the one the paper's policy
 fixes for its level: `OpeningMethod::Packing` at levels 0 and 1, `OpeningMethod::Trace` after
-them. `Schedule::check` refuses schedules that this version cannot run or that lie outside the
-paper's analysed family, and its checks are structural, not a security level. Every opening
-starts from a 32-byte context.
+them. A caller may build other schedules, which carry no security claim:
+`Schedule::check` refuses those that this version cannot run or that lie outside the paper's
+analysed family, and its checks are structural, not a security level.
+`Schedule::knowledge_error_bits` and `Schedule::fiat_shamir_bits` give the paper's knowledge error
+of any schedule. Every opening starts from a 32-byte context.
 [docs/encodings.md](https://github.com/etairi/kafes/blob/main/akita/docs/encodings.md) gives the
 formats of commitments and proofs, the transcript and the expansion of the public matrices.
 
@@ -111,11 +96,22 @@ details.
 
 ## Performance
 
-Not measured yet: the crate has no benchmarks. The verifier evaluates the public weights of every
+On one thread of an AMD EPYC Milan (AVX2, no AVX-512), criterion's medians at the presets:
+
+| *N* | proof | commit | prove | verify |
+|---|---|---|---|---|
+| 2<sup>16</sup> | 71,987 B | 13.72 ms | 3.516 s | 167.4 ms |
+| 2<sup>20</sup> | 75,300 B | 188.7 ms | 9.001 s | 590.8 ms |
+| 2<sup>22</sup> | 78,020 B | 1.932 s | 23.41 s | 1.942 s |
+| 2<sup>24</sup> | 78,916 B | 8.800 s | 40.77 s | 3.406 s |
+
+The presets minimize the proof, not the time. The verifier evaluates the public weights of every
 fold's relation by brute force, in time linear in the witness, where the paper evaluates them by
 a structured evaluator (its Appendices B and C). The products in the rings are kafes-math's,
 whose transforms take vector instructions chosen at run time, and the crate has no vector
 kernels of its own yet.
+[docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md) has
+the method and the machine.
 
 ## Testing
 
@@ -130,8 +126,10 @@ the binariness term alone. The field
 is checked against the reference's quartic product, the paper's definition and its minimal
 polynomial, the challenge sampler for exact uniformity, the operator-norm tables against the
 reference's own, and the sum-check, the tensor reduction, the packing's partials and subring
-identity, the range check and the witness's layout against direct computations. Property tests check that encodings round-trip and decode
-only from themselves.
+identity, the range check and the witness's layout against direct computations. Property tests
+check that encodings round-trip and decode only from themselves. The presets' Module-SIS
+instances are compared with the costed ones, their errors and sizes with the documented ones,
+and the smallest preset opens end to end.
 [docs/testing.md](https://github.com/etairi/kafes/blob/main/akita/docs/testing.md) lists what
 is tested.
 

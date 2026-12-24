@@ -4,10 +4,13 @@ Part of the documentation of kafes-akita, whose
 [README](https://github.com/etairi/kafes/blob/main/akita/README.md) gives the overview. The crate
 has not been audited.
 
-**No schedule of this version carries a security claim.** The crate has no parameter rule: the
-ranks, bases, challenge families and bounds of a `Schedule` are the caller's, and
-`Schedule::check` checks that the crate can run a schedule, not that it is secure
-([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
+**The four presets of `Schedule::preset` carry the level of 100 bits, and no other schedule
+carries a security claim.** The crate has no rule for other schedules: their ranks, bases,
+challenge families and bounds are the caller's, and `Schedule::check` checks that the crate can
+run a schedule, not that it is secure
+([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)). What
+the level asks and how the presets meet it is in the module documentation of `security` and in
+docs/parameters.md.
 
 ## What the paper proves
 
@@ -56,21 +59,24 @@ them. For those it proves:
   claim there is no scalar-batching draw: the only weight is 1 (Eqs. (71) and (72), Section 5.6).
   The tests check the identity *L*(ι(*c*)*F*) = *c L*(*F*) of Eq. (61) and that every row of the
   relation reads exactly the witness entries the paper's App. C.2 assigns to it.
-- **Not shown admissible.** The paper's theorems cover admissible schedules (its Definition 9.2):
-  schedules of the family that also meet the interface, compatibility, extraction and security
-  conditions. The interface conditions I1 to I3 hold by construction (one root group with one
-  claim and no padding, every later source a direct edge, the last edge the terminal's inner
-  state). Of the compatibility conditions, `Schedule::check` checks the dimensions of C1 and C2
-  (*d*<sub>A</sub> = *k h*<sub>car</sub>*d*<sub>car</sub>, *d*<sub>B</sub> | *d*<sub>A</sub>,
-  *d*<sub>D</sub> | *d*<sub>op</sub>, the slices, compressed images of at most 8 KiB) and the
-  bases of C4, C3 holds by construction, and C5 and C6 concern setup offloading, which the crate
-  does not have. Of the extraction conditions, (E2) holds trivially, as no fold filters its
-  challenges and every first draw is accepted. (E1) is met in part: the exact size of every
-  family is computed and its differences of norm at most 4 are invertible (Assumption 3 below),
-  but no bound on the size is checked. The tree size of (E3) is not computed. Without a
-  parameter rule nothing checks (S1) (the Module-SIS floor of every instance), (S2) (the honest
-  query count) or (S3) (the Fiat-Shamir budget). So no schedule of this version is shown
-  admissible, and the paper's theorems do not apply to any as stated.
+- **The admissibility of the presets, as far as it is checked.** The paper's theorems cover
+  admissible schedules (its Definition 9.2): schedules of the family that also meet the
+  interface, compatibility, extraction and security conditions. The interface conditions I1 to
+  I3 hold by construction (one root group with one claim and no padding, every later source a
+  direct edge, the last edge the terminal's inner state). Of the compatibility conditions,
+  `Schedule::check` checks the dimensions of C1 and C2 (*d*<sub>A</sub> = *k
+  h*<sub>car</sub>*d*<sub>car</sub>, *d*<sub>B</sub> | *d*<sub>A</sub>, *d*<sub>D</sub> |
+  *d*<sub>op</sub>, the slices, compressed images of at most 8 KiB) and the bases of C4, C3 holds
+  by construction, and C5 and C6 concern setup offloading, which the crate does not have. Of the
+  extraction conditions, (E2) holds trivially, as no fold filters its challenges and every first
+  draw is accepted, and (E1) holds: the exact size of every family enters the knowledge error,
+  and its differences of norm at most 4 are invertible (Assumption 3 below). The tree size of
+  (E3) is not computed: for a fixed schedule it is a finite product (the paper's Eq. (197)), and
+  the condition bounds it over a family of schedules. For the presets, (S1) holds by the
+  estimator's costs, with the maps of 32 rows costed by direct calls of the estimator where the
+  script cannot cost them, (S2) holds with 355 to 558 honest queries, and (S3) holds for
+  *Q*<sub>max</sub> = 2<sup>15</sup> (docs/parameters.md). For any other schedule nothing checks
+  (S1).
 - **What `Schedule::check` also checks**, so that the protocol's integers mean what the
   relation needs: every carried digit base at most *b*<sup>⋆</sup> (C4), the certified response
   envelope of Eq. (77), (*b*<sup>⋆</sup>/2)(*b*<sub>*z*</sub><sup>δ<sub>*f*</sub></sup> −
@@ -79,7 +85,7 @@ them. For those it proves:
   unconstrained modulo *q* (two certified digit vectors recompose to integers that agree modulo
   *q*), and **A** would bind nothing. The paper sizes **A** by this envelope (Eq. (78)), and its
   Module-SIS floor (S1) cannot hold once the collision radius reaches *q*/2, so in the paper the
-  condition comes with the parameter rule, which this version does not have yet.
+  condition comes with the parameter rule.
 - **Inferred, not read.** The paper fixes the order of a partial's coordinates (block, then
   extension coordinate *t*, then carrier coordinate *j*, Section 5.3) but not, in words, the order
   of the variables of a packing point. The crate takes (**r**<sub>pack</sub>,
@@ -93,7 +99,7 @@ them. For those it proves:
 
 ## Assumptions
 
-What a parameter rule will rest on, in the paper's model:
+What the level of the presets rests on, in the paper's model:
 
 1. **Module-SIS in the infinity norm** for every matrix view of a schedule: **A** at the certified
    collision radius 2κ̄<sub>1</sub>Δ<sup>cert</sup><sub>*f*</sub> (Eq. (50)), **B** and **D** at
@@ -101,10 +107,15 @@ What a parameter rule will rest on, in the paper's model:
    **H**<sub>1</sub>, **H**<sub>2</sub> at 1 (Lemma 4.3, with their digits restricted to {−1, 0}
    by the binariness term of the fused sum-check, Remark 6.2), and the terminal's
    **A**<sub>term</sub>. The matrices are prefix views of one stream expanded from a public
-   32-byte seed (Section 4.3), so the views of different matrices overlap, as in the paper. For
-   the compression maps at the shapes of Table 10 the paper estimates at least 147 bits under the
-   quantum ADPS16 core-SVP model with the LGSA shape of a reduced basis (App. G). These estimates
-   were not recomputed here.
+   32-byte seed (Section 4.3), so the views of different matrices overlap, as in the paper, which
+   reduces collisions of the shared stream to ordinary Module-SIS instance by instance (Lemma
+   10.20). The costs are the Lattice Estimator's under the classical core-SVP model, the lesser of
+   its GSA and LGSA shapes ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
+   For the compression maps it gives at least 273.9 bits for the first (64 rows, at most 8192
+   columns in the presets) and 168.78 bits for the second (32 rows, 2048 columns, by direct calls,
+   as the script cannot cost it), where the paper estimates 147.34 and 153.17 bits under the
+   quantum model with LGSA at the largest first map of Table 10 (App. G). The costs count
+   neither the ring nor the module structure, as the paper's do not.
 2. **The random oracle model** for SHAKE128: the challenges of the transcript (kafes-transcript,
    with kafes-sampling's streams for field elements and fold challenges) and the expansion of the
    setup ([docs/encodings.md](https://github.com/etairi/kafes/blob/main/akita/docs/encodings.md)).
@@ -122,7 +133,7 @@ What a parameter rule will rest on, in the paper's model:
    paper's definition through products in the ring, and against the minimal polynomial
    *x*<sup>4</sup> − 4*x*<sup>2</sup> + 2 of *e*<sub>1</sub>, which Rabin's test shows irreducible.
 
-## The knowledge error, when a rule exists
+## The knowledge error
 
 The paper's error of one level (its Eq. (189)) counts the fold challenges, *W*/\|*C*<sup>acc</sup>\|
 for *W* coordinates, and terms of the form *c*/\|*E*\| for the ring switch (2*d*<sub>max</sub>
@@ -130,14 +141,17 @@ under the quotient lift), the row batching, the range point, the binariness poin
 the range tree, the batching of the fused claims and the rounds of the sum-checks. At a packing
 fold the challenge family is the subring's, at degree *d*<sub>car</sub> (the paper's
 *d*<sub>car</sub> = 64 family has about 2<sup>128.09</sup> elements), the carrier row enters the
-ring switch once, at degree *d*<sub>car</sub>, and there is no tensor reduction to count. kafes'
-convention (as for kafes-hachi) asks that the sum over a whole opening be at most
-2<sup>−λ</sup>, without the factor (*Q*<sub>max</sub> + 1) of the paper's Fiat-Shamir budget
-(Eq. (195)). With \|*E*\| ≈ 2<sup>128</sup>, the ring switch of a level at
-*d*<sub>max</sub> = 2048 alone costs 2 · 2048/2<sup>128</sup> = 2<sup>−116</sup>, so under that
-convention the profile *q* = 2<sup>32</sup> − 99, *k* = 4 can give a 100-bit set but not a
-128-bit one: that needs a larger field (*k* = 8 over this *q*, outside the paper's *k* ∈ {1, 2,
-4}) and challenge families of more than 2<sup>128</sup> elements.
+ring switch once, at degree *d*<sub>car</sub>, and there is no tensor reduction to count. The
+presets' level takes the paper's Fiat-Shamir budget (Eq. (195)): (*Q*<sub>max</sub> +
+1)ε<sub>int</sub> ≤ 2<sup>−100</sup> for *Q*<sub>max</sub> = 2<sup>15</sup>, where kafes-hachi's
+levels ask ε<sub>int</sub> ≤ 2<sup>−λ</sup> alone, the case *Q*<sub>max</sub> = 0. The presets
+have ε<sub>int</sub> of 2<sup>−115.99</sup> to 2<sup>−116.62</sup>, so the budget cannot grow
+much: with \|*E*\| ≈ 2<sup>128</sup>, the ring switch of the root alone costs 2 ·
+512/2<sup>128</sup> = 2<sup>−118</sup> (the presets' roots have *d*<sub>A</sub> = 512), and the
+paper's ceiling (its Eq. (215)) bounds λ<sub>FS</sub> by log<sub>2</sub>\|*E*\| − log<sub>2</sub>*c*
+− log<sub>2</sub>(*Q*<sub>max</sub> + 1) for any term *c*/\|*E*\|. A level of 128 bits, or one of 100
+bits for many more queries, needs a larger field (*k* = 8 over this *q*, outside the paper's *k* ∈
+{1, 2, 4}) and challenge families of more than 2<sup>128</sup> elements.
 
 ## What this crate adds or changes
 
@@ -167,7 +181,11 @@ The crate documentation states each choice where it is made:
 
 ## What it does not guarantee
 
-- **Any security level.** See the first paragraph.
+- **Any security level for other schedules.** See the first paragraph.
+- **The level beyond 2<sup>15</sup> queries.** The Fiat-Shamir error grows linearly with the
+  queries to the random oracle: at 2<sup>40</sup> queries it is about 2<sup>−76</sup> for the
+  presets.
+- **The quantum random oracle model**, which the paper leaves to future work (its Section 14).
 - **Zero knowledge or hiding.** Commitments are deterministic, and the messages of an opening
   (the partial evaluations, the terminal's response) reveal information about the polynomial.
 - **Constant time.** The prover's running time and memory accesses depend on the polynomial and on
@@ -175,13 +193,13 @@ The crate documentation states each choice where it is made:
 
 ## Left for later
 
-- A parameter rule with sets of 128 bits (the default) and 100 bits, with Module-SIS from the
-  Lattice Estimator, the knowledge-error sum of a whole opening, and for 128 bits the larger field
-  and heavier challenge families above. Which model of a reduced basis to use matters here:
-  kafes-hachi's levels rate Module-SIS under the Lattice Estimator's default (GSA), while the
-  paper rates its instances under LGSA, and a rough estimate (not the estimator's output) suggests
-  that for tall instances of bound one, such as the compression maps, GSA rates them far above
-  LGSA. The rule should compare both with the estimator before it sizes any map.
+- A level of 128 bits, the default of the other kafes schemes, with the larger field and the
+  heavier challenge families above, and a rule that sizes or checks schedules other than the
+  presets. The presets' costs take the lesser of the estimator's GSA and LGSA shapes: LGSA is the
+  lesser for every instance (by 0.29 bits for the root's **A** at 2<sup>20</sup>, by more
+  elsewhere), and the compression map of 64 rows costs 779.51 bits under GSA against 273.9 to
+  320.62 under LGSA. kafes-hachi's levels rate their instances under GSA alone, which this
+  difference questions for its wide instances of small bounds.
 - The rest of the paper: the quotient-free check, the exact ℓ<sub>2</sub> route, setup
   offloading, response chunking, batches of several claims and groups (with the scalar weights of
   Eq. (71) for Λ > 1), the terminal's last-block variant, and the structured evaluation of the

@@ -1,7 +1,7 @@
 [package]
 name = "kafes-akita"
 version = "0.1.0"
-description = "Akita (Dao et al., ePrint 2026/1983) over the 32-bit prime 2^32 - 99: commitments to multilinear polynomials, compressed to 128 bytes, folds by direct coefficient packing and by the evaluation trace, the terminal, and canonical encodings, without a parameter rule yet"
+description = "Akita (Dao et al., ePrint 2026/1983) over the 32-bit prime 2^32 - 99: commitments to multilinear polynomials, compressed to 128 bytes, folds by direct coefficient packing and by the evaluation trace, the terminal, canonical encodings, and parameter sets at 100 bits"
 documentation = "https://docs.rs/kafes-akita"
 readme = "README.md"
 keywords = ["lattice", "pcs", "akita", "sumcheck", "post-quantum"]
@@ -13,6 +13,10 @@ authors.workspace = true
 repository.workspace = true
 include = [
     "/src",
+    "/benches",
+    "/tools/*.py",
+    "/tools/*.jsonl",
+    "/tools/*.txt",
     "/docs/katex-header.html",
     "/docs/*.md",
     "/README.md",
@@ -46,3 +50,14 @@ thiserror.workspace = true
 proptest.workspace = true
 # The digest of the operator-norm tables, pinned against the reference implementation's.
 sha2.workspace = true
+# The costed Module-SIS instances of the presets (`tools/sis_instances.jsonl`).
+serde_json.workspace = true
+
+# The benchmarks (`benches/akita.rs`, `docs/performance.md`) on the targets that CI builds them for:
+# criterion's `alloca` compiles C for the target.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64"))'.dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "akita"
+harness = false

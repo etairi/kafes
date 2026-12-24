@@ -1,0 +1,40 @@
+{"rows": 32, "bound": 1, "cols": 2048, "m": 34, "shape": "gsa", "cost": null, "error": "ValueError: Incorrect bounds 20 > 17."}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 40, "shape": "gsa", "cost": null, "error": "TypeError: unsupported operand type(s) for *: 'NoneType' and 'int'"}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 48, "shape": "gsa", "cost": 961.3, "beta": 47}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 58, "shape": "gsa", "cost": 947.27, "beta": 57}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 70, "shape": "gsa", "cost": 930.37, "beta": 69}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 84, "shape": "gsa", "cost": 910.61, "beta": 83}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 101, "shape": "gsa", "cost": 886.0, "beta": 101}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 121, "shape": "gsa", "cost": 857.54, "beta": 121}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 146, "shape": "gsa", "cost": 822.78, "beta": 145}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 175, "shape": "gsa", "cost": 780.78, "beta": 175}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 210, "shape": "gsa", "cost": 732.51, "beta": 209}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 252, "shape": "gsa", "cost": 674.69, "beta": 251}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 303, "shape": "gsa", "cost": 606.42, "beta": 303}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 363, "shape": "gsa", "cost": 534.03, "beta": 363}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 436, "shape": "gsa", "cost": 458.83, "beta": 435}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 512, "shape": "gsa", "cost": 393.14, "beta": 511}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 34, "shape": "lgsa", "cost": null, "error": "ValueError: Incorrect bounds 20 > 17."}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 40, "shape": "lgsa", "cost": null, "error": "TypeError: unsupported operand type(s) for *: 'NoneType' and 'int'"}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 48, "shape": "lgsa", "cost": 961.3, "beta": 47}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 58, "shape": "lgsa", "cost": 947.27, "beta": 57}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 70, "shape": "lgsa", "cost": 930.37, "beta": 69}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 84, "shape": "lgsa", "cost": 910.61, "beta": 83}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 101, "shape": "lgsa", "cost": 886.0, "beta": 101}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 121, "shape": "lgsa", "cost": 857.54, "beta": 121}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 146, "shape": "lgsa", "cost": 822.78, "beta": 145}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 175, "shape": "lgsa", "cost": 780.78, "beta": 175}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 210, "shape": "lgsa", "cost": 732.51, "beta": 209}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 252, "shape": "lgsa", "cost": 674.69, "beta": 251}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 303, "shape": "lgsa", "cost": 606.42, "beta": 303}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 363, "shape": "lgsa", "cost": 534.03, "beta": 363}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 436, "shape": "lgsa", "cost": 458.83, "beta": 435}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 523, "shape": "lgsa", "cost": 371.36, "beta": 523}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 628, "shape": "lgsa", "cost": 273.43, "beta": 627}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 754, "shape": "lgsa", "cost": 205.57, "beta": 704}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 905, "shape": "lgsa", "cost": 199.73, "beta": 684}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 1086, "shape": "lgsa", "cost": 193.6, "beta": 663}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 1303, "shape": "lgsa", "cost": 186.59, "beta": 639}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 1564, "shape": "lgsa", "cost": 179.58, "beta": 615}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 1877, "shape": "lgsa", "cost": 172.28, "beta": 590}
+{"rows": 32, "bound": 1, "cols": 2048, "m": 2048, "shape": "lgsa", "cost": 168.78, "beta": 578}

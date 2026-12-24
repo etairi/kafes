@@ -36,6 +36,13 @@ pub(crate) struct Fs {
     transcript: Transcript,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The seeds squeezed on this thread, each a query to the random oracle, for the tests of the
+    /// honest prover's queries (`crate::security`).
+    pub(crate) static QUERIES: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
 impl Fs {
     /// A transcript on [`DOMAIN`] that has absorbed `context`, which binds a proof to its place in
     /// the caller's protocol.
@@ -43,6 +50,13 @@ impl Fs {
         let mut transcript = Transcript::new(DOMAIN);
         transcript.append_message(b"context", context);
         Self { transcript }
+    }
+
+    /// A seed squeezed under `label`: one query to the random oracle.
+    fn seed(&mut self, label: &[u8]) -> [u8; 32] {
+        #[cfg(test)]
+        QUERIES.with(|q| q.set(q.get() + 1));
+        self.transcript.challenge_seed(label)
     }
 
     /// Absorbs `bytes` under `label`.
@@ -78,7 +92,7 @@ impl Fs {
         field: &Fqk<K>,
         count: usize,
     ) -> Result<Vec<Ext<K>>> {
-        let seed = self.transcript.challenge_seed(label);
+        let seed = self.seed(label);
         let mut prg = ShakePrg::new(&seed, FIELD_DOMAIN, 0);
         let residues = uniform_mod_q(&mut prg, field.modulus(), count * K)?;
         Ok(residues
@@ -98,7 +112,7 @@ impl Fs {
         label: &[u8],
         field: &Fqk<K>,
     ) -> Result<Ext<K>> {
-        let seed = self.transcript.challenge_seed(label);
+        let seed = self.seed(label);
         let mut prg = ShakePrg::new(&seed, FIELD_DOMAIN, 0);
         let residues = uniform_mod_q(&mut prg, field.modulus(), K)?;
         Ok(Ext(core::array::from_fn(|i| residues[i])))
@@ -122,7 +136,7 @@ impl Fs {
         let mut description = challenges::descriptor(family, filter);
         description.extend_from_slice(&(count as u64).to_le_bytes());
         self.transcript.append_message(label, &description);
-        let seed = self.transcript.challenge_seed(label);
+        let seed = self.seed(label);
         challenges::draw_coordinates(&seed, family, filter, count)
     }
 

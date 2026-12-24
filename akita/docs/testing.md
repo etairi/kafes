@@ -10,8 +10,8 @@ The tests run at *q* = 2<sup>32</sup> − 99 and *k* = 4, on small schedules cho
 two folds with ranges of 16 and 8, and three folds, the third of the evaluation trace. The folds
 of levels 0 and 1 pack by coefficients with challenges in a subring of degree 16
 (*h*<sub>car</sub> = 2 at the root, 1 at level 1), the root is compressed, and the later levels
-are compressed or not. They carry no security claim. All tests are unit tests in `src/`, with
-the crate's private items in reach.
+are compressed or not. They carry no security claim. The tests of the presets run the smallest
+preset end to end. All tests are unit tests in `src/`, with the crate's private items in reach.
 
 * **The field** (`src/field/tests.rs`):
   - products against the reference's quartic product (`ext4_mul_coeffs` of jolt-field, copied
@@ -104,6 +104,24 @@ the crate's private items in reach.
   - a root with the largest compressed image of Table 10 (8 KiB, a first map of 1024 elements),
     packed by coefficients with the paper's subring family at *d*<sub>car</sub> = 64 and
     *h*<sub>car</sub> = 2, commits to 128 bytes and opens.
+* **The presets** (`src/security/tests.rs`):
+  - every preset passes `Schedule::check`, has a Fiat-Shamir error of at most 2<sup>−100</sup>
+    for `QUERY_BUDGET` queries and an honest prover within that budget, the budget is the largest
+    power of two that every preset meets, and no other size has a preset,
+  - the instances of every preset are those of `tools/sis_instances.jsonl` with the same uses, so
+    that a change to a preset or to a bound fails until it is costed again, every costed instance
+    reaches 100 bits under both shapes, and the maps of 32 rows, which the script cannot cost,
+    reach it at every width of the script's grids where the estimator answers
+    (`tools/sis_small.jsonl`),
+  - the proof sizes and the whole bits of both errors are those of docs/parameters.md,
+  - an opening at the smallest preset verifies, encodes to its sizes and is rejected for another
+    value (the larger presets run in the benchmarks),
+  - the challenges that the transcript draws in openings of the test schedules are the honest
+    queries of `Plan::honest_queries` less the nonces not tried, and the verifier draws those of
+    the accepted trials,
+  - two ignored tests print the instances of the presets as the script's input (`probe`) and the
+    plan, sizes and instances of the schedules of a JSON file (`explore`, for
+    `tools/presets.py --json`).
 * The README's example and the crate documentation's, as doctests.
 * **Without the feature `parallel`** (`cargo test -p kafes-akita --no-default-features`): the
   same tests on the calling thread.

@@ -44,6 +44,13 @@
 //!   (F3) of its Section 9.3 are refused, as far as a [`Schedule`] can leave it: another opening
 //!   method than Eq. (127)'s, a root that is not compressed, compression that resumes after it
 //!   stopped.
+//! - **Parameter sets** ([`Schedule::preset`], [`Security`]): schedules at 100 bits for
+//!   polynomials of $2^{16}$, $2^{20}$, $2^{22}$ and $2^{24}$ evaluations ([`PRESET_VARS`]), whose
+//!   Module-SIS instances the Lattice Estimator costs at the level and whose Fiat-Shamir error,
+//!   the paper's Eq. (195), is at most $2^{-100}$ for [`QUERY_BUDGET`] $= 2^{15}$ queries to the
+//!   random oracle, with the paper's knowledge error computed exactly
+//!   ([`Schedule::knowledge_error_bits`], [`Schedule::fiat_shamir_bits`]). Their proofs take
+//!   71,987 to 78,916 bytes and their commitments 128.
 //!
 //! The parts below them: the field $E$ on kafes-math's `Fqk<4>` in the paper's ring-subfield
 //! basis, multilinear tables in the paper's little-endian variable order, a sum-check engine in
@@ -52,19 +59,21 @@
 //!
 //! **Not yet**: the quotient-free check, the exact $\ell_2$ route, setup offloading, batches of
 //! several claims or groups, the terminal's last-block variant, a prefix code for the terminal's
-//! response (App. L.2), and above all a parameter rule with security levels. **No schedule
-//! carries a security claim**: a schedule inside the analysed family is not shown admissible
-//! (the paper's Definition 9.2), since nothing checks its security conditions (S1) to (S3). The
+//! response (App. L.2), a level of 128 bits, and a rule for schedules other than the presets.
+//! **Only the presets carry a security claim**: for any other schedule nothing checks the
+//! Module-SIS condition (S1) of the paper's Definition 9.2 (the crate's `docs/parameters.md`). The
 //! verifier evaluates the relation's public weights by brute force, in time linear in the witness
 //! and the matrices.
 //!
 //! ## Example
 //!
-//! One compressed fold and the terminal on a polynomial of 12 variables, with parameters chosen
-//! for speed (no security claim): the root's $2^{12}$ evaluations form 8 blocks of 2 ring
-//! elements of degree 256, packed by coefficients, with fold challenges in the subring of degree
-//! 64 of the paper's family [`D64`], and the terminal opens the fold's witness of $2^{16}$
-//! entries in 32 blocks.
+//! A schedule with a security claim comes from [`Schedule::preset`], as in the README's example:
+//! `Schedule::preset(16, Security::bits100())` for $2^{16}$ evaluations. The schedule below is a
+//! caller's own, one compressed fold and the terminal on a polynomial of 12 variables, with
+//! parameters chosen for speed (no security claim): the root's $2^{12}$ evaluations form 8
+//! blocks of 2 ring elements of degree 256, packed by coefficients, with fold challenges in the
+//! subring of degree 64 of the paper's family [`D64`], and the terminal opens the fold's witness
+//! of $2^{16}$ entries in 32 blocks.
 //!
 //! ```
 //! use kafes_akita::{Akita, D64, Ext, Level, MODULUS, OpeningMethod, Schedule, Terminal};
@@ -140,6 +149,7 @@ mod pcs;
 mod range;
 mod relation;
 mod schedule;
+mod security;
 mod setup;
 mod sumcheck;
 mod tensor;
@@ -153,6 +163,7 @@ pub use error::{Error, Result, VerifyError};
 pub use kafes_math::Ext;
 pub use pcs::{Akita, Commitment, EXTENSION_DEGREE, Opening, Proof};
 pub use schedule::{Level, OpeningMethod, Schedule, Terminal};
+pub use security::{PRESET_VARS, QUERY_BUDGET, Security};
 
 /// The modulus $q = p_{32} = 2^{32} - 99$ of the base field.
 pub const MODULUS: u64 = field::P32;

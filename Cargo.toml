@@ -2,8 +2,8 @@
 # kafes-<scheme>), on shared crates for the arithmetic, the samplers, the transcript and the
 # vector kernels.
 #
-# akita        Akita (Dao et al., ePrint 2026/1983): commitments, folds and the terminal, end to end
-#              on test schedules, without a parameter rule yet
+# akita        Akita (Dao et al., ePrint 2026/1983): commitments, folds and the terminal, end to end,
+#              with parameter sets at 100 bits
 # greyhound    Greyhound (Nguyen and Seiler, CRYPTO 2024) with the LaBRADOR proof by jali
 # hachi        Hachi (Nguyen, O'Rourke and Zhang, ePrint 2026/156), with optional masks and tail
 # jindo        Jindo (Hwang, Lee, Seo and Song, ePrint 2026/044), commitments over large prime fields
