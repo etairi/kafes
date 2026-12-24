@@ -111,11 +111,16 @@ jobs:
       - run: cargo test --locked -p kafes-simd -p kafes-math -p kafes-sampling
       - run: cargo test --locked -p kafes-hachi --lib -- sumcheck
       - run: 'cargo test --locked -p kafes-jindo --lib -- ntt:: rns::'
-      # Intel's SDE (its license applies), in SDE_PATH.
+      # Intel's SDE (its license applies), in SDE_PATH. It runs without address randomization
+      # (`setarch -R`): with randomization, SDE 10.17 sometimes aborted on a memory mapping of the test
+      # that overlapped one of its own ("Non-fixed application mmap request overlapping with existing
+      # Pin mapping"), the same test binary passing on another run.
       - uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
       - name: The AVX-512 kernels under SDE
         run: |
-          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SDE_PATH/sde64 -spr --"
+          grep -m1 'model name' /proc/cpuinfo
+          echo "AVX-512 of the runner: $(grep -o -w 'avx512[a-z0-9_]*' /proc/cpuinfo | sort -u | tr '\n' ' ')"
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="setarch x86_64 -R $SDE_PATH/sde64 -spr --"
           cargo test --locked -p kafes-simd --lib
           cargo test --locked -p kafes-math --lib -- fma lanes nodes
           cargo test --locked -p kafes-sampling --test matrix
