@@ -3,7 +3,7 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-25
 
 Commitments, proofs, values and their encodings are those of 0.1.0, byte for byte, for the same
 inputs and random sources, whatever the number of threads, the feature `parallel` and the vector
