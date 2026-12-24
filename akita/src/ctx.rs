@@ -4,9 +4,15 @@
 
 use crate::field::{self, DEGREE};
 use crate::schedule::Plan;
-use crate::setup::Setup;
+use crate::setup::{Setup, View};
 use crate::{Error, Result};
-use kafes_math::{Fqk, Ring, Subfield, Zq};
+use kafes_math::{Fqk, Prepared, Ring, Subfield, Zq};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// The matrices of the setup in the transform domain, by degree, rows, columns and the bound of
+/// the vectors they multiply.
+type PreparedCache = Mutex<HashMap<(usize, usize, usize, u64), Arc<Prepared>>>;
 
 /// Everything both sides compute with (module documentation).
 #[derive(Clone, Debug)]
@@ -19,6 +25,9 @@ pub(crate) struct Ctx {
     rings: Vec<Ring>,
     /// The subfields of the degrees of the trace packing, sorted by degree.
     subfields: Vec<Subfield<DEGREE>>,
+    /// The matrices that the commitments multiply, in the transform domain, kept after their
+    /// first use ([`Ctx::prepared`]), shared by the clones of the context.
+    prepared: Arc<PreparedCache>,
 }
 
 impl Ctx {
@@ -56,7 +65,34 @@ impl Ctx {
             setup,
             rings,
             subfields,
+            prepared: Arc::default(),
         })
+    }
+
+    /// The matrix `m` of the setup in the transform domain of `ring` (kafes-math's
+    /// `Plan::prepare_short`), for vectors of centered coefficients of absolute value at most
+    /// `norm` rounded up to a power of two, which is returned with it. A view of the setup is a
+    /// prefix of its stream, so its degree and shape name it: the first commitment with a matrix
+    /// transforms it, and the later ones take it from the context, as a setup that prepared its
+    /// matrices would. The products are exact either way.
+    ///
+    /// # Errors
+    /// Arithmetic errors of kafes-math (none for a matrix of the setup).
+    pub(crate) fn prepared(
+        &self,
+        ring: &Ring,
+        m: &View<'_>,
+        norm: u64,
+    ) -> Result<(Arc<Prepared>, u64)> {
+        let norm = norm.max(1).next_power_of_two();
+        let key = (m.d(), m.rows(), m.cols(), norm);
+        let lock = || self.prepared.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = lock().get(&key) {
+            return Ok((Arc::clone(p), norm));
+        }
+        let p = Arc::new(ring.rns().prepare_short(&m.slices(), norm)?);
+        lock().insert(key, Arc::clone(&p));
+        Ok((p, norm))
     }
 
     /// $\mathbb Z_q$.

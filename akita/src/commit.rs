@@ -162,6 +162,7 @@ const GROUP: usize = 4;
 /// # Errors
 /// [`Error::Shape`] for a vector of another length, arithmetic errors.
 pub(crate) fn products(
+    ctx: &Ctx,
     ring: &Ring,
     m: &View<'_>,
     vectors: &[&[i64]],
@@ -185,7 +186,7 @@ pub(crate) fn products(
             })
             .collect();
     }
-    let prepared = ring.rns().prepare_short(&rows, norm)?;
+    let (prepared, _) = ctx.prepared(ring, m, norm)?;
     let step = kafes_math::rns::NADDS;
     let groups = vectors
         .par_chunks(GROUP)
@@ -245,7 +246,7 @@ pub(crate) fn commit_with(
     let a = ctx.setup.view(ring, g.n_a, g.width)?;
     let norm = sources.iter().map(|s| inf_norm(s)).max().unwrap_or(0);
     let views: Vec<&[i64]> = sources.iter().map(Vec::as_slice).collect();
-    let images = products(ring, &a, &views, norm)?;
+    let images = products(ctx, ring, &a, &views, norm)?;
     let (digits, payload, chain) = match &g.outer {
         None => (Vec::new(), Vec::new(), None),
         Some(o) => {
@@ -260,7 +261,10 @@ pub(crate) fn commit_with(
                 })
                 .collect();
             let norm = slices.iter().map(|x| inf_norm(x)).max().unwrap_or(0);
-            for (s, rows) in products(ring_b, &b, &slices, norm)?.into_iter().enumerate() {
+            for (s, rows) in products(ctx, ring_b, &b, &slices, norm)?
+                .into_iter()
+                .enumerate()
+            {
                 for (r, row) in rows.into_iter().enumerate() {
                     let at = o.image_element(s, r) * o.d_b;
                     image[at..at + o.d_b].copy_from_slice(&row.0);

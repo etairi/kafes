@@ -123,6 +123,11 @@ impl<'a> View<'a> {
         self.cols
     }
 
+    /// $d$, the degree of the entries.
+    pub(crate) fn d(&self) -> usize {
+        self.d
+    }
+
     /// The coefficients of entry $(i, j)$.
     pub(crate) fn entry(&self, i: usize, j: usize) -> &'a [u64] {
         let at = (i * self.cols + j) * self.d;

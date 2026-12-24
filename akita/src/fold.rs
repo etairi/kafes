@@ -208,9 +208,9 @@ fn partial_digits(zq: &Zq, fold: &FoldGeometry, partials: &[Vec<u64>]) -> Result
 }
 
 /// $\mathbf v = \mathbf D \hat{\mathbf e}$ as $n_D d_D$ residues.
-fn opening_image(ring_d: &Ring, d: &View<'_>, digits: &[i64]) -> Result<Vec<u64>> {
+fn opening_image(ctx: &Ctx, ring_d: &Ring, d: &View<'_>, digits: &[i64]) -> Result<Vec<u64>> {
     let norm = commit::inf_norm(digits);
-    Ok(commit::products(ring_d, d, &[digits], norm)?
+    Ok(commit::products(ctx, ring_d, d, &[digits], norm)?
         .into_iter()
         .flatten()
         .flat_map(|p| p.0)
@@ -730,7 +730,7 @@ pub(crate) fn prove(
     // 1. The partials bound by D and, at a compressed level, by its chain.
     let e_digits = partial_digits(zq, fold, &partials)?;
     let [a, b, d] = matrices(ctx, fold)?;
-    let image = opening_image(ctx.ring(fold.d_d)?, &d, &e_digits)?;
+    let image = opening_image(ctx, ctx.ring(fold.d_d)?, &d, &e_digits)?;
     let opening_chain = match &fold.opening_chain {
         Some(c) => {
             let cheating = cheat == Cheat::Binary(h, Path::Opening);
@@ -1062,7 +1062,7 @@ pub(crate) mod tests {
             };
             let e_digits = partial_digits(zq, fold, &partials).unwrap();
             let [_, _, d] = matrices(&ctx, fold).unwrap();
-            let image = opening_image(ctx.ring(fold.d_d).unwrap(), &d, &e_digits).unwrap();
+            let image = opening_image(&ctx, ctx.ring(fold.d_d).unwrap(), &d, &e_digits).unwrap();
             let opening_chain = fold
                 .opening_chain
                 .as_ref()
@@ -1100,7 +1100,7 @@ pub(crate) mod tests {
             self.e_digits = partial_digits(self.ctx.zq(), fold, &self.partials).unwrap();
             let ring_d = self.ctx.ring(fold.d_d).unwrap();
             let [_, _, d] = matrices(&self.ctx, fold).unwrap();
-            let image = opening_image(ring_d, &d, &self.e_digits).unwrap();
+            let image = opening_image(&self.ctx, ring_d, &d, &self.e_digits).unwrap();
             self.opening_chain = fold
                 .opening_chain
                 .as_ref()

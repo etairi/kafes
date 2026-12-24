@@ -184,7 +184,7 @@ pub(crate) fn image(ctx: &Ctx, stage: &Stage, digits: &[i64]) -> Result<Vec<u64>
     let ring = ctx.ring(stage.degree)?;
     let k = ctx.setup.view(ring, stage.rank, stage.width)?;
     let norm = commit::inf_norm(digits);
-    Ok(commit::products(ring, &k, &[digits], norm)?
+    Ok(commit::products(ctx, ring, &k, &[digits], norm)?
         .into_iter()
         .flatten()
         .flat_map(|p| p.0)
