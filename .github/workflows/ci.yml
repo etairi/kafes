@@ -110,7 +110,7 @@ jobs:
           toolchain: stable
       - run: cargo test --locked -p kafes-simd -p kafes-math -p kafes-sampling
       - run: cargo test --locked -p kafes-hachi --lib -- sumcheck
-      - run: cargo test --locked -p kafes-jindo --lib -- ntt:: rns::
+      - run: 'cargo test --locked -p kafes-jindo --lib -- ntt:: rns::'
       # Intel's SDE (its license applies), in SDE_PATH.
       - uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
       - name: The AVX-512 kernels under SDE
