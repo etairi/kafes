@@ -25,11 +25,12 @@ on one thread of one machine:
 | core | 62, pinned, at normal priority, with the machine's other jobs on other cores or in the idle scheduling class (a load average of about 250 on the others) |
 
 The build is for x86-64-v3 (`.cargo/config.toml`), the release profile (fat LTO, one codegen
-unit). The products in *R*<sub>*q*</sub> take kafes-math's number theoretic transforms, which run
-with AVX2 and FMA here, chosen at run time (the bench prints them: `avx2+fma`). The rest of the
-crate's arithmetic (the field, the encoding, the products by sparse challenges, the rounding and
-the exact norms), the Gaussian sampler and SHAKE128 run in portable code built for x86-64-v3:
-Jindo has no vector kernels of its own yet.
+unit). The products in *R*<sub>*q*</sub> take kafes-math's number theoretic transforms of
+`NttPlan`, which are scalar code with no choice of instructions at run time. The instructions that
+the bench prints (`avx2+fma`) are those of kafes-math's other transforms, which this version does
+not use. The rest of the crate's arithmetic (the field, the encoding, the products by sparse
+challenges, the rounding and the exact norms), the Gaussian sampler and SHAKE128 also run in
+portable code built for x86-64-v3: Jindo has no vector kernels of its own yet.
 
 The polynomials and points are uniform from a fixed seed, and the matrices come from 32 zero
 bytes. The number of attempts of Π<sub>Agg</sub> is random, geometric with mean *M* ≈ 2.40, so a

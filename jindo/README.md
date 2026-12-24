@@ -161,8 +161,7 @@ On one thread of an AMD EPYC Milan (AVX2), at the parameter sets, for 2<sup>16</
 A proof takes 2.40 attempts of Π<sub>Agg</sub> on average, and its time here is the expected one,
 from two measurements: a proof of one attempt plus 1.40 times the time of an attempt (about half
 of a one-attempt proof at 2<sup>20</sup> coefficients). The products in *R*<sub>*q*</sub> take
-kafes-math's transforms with the processor's vector instructions, and Jindo has no vector kernels
-of its own yet.
+kafes-math's scalar transforms (`NttPlan`), and Jindo has no vector kernels of its own yet.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/jindo/docs/performance.md) gives
 every measurement, at 2<sup>18</sup> coefficients too, and the method.
 
