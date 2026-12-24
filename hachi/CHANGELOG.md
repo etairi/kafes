@@ -32,6 +32,15 @@ kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.2 and kafes-simd 
 - The parameter rules make each candidate's rings from plans shared per modulus and degree
   (kafes-math), so they take less time.
 
+### Fixed
+
+- `Hiding::attempts` no longer overflows. For φ = 1 with λ ≥ 185, which `params::check`
+  accepted, ⌈λ*M*⌉ + 1 does not fit a `u32`: 0.2.0 panicked there in a debug build, and in a
+  release build it counted 0 attempts, so that the prover gave up at once and the check of the
+  masked fold's knowledge error held for any challenge set. `params::check` now refuses those
+  choices, and `Hiding::attempts` gives `u32::MAX` for them. No honest proof could be made with
+  them, and the choices of `HachiChoices::derive_hiding` (φ of 8, 16 or 32) never were among them.
+
 ## [0.2.0] - 2026-12-23
 
 Version 0.2.0 adds security levels of 128 and 100 bits, with and without masks, and rules that

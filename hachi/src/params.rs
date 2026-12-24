@@ -144,11 +144,13 @@ impl Hiding {
     }
 
     /// The attempts of a fold before the prover gives up: $\lceil \lambda M \rceil + 1$, a little
-    /// above $\lceil \lambda \bar M \rceil$.
+    /// above $\lceil \lambda \bar M \rceil$, and `u32::MAX` where that is not below `u32::MAX`
+    /// ($\phi = 1$ with $\lambda \ge 185$, which [`check`] refuses).
     pub fn attempts(&self) -> u32 {
         let (num, den) = self.log_rejection();
         let m = (num as f64 / den as f64).exp();
-        (f64::from(self.lambda) * m).ceil() as u32 + 1
+        // `as` takes an infinite or too large product to `u32::MAX`, which stays there.
+        ((f64::from(self.lambda) * m).ceil() as u32).saturating_add(1)
     }
 
     /// The words that name these choices in statements and digests.
@@ -654,9 +656,10 @@ impl Schedule {
 /// are left out), $1 \le \omega \le (q - 1)/2$, the heights are from 1 to [`MAX_HEIGHT`],
 /// `max_iterations` $\le$ [`MAX_ITERATIONS`], `fixed_iterations` $\le$ `max_iterations`, $q
 /// \equiv 5 \pmod 8$, and, with [`Hiding`], $1 \le \nu \le$ [`MAX_NU`], $1 \le n_A \le$
-/// [`MAX_HEIGHT`], $1 \le \lambda \le$ [`MAX_LAMBDA`], $\phi \ge 1$, and $b \le \sqrt{q/2}$ and
-/// $\omega < \sqrt q / (2 \sqrt 2)$. These bounds keep every size of the layouts, schedules and
-/// encodings within a word.
+/// [`MAX_HEIGHT`], $1 \le \lambda \le$ [`MAX_LAMBDA`], $\phi \ge 1$, attempts of a fold below
+/// `u32::MAX` ([`Hiding::attempts`]), and $b \le \sqrt{q/2}$ and $\omega < \sqrt q / (2 \sqrt
+/// 2)$. These bounds keep every size of the layouts, schedules and encodings within a word, and
+/// the attempts that the prover makes and that the knowledge error counts exact.
 pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
     let d = choices.d;
     if !d.is_power_of_two() || k == 0 || !d.is_multiple_of(2 * k) {
@@ -706,6 +709,14 @@ pub fn check(choices: &HachiChoices, q: u64, k: usize) -> Result<()> {
             return Err(Error::Parameter(format!(
                 "hiding needs 1 <= nu <= {MAX_NU}, 1 <= n_A <= {MAX_HEIGHT}, \
                  1 <= lambda <= {MAX_LAMBDA} and phi >= 1"
+            )));
+        }
+        if h.attempts() == u32::MAX {
+            // ceil(lambda M) + 1 would not fit: the attempts would not be counted exactly.
+            return Err(Error::Parameter(format!(
+                "hiding with lambda = {} and phi = {} needs ceil(lambda M) + 1 attempts of a fold, \
+                 at least 2^32 - 1: a larger phi is needed",
+                h.lambda, h.phi
             )));
         }
         let (q, b, omega) = (

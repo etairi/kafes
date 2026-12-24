@@ -134,6 +134,39 @@ fn levels_check_the_masks_and_refuse_non_invertible_challenges() {
     assert!(check_choices(&wide, Q32, 4).is_err());
 }
 
+/// The attempts of a fold stay at `u32::MAX` where ceil(lambda M) + 1 does not fit, phi = 1 with
+/// lambda >= 185, and `params::check` refuses those choices. 0.2.0 added 1 to the saturated
+/// count: a debug build panicked (the fuzz target `choices` found it), and a release build counted
+/// 0 attempts, so the prover gave up at once and `fold_secure` held for any challenge set.
+#[test]
+fn attempts_that_do_not_fit_a_word_are_refused() {
+    let hiding = |lambda, phi| Hiding {
+        nu: 1,
+        n_a: 1,
+        lambda,
+        phi,
+    };
+    assert!((2_600_000_000..2_800_000_000).contains(&hiding(184, 1).attempts()));
+    for (lambda, phi) in [(185, 1), (256, 1), (u32::MAX, 1), (u32::MAX, 0), (1, 0)] {
+        assert_eq!(hiding(lambda, phi).attempts(), u32::MAX, "{lambda} {phi}");
+    }
+    // ln M = 449/512, lambda M = 307.65.
+    assert_eq!(hiding(128, 16).attempts(), 309);
+    let toy = HachiChoices::toy_hiding(1024);
+    let with = |lambda, phi| HachiChoices {
+        hiding: Some(Hiding {
+            lambda,
+            phi,
+            ..toy.hiding.unwrap()
+        }),
+        ..toy.clone()
+    };
+    crate::params::check(&with(184, 1), Q32, 4).unwrap();
+    let refused = crate::params::check(&with(185, 1), Q32, 4).unwrap_err();
+    assert!(refused.to_string().contains("attempts"), "{refused}");
+    crate::params::check(&with(256, 2), Q32, 4).unwrap();
+}
+
 #[test]
 fn derived_choices_keep_to_their_level() {
     let level = Security::bits100();
