@@ -100,9 +100,12 @@ let pcs = JindoPcs::new(params, &[0u8; 32])?;
   ([docs/encodings.md](https://github.com/etairi/kafes/blob/main/jindo/docs/encodings.md)).
 - The feature `parallel`, on by default: Rayon's threads. Without it everything runs on the
   calling thread, with the same results.
+- Vector instructions chosen at run time (kafes-simd): the transforms and the sums of products of
+  the rings run with AVX2 or AVX-512 where the processor has them, and the masks' streams are
+  squeezed eight at a time, with the same results
+  ([docs/performance.md](https://github.com/etairi/kafes/blob/main/jindo/docs/performance.md)).
 - Not yet: parameters at a level for other fields and sizes and for batches of several
-  polynomials, which take explicit values without a level, vector kernels of Jindo's own (the
-  transforms of kafes-math have theirs), and fuzz targets.
+  polynomials, which take explicit values without a level, and fuzz targets.
 
 ## Security
 

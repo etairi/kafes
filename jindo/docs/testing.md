@@ -35,7 +35,13 @@ the tests repeat.
   edges and by proptest, sums, products by the transforms, prepared and by matrices, products by
   sparse ternary elements, exact squared norms with every coefficient at ±(*Q* − 1)/2, the
   rounding ⌊*x*/2<sup>*k*</sup>⌉ for *k* from 0 to 63 into the same and into other bases with ties
-  rounded down, and exact integer products at the edge of what a basis covers.
+  rounded down, and exact integer products at the edge of what a basis covers. The vector kernel
+  of the sums of products (halves of 27 bits) against sums in 128 bits, at the largest residues
+  below 2<sup>54</sup> and the most pairs of one call, for every choice of vector instructions.
+* **The transforms** (`src/ntt.rs`): the forward transform against kafes-math's `NttPlan` (in its
+  natural order, the evaluations bit-reversed) at every degree from 2 to 4096 for primes of 40 to
+  62 bits, at random residues, at *p* − 1 and with unreduced inputs, the round trips, for every
+  choice of vector instructions, and the lazy Shoup product at the edges.
 * **Words and packed integers** (`src/word.rs`, `src/bits.rs`): the primality test against trial
   division and known composites (Carmichael numbers, strong pseudoprimes, squares of primes), the
   factorization, and the packing at every width from 0 to 127 bits, with the rejection of values
@@ -102,12 +108,19 @@ the tests repeat.
   **r**<sub>2</sub>.
 * **Pinned outputs** (`outputs_are_pinned` in `tests/pcs.rs`): the parameter digest, and the
   SHA-256 of the parameters' bytes and of a commitment and a proof at fixed inputs and a seeded
-  source.
-  These are regression values of this implementation, not independent known answers.
+  source. And `tests/pinned.rs`: the SHA-256 of the commitments, the values and the proof of a
+  batch at fixed inputs and seeded sources, for ten toy sets of fields of 128 to 1024 bits (2 to
+  16 limbs, *k* = 4 to 32) and the presets of the benchmarks at 2<sup>16</sup> coefficients,
+  recorded with 0.1.0, before the arithmetic was optimized, so that every optimized path gives the
+  same bytes. They are the same with one, three, eight and thirteen threads, without the feature
+  `parallel`, with `KAFES_SCALAR` set (the portable code everywhere), and on processors with
+  AVX2, AVX-512 with IFMA and NEON. These are regression
+  values of this implementation, not independent known answers.
 * **Ignored tests**, run with `--ignored`: the mean number of attempts against *M* over 400
   proofs, a shape of the paper's size (*d* = 1024, *N* = 2<sup>14</sup>, μ = ν = 4, κ = 3, *w* =
-  35, a batch of two), whose proofs verify and whose commitments open, and proofs at the other five
-  sets of 2<sup>16</sup> coefficients (every field and level).
+  35, a batch of two), whose proofs verify and whose commitments open, proofs at the other five
+  sets of 2<sup>16</sup> coefficients (every field and level), and the pinned bytes of the other
+  four presets of 2<sup>16</sup> coefficients and of the benchmarked presets of 2<sup>20</sup>.
 * The examples of the README and of the crate documentation, as doctests.
 * **Without the feature `parallel`** (`cargo test -p kafes-jindo --no-default-features`): the same
   tests on the calling thread, the pinned outputs included.
@@ -119,8 +132,9 @@ the tests repeat.
   the system's randomness, and its transcript and its expansion of the matrices differ from this
   crate's by design.
 - No statistical test of the simulator of the paper's Theorem 7 against real transcripts.
-- No proofs at the parameter sets of more than 2<sup>16</sup> coefficients in the tests: the
-  benchmarks (`benches/jindo.rs`) prove and verify at 2<sup>18</sup> and 2<sup>20</sup>.
+- No proofs at the parameter sets of more than 2<sup>16</sup> coefficients in the tests that run
+  by default: the ignored pinned bytes prove and verify at the two benchmarked sets of
+  2<sup>20</sup>, and the benchmarks (`benches/jindo.rs`) at 2<sup>18</sup> and 2<sup>20</sup>.
 - The costs of the sets' instances are the Lattice Estimator's, which the crate does not carry:
   the tests check the sets against the numbers of `tools/params.py`, and `--check` against the
   estimator's outputs in `tools/`.
@@ -131,4 +145,6 @@ the tests repeat.
 cargo test -p kafes-jindo
 cargo test -p kafes-jindo --no-default-features
 cargo test -p kafes-jindo -- --ignored
+RAYON_NUM_THREADS=1 cargo test -p kafes-jindo --test pinned -- --include-ignored
+KAFES_SCALAR=1 cargo test -p kafes-jindo --test pinned -- --include-ignored
 ```
