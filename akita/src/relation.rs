@@ -69,7 +69,7 @@
 use crate::commit;
 use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
-use crate::field::{DEGREE, E};
+use crate::field::{self, DEGREE, E};
 use crate::mle;
 use crate::packing;
 use crate::schedule::{FoldGeometry, Path, Row};
@@ -125,27 +125,59 @@ pub(crate) enum Point<'a> {
 
 /// The parts of the weights that the opening method fixes (module documentation, rows 1, 2 and
 /// 6), at $\alpha$.
-struct Factors {
+pub(crate) struct Factors {
     /// $c_i(\alpha)$, as $c_i$ acts in the fold row.
-    fold_challenges: Vec<E>,
+    pub(crate) fold_challenges: Vec<E>,
     /// $c^A_i(\alpha)$, as $c_i$ acts in the inner rows: $c_i(\alpha^s)$ under packing.
-    inner_challenges: Vec<E>,
+    pub(crate) inner_challenges: Vec<E>,
     /// The fold row's weight on position $x$ of the response: $a_x(\alpha)$ under the trace,
     /// $\widetilde{eq}(\mathbf r_{pos}, x)$ under packing.
-    positions: Vec<E>,
+    pub(crate) positions: Vec<E>,
     /// The fold row's weight on coefficient $\kappa < d_A$ of a response element: $\alpha^\kappa$
     /// under the trace, $\widetilde{eq}(\mathbf r_{pack}, a) \alpha^j$ for $\kappa = a + s j$ under
     /// packing.
-    coefficients: Vec<E>,
+    pub(crate) coefficients: Vec<E>,
     /// The fold row's weight on coordinate $\nu < d_{op}$ of a partial: $\alpha^\nu$ under the
     /// trace, $\beta_t \alpha^j$ for $\nu = t d_{car} + j$ under packing.
-    fold_partial: Vec<E>,
+    pub(crate) fold_partial: Vec<E>,
     /// The scalar row's weight on coordinate $\nu$ of a partial: $T_{\rho_{pack}}(X^\nu)$ under the
     /// trace, $\beta_t \widetilde{eq}(\mathbf r_{tail}, j)$ under packing.
-    scalar_partial: Vec<E>,
+    pub(crate) scalar_partial: Vec<E>,
     /// The scalar row's weight on partial $i$: $\theta \chi_{blk}(i)$ under the trace,
     /// $\widetilde{eq}(\mathbf r_{blk}, i)$ under packing.
-    scalar_blocks: Vec<E>,
+    pub(crate) scalar_blocks: Vec<E>,
+}
+
+/// What the batched row's table ([`Public::table`]) and its structured evaluation
+/// (`crate::structured`) share, at $\alpha$ and $\tau_1$: the row weights, the powers of $\alpha$,
+/// the factors of the opening method, the gadget powers, the matrices at $\alpha$ with the weights
+/// of their rows, and the target $V$.
+pub(crate) struct Batched {
+    /// $\omega_r = \widetilde{eq}(\tau_1, r)$.
+    pub(crate) omega: Vec<E>,
+    /// $1, \alpha, \alpha^2, \dots$, past the largest degree of a row.
+    pub(crate) apow: Vec<E>,
+    /// The factors of the opening method.
+    pub(crate) factors: Factors,
+    /// The powers of $b$, $b_z$, $b_1$ and the quotient base.
+    pub(crate) b_com: Vec<E>,
+    pub(crate) b_z: Vec<E>,
+    pub(crate) b_1: Vec<E>,
+    pub(crate) b_q: Vec<E>,
+    /// $\omega$ of the fold row.
+    pub(crate) fold_weight: E,
+    /// $\omega$ of the inner rows.
+    pub(crate) inner: Vec<E>,
+    /// $\sum_a \omega_{Inner(a)} \mathbf A\[a\]\[j\](\alpha)$, by column $j$ of $\mathbf A$.
+    pub(crate) columns: Vec<E>,
+    /// $\sum_r \omega_{Opening(r)} \mathbf D\[r\]\[j\](\alpha)$, by column $j$ of $\mathbf D$.
+    pub(crate) openings: Vec<E>,
+    /// $\mathbf B\[r\]\[j\](\alpha)$.
+    pub(crate) outer: Vec<Vec<E>>,
+    /// At a compressed level, the entries of the chains' maps at $\alpha$, by path and stage.
+    pub(crate) maps: Option<[[Vec<Vec<E>>; 2]; 2]>,
+    /// $V$.
+    pub(crate) target: E,
 }
 
 /// The basis $\beta = (1, e_1, \dots, e_{k-1})$ of $E$ over $\mathbb F_q$, as elements of $E$.
@@ -172,15 +204,26 @@ pub(crate) fn powers(field: &Fqk<DEGREE>, x: &E, n: usize) -> Vec<E> {
     out
 }
 
-/// $\sum_k p_k \alpha^k$ for residues $p_k$ and the powers of $\alpha$.
-pub(crate) fn at_residues(field: &Fqk<DEGREE>, alpha: &[E], p: &[u64]) -> E {
-    p.iter().zip(alpha).fold(field.zero(), |acc, (c, a)| {
-        if *c == 0 {
-            acc
-        } else {
-            field.add(&acc, &field.scale(a, *c))
+/// $\sum_k p_k \alpha^k$ for residues $p_k$ and the canonical powers of $\alpha$, at most $2^{11}$
+/// terms: each product of a residue and a coordinate is below $2^{64}$, its high and low 32 bits
+/// are summed apart (each sum below $2^{43}$), and $2^{32} \equiv 99$ joins them.
+pub(crate) fn at_residues(_field: &Fqk<DEGREE>, alpha: &[E], p: &[u64]) -> E {
+    debug_assert!(p.len() <= 1 << 11, "a ring element of degree at most 2^11");
+    let mut lo = [0u64; DEGREE];
+    let mut hi = [0u64; DEGREE];
+    for (c, a) in p.iter().zip(alpha) {
+        let c = if *c < field::P32 { *c } else { *c % field::P32 };
+        for t in 0..DEGREE {
+            let x = c * a.0[t];
+            lo[t] += x & 0xffff_ffff;
+            hi[t] += x >> 32;
         }
-    })
+    }
+    let mut out = [0u64; DEGREE];
+    for t in 0..DEGREE {
+        out[t] = field::reduce64(hi[t] * 99 + lo[t]);
+    }
+    Ext(out)
 }
 
 /// $\sum_k c_k \alpha^k$ for signed $c_k$ (a sparse challenge).
@@ -196,12 +239,27 @@ fn at_signed(field: &Fqk<DEGREE>, alpha: &[E], c: &[i64]) -> E {
 }
 
 /// The values at $\alpha$ of the entries of a matrix.
-fn matrix_at(field: &Fqk<DEGREE>, alpha: &[E], m: &[Vec<Poly>]) -> Vec<Vec<E>> {
+pub(crate) fn matrix_at(field: &Fqk<DEGREE>, alpha: &[E], m: &[Vec<Poly>]) -> Vec<Vec<E>> {
     m.iter()
         .map(|row| {
             row.par_iter()
                 .map(|p| at_residues(field, alpha, &p.0))
                 .collect()
+        })
+        .collect()
+}
+
+/// $\sum_r w_r x_{r,j}$ for every column $j$ of the rows $x_r$.
+fn combine_rows(weights: &[E], rows: &[Vec<E>], width: usize) -> Vec<E> {
+    (0..width)
+        .into_par_iter()
+        .map(|j| {
+            weights
+                .iter()
+                .zip(rows)
+                .fold(Ext([0u64; DEGREE]), |acc, (w, row)| {
+                    field::add(&acc, &field::mul(w, &row[j]))
+                })
         })
         .collect()
 }
@@ -375,6 +433,17 @@ impl Public<'_> {
         alpha: &E,
         tau1: &[E],
     ) -> Result<(Vec<E>, E)> {
+        let batched = self.batched(field, alpha, tau1)?;
+        let m = self.table(field, &batched);
+        Ok((m, batched.target))
+    }
+
+    /// The parts of the batched row at $\alpha$ and $\tau_1$ that its table and its structured
+    /// evaluation share, with its target $V$ ([`Batched`]).
+    ///
+    /// # Errors
+    /// As [`Public::weights`].
+    pub(crate) fn batched(&self, field: &Fqk<DEGREE>, alpha: &E, tau1: &[E]) -> Result<Batched> {
         self.check(tau1)?;
         let f = self.fold;
         let g = &f.input;
@@ -387,142 +456,34 @@ impl Public<'_> {
         let top = lay.rows.iter().map(|r| r.degree).max().unwrap_or(d_a);
         let apow = powers(field, alpha, top.max(d_a) + 1);
         let factors = self.factors(field, &apow);
-        let b_com = base_powers(field, g.base.unwrap_or(1), g.delta_com);
-        let b_z = base_powers(field, f.b_fold, f.delta_fold);
-        let b_1 = base_powers(field, o.b_open, o.delta_open);
-        let b_q = base_powers(field, f.b_quot, f.delta_quot);
-        let mut m = vec![field.zero(); 1 << lay.variables];
-
-        // z-hat: digit v of column j = (x, u) of the response, by position x. The inner rows read
-        // coefficient kappa with alpha^kappa, the fold row with its own factor (module
-        // documentation).
-        let a_at = matrix_at(field, &apow, self.a);
-        let fold_weight = row(Row::Fold);
         let inner: Vec<E> = (0..g.n_a).map(|a| row(Row::Inner(a))).collect();
-        let per_position = g.delta_com * f.delta_fold * d_a;
-        m[f.z_at(0, 0)..f.z_at(g.width, 0)]
-            .par_chunks_mut(per_position)
-            .enumerate()
-            .for_each(|(x, out)| {
-                let first = f.z_at(g.column(x, 0), 0);
-                let fold = field.mul(&fold_weight, &factors.positions[x]);
-                for (u, bu) in b_com.iter().enumerate() {
-                    let j = g.column(x, u);
-                    let mut col = field.zero();
-                    for (w, a_row) in inner.iter().zip(&a_at) {
-                        col = field.add(&col, &field.mul(w, &a_row[j]));
-                    }
-                    let fold_u = field.mul(&fold, bu);
-                    for (v, bv) in b_z.iter().enumerate() {
-                        let at = f.z_at(j, v) - first;
-                        let (cv, fv) = (field.mul(&col, bv), field.mul(&fold_u, bv));
-                        for (k, slot) in out[at..at + d_a].iter_mut().enumerate() {
-                            *slot = field.sub(
-                                &field.mul(&cv, &apow[k]),
-                                &field.mul(&fv, &factors.coefficients[k]),
-                            );
-                        }
-                    }
-                }
-            });
-
-        // e-hat: digit l of native block y of partial i, by partial.
-        let d_at = matrix_at(field, &apow, self.d);
+        let columns = combine_rows(&inner, &matrix_at(field, &apow, self.a), g.width);
         let opening: Vec<E> = (0..f.n_d).map(|r| row(Row::Opening(r))).collect();
-        let d_sum: Vec<E> = (0..f.d_width)
-            .map(|j| {
-                opening
-                    .iter()
-                    .zip(&d_at)
-                    .fold(field.zero(), |acc, (w, d_row)| {
-                        field.add(&acc, &field.mul(w, &d_row[j]))
-                    })
-            })
-            .collect();
-        let scalar = omega[scalar_row];
-        let per_partial = f.natives() * o.delta_open * d_d;
-        m[f.e_at(0, 0, 0)..f.e_at(g.blocks, 0, 0)]
-            .par_chunks_mut(per_partial)
-            .enumerate()
-            .for_each(|(i, out)| {
-                let first = f.e_at(i, 0, 0);
-                let fold = field.mul(&fold_weight, &factors.fold_challenges[i]);
-                let chi = field.mul(&scalar, &factors.scalar_blocks[i]);
-                for y in 0..f.natives() {
-                    for (l, bl) in b_1.iter().enumerate() {
-                        let at = f.e_at(i, y, l) - first;
-                        let column = f.partial_element(i, y, l);
-                        let fold_l = field.mul(&fold, bl);
-                        let chi_l = field.mul(&chi, bl);
-                        for (k, slot) in out[at..at + d_d].iter_mut().enumerate() {
-                            // Coordinate nu of the partial: native block y, coefficient k.
-                            let nu = y * d_d + k;
-                            let mut w = field.mul(&fold_l, &factors.fold_partial[nu]);
-                            w = field.add(&w, &field.mul(&d_sum[column], &apow[k]));
-                            w = field.add(&w, &field.mul(&chi_l, &factors.scalar_partial[nu]));
-                            *slot = w;
-                        }
-                    }
-                }
-            });
-
-        // t-hat: digit u of native block y of row a of the image of block i, by block.
-        let b_at = matrix_at(field, &apow, self.b);
-        m[f.t_at(0, 0, 0, 0)..f.t_at(g.blocks, 0, 0, 0)]
-            .par_chunks_mut(o.per_block * d_b)
-            .enumerate()
-            .for_each(|(i, out)| {
-                let first = f.t_at(i, 0, 0, 0);
-                let s = o.slice(i);
-                for (a, w_inner) in inner.iter().enumerate() {
-                    let inner_i = field.neg(&field.mul(w_inner, &factors.inner_challenges[i]));
-                    for y in 0..o.natives {
-                        for (u, bu) in b_1.iter().enumerate() {
-                            let at = f.t_at(i, a, y, u) - first;
-                            let column = o.column(i, a, y, u);
-                            let mut b_sum = field.zero();
-                            for (r, b_row) in b_at.iter().enumerate() {
-                                let w = row(Row::Outer(s, r));
-                                b_sum = field.add(&b_sum, &field.mul(&w, &b_row[column]));
-                            }
-                            let inner_u = field.mul(&inner_i, bu);
-                            for (k, slot) in out[at..at + d_b].iter_mut().enumerate() {
-                                // Coefficient y d_B + k of the image row: native block y.
-                                *slot = field.add(
-                                    &field.mul(&inner_u, &apow[y * d_b + k]),
-                                    &field.mul(&b_sum, &apow[k]),
-                                );
-                            }
-                        }
-                    }
-                }
-            });
-
-        // The quotient digits of every ring row, plane t with the factor beta_t (Eq. (113)).
-        let beta = basis(field);
-        for (r, ring_row) in lay.rows.iter().enumerate() {
-            let d_r = ring_row.degree;
-            let lift = field.add(&apow[d_r], &field.one());
-            let w = field.neg(&field.mul(&omega[r], &lift));
-            for (u, bq) in b_q.iter().enumerate() {
-                let wu = field.mul(&w, bq);
-                for (t, beta_t) in beta.iter().enumerate().take(ring_row.planes) {
-                    let at = f.quotient_at(r, u) + t * d_r;
-                    let wt = field.mul(&wu, beta_t);
-                    for (slot, power) in m[at..at + d_r].iter_mut().zip(&apow) {
-                        *slot = field.mul(&wt, power);
-                    }
-                }
-            }
-        }
+        let openings = combine_rows(&opening, &matrix_at(field, &apow, self.d), f.d_width);
+        let outer = matrix_at(field, &apow, self.b);
+        let maps = self.chains.map(|maps| {
+            maps.each_ref()
+                .map(|m| m.each_ref().map(|m| matrix_at(field, &apow, m)))
+        });
 
         // The targets: the scalar row's, and the payloads, as the outer and opening rows' targets
         // or, at a compressed level, as the targets of the chains' last rows.
         let mut target = field.mul(&omega[scalar_row], &self.target);
-        match (f.chains(), self.chains) {
+        match (f.chains(), &maps) {
             (Some(chains), Some(maps)) => {
-                let chained = self.chain_weights(field, &apow, &omega, &mut m, chains, maps);
-                target = field.add(&target, &chained);
+                let payloads = [self.commitment, self.opening];
+                for (path, ((chain, maps), payload)) in Path::ALL
+                    .into_iter()
+                    .zip(chains.iter().zip(maps).zip(payloads))
+                {
+                    let stage = &chain.stages[1];
+                    let d_j = stage.degree;
+                    for r in 0..maps[1].len() {
+                        let w = row(Row::Chain(path, 1, r));
+                        let y = at_residues(field, &apow, &payload[r * d_j..(r + 1) * d_j]);
+                        target = field.add(&target, &field.mul(&w, &y));
+                    }
+                }
             }
             _ => {
                 for s in 0..o.slices {
@@ -538,40 +499,166 @@ impl Public<'_> {
                 }
             }
         }
-        Ok((m, target))
+        Ok(Batched {
+            fold_weight: row(Row::Fold),
+            b_com: base_powers(field, g.base.unwrap_or(1), g.delta_com),
+            b_z: base_powers(field, f.b_fold, f.delta_fold),
+            b_1: base_powers(field, o.b_open, o.delta_open),
+            b_q: base_powers(field, f.b_quot, f.delta_quot),
+            omega,
+            apow,
+            factors,
+            inner,
+            columns,
+            openings,
+            outer,
+            maps,
+            target,
+        })
+    }
+
+    /// The batched row $m$ from its parts ([`Public::weights`]), $2^{\mu'}$ entries.
+    pub(crate) fn table(&self, field: &Fqk<DEGREE>, b: &Batched) -> Vec<E> {
+        let f = self.fold;
+        let g = &f.input;
+        let o = f.outer();
+        let lay = &f.layout;
+        let (d_a, d_b, d_d) = (g.d_a, o.d_b, f.d_d);
+        let row = |r: Row| b.omega[f.row_index(r)];
+        let scalar_row = lay.rows.len();
+        let (apow, factors) = (&b.apow, &b.factors);
+        let mut m = vec![field.zero(); 1 << lay.variables];
+
+        // z-hat: digit v of column j = (x, u) of the response, by position x. The inner rows read
+        // coefficient kappa with alpha^kappa, the fold row with its own factor (module
+        // documentation).
+        let per_position = g.delta_com * f.delta_fold * d_a;
+        m[f.z_at(0, 0)..f.z_at(g.width, 0)]
+            .par_chunks_mut(per_position)
+            .enumerate()
+            .for_each(|(x, out)| {
+                let first = f.z_at(g.column(x, 0), 0);
+                let fold = field::mul(&b.fold_weight, &factors.positions[x]);
+                for (u, bu) in b.b_com.iter().enumerate() {
+                    let j = g.column(x, u);
+                    let col = b.columns[j];
+                    let fold_u = field::mul(&fold, bu);
+                    for (v, bv) in b.b_z.iter().enumerate() {
+                        let at = f.z_at(j, v) - first;
+                        let (cv, fv) = (field::mul(&col, bv), field::mul(&fold_u, bv));
+                        for (k, slot) in out[at..at + d_a].iter_mut().enumerate() {
+                            *slot = field::sub(
+                                &field::mul(&cv, &apow[k]),
+                                &field::mul(&fv, &factors.coefficients[k]),
+                            );
+                        }
+                    }
+                }
+            });
+
+        // e-hat: digit l of native block y of partial i, by partial.
+        let scalar = b.omega[scalar_row];
+        let per_partial = f.natives() * o.delta_open * d_d;
+        m[f.e_at(0, 0, 0)..f.e_at(g.blocks, 0, 0)]
+            .par_chunks_mut(per_partial)
+            .enumerate()
+            .for_each(|(i, out)| {
+                let first = f.e_at(i, 0, 0);
+                let fold = field::mul(&b.fold_weight, &factors.fold_challenges[i]);
+                let chi = field::mul(&scalar, &factors.scalar_blocks[i]);
+                for y in 0..f.natives() {
+                    for (l, bl) in b.b_1.iter().enumerate() {
+                        let at = f.e_at(i, y, l) - first;
+                        let column = f.partial_element(i, y, l);
+                        let fold_l = field::mul(&fold, bl);
+                        let chi_l = field::mul(&chi, bl);
+                        for (k, slot) in out[at..at + d_d].iter_mut().enumerate() {
+                            // Coordinate nu of the partial: native block y, coefficient k.
+                            let nu = y * d_d + k;
+                            let mut w = field::mul(&fold_l, &factors.fold_partial[nu]);
+                            w = field::add(&w, &field::mul(&b.openings[column], &apow[k]));
+                            w = field::add(&w, &field::mul(&chi_l, &factors.scalar_partial[nu]));
+                            *slot = w;
+                        }
+                    }
+                }
+            });
+
+        // t-hat: digit u of native block y of row a of the image of block i, by block.
+        m[f.t_at(0, 0, 0, 0)..f.t_at(g.blocks, 0, 0, 0)]
+            .par_chunks_mut(o.per_block * d_b)
+            .enumerate()
+            .for_each(|(i, out)| {
+                let first = f.t_at(i, 0, 0, 0);
+                let s = o.slice(i);
+                for (a, w_inner) in b.inner.iter().enumerate() {
+                    let inner_i = field.neg(&field::mul(w_inner, &factors.inner_challenges[i]));
+                    for y in 0..o.natives {
+                        for (u, bu) in b.b_1.iter().enumerate() {
+                            let at = f.t_at(i, a, y, u) - first;
+                            let column = o.column(i, a, y, u);
+                            let mut b_sum = field.zero();
+                            for (r, b_row) in b.outer.iter().enumerate() {
+                                let w = row(Row::Outer(s, r));
+                                b_sum = field::add(&b_sum, &field::mul(&w, &b_row[column]));
+                            }
+                            // Coefficient y d_B + k of the image row: native block y, so the
+                            // weight is (inner_u alpha^(y d_B) + b_sum) alpha^k.
+                            let inner_u = field::mul(&inner_i, bu);
+                            let c = field::add(&field::mul(&inner_u, &apow[y * d_b]), &b_sum);
+                            for (k, slot) in out[at..at + d_b].iter_mut().enumerate() {
+                                *slot = field::mul(&c, &apow[k]);
+                            }
+                        }
+                    }
+                }
+            });
+
+        // The quotient digits of every ring row, plane t with the factor beta_t (Eq. (113)).
+        let beta = basis(field);
+        for (r, ring_row) in lay.rows.iter().enumerate() {
+            let d_r = ring_row.degree;
+            let lift = field.add(&apow[d_r], &field.one());
+            let w = field.neg(&field.mul(&b.omega[r], &lift));
+            for (u, bq) in b.b_q.iter().enumerate() {
+                let wu = field.mul(&w, bq);
+                for (t, beta_t) in beta.iter().enumerate().take(ring_row.planes) {
+                    let at = f.quotient_at(r, u) + t * d_r;
+                    let wt = field.mul(&wu, beta_t);
+                    for (slot, power) in m[at..at + d_r].iter_mut().zip(apow) {
+                        *slot = field::mul(&wt, power);
+                    }
+                }
+            }
+        }
+        if let (Some(chains), Some(maps)) = (f.chains(), &b.maps) {
+            self.chain_table(field, b, &mut m, chains, maps);
+        }
+        m
     }
 
     /// The weights of the chains of a compressed fold (module documentation, row 5), added to
-    /// `m`, and the targets of their last rows, for the row weights `omega` and the payloads
-    /// `payloads` by path: the recomposition of the first digits in the outer and opening rows,
-    /// the maps of both stages, and the recomposition of the second digits in the first stage's
-    /// rows.
-    fn chain_weights(
+    /// `m`: the recomposition of the first digits in the outer and opening rows, the maps of both
+    /// stages at $\alpha$ (`maps`), and the recomposition of the second digits in the first
+    /// stage's rows.
+    fn chain_table(
         &self,
         field: &Fqk<DEGREE>,
-        apow: &[E],
-        omega: &[E],
+        b: &Batched,
         m: &mut [E],
         chains: [&compress::Chain; 2],
-        maps: &ChainMaps,
-    ) -> E {
+        maps: &[[Vec<Vec<E>>; 2]; 2],
+    ) {
         let f = self.fold;
-        let o = f.outer();
-        let row = |r: Row| omega[f.row_index(r)];
+        let apow = &b.apow;
+        let row = |r: Row| b.omega[f.row_index(r)];
         let two = base_powers(field, 2, compress::BITS);
         let add = |m: &mut [E], at: usize, w: &E| m[at] = field.add(&m[at], w);
-        // The rows whose targets the first digits recompose, by path: (element of the image, its
-        // degree, the row's weight).
-        let mut targets: [Vec<(usize, usize, E)>; 2] = [Vec::new(), Vec::new()];
-        for s in 0..o.slices {
-            for r in 0..o.n_b {
-                targets[0].push((o.image_element(s, r), o.d_b, row(Row::Outer(s, r))));
-            }
-        }
-        for r in 0..f.n_d {
-            targets[1].push((r, f.d_d, row(Row::Opening(r))));
-        }
-        for ((path, chain), rows) in Path::ALL.into_iter().zip(chains).zip(&targets) {
+        for ((path, chain), rows) in Path::ALL
+            .into_iter()
+            .zip(chains)
+            .zip(&self.chain_targets(b))
+        {
             let first = &chain.stages[0];
             for (element, d, w) in rows {
                 let w = field.neg(w);
@@ -584,16 +671,10 @@ impl Public<'_> {
                 }
             }
         }
-        let payloads = [self.commitment, self.opening];
-        let mut target = field.zero();
-        for ((path, chain), (maps, payload)) in Path::ALL
-            .into_iter()
-            .zip(chains)
-            .zip(maps.iter().zip(payloads))
-        {
+        for ((path, chain), maps) in Path::ALL.into_iter().zip(chains).zip(maps) {
             for (j, (stage, map)) in chain.stages.iter().zip(maps).enumerate() {
                 let d_j = stage.degree;
-                for (r, map_row) in matrix_at(field, apow, map).iter().enumerate() {
+                for (r, map_row) in map.iter().enumerate() {
                     let w = row(Row::Chain(path, j, r));
                     // K_j xi_j: coefficient k of the digits' ring element c.
                     for (c, entry) in map_row.iter().enumerate() {
@@ -613,14 +694,28 @@ impl Public<'_> {
                                 add(m, at, &field.mul(&wk, two_u));
                             }
                         }
-                    } else {
-                        let y = at_residues(field, apow, &payload[r * d_j..(r + 1) * d_j]);
-                        target = field.add(&target, &field.mul(&w, &y));
                     }
                 }
             }
         }
-        target
+    }
+
+    /// The rows whose targets the first digits of each path's chain recompose: (element of the
+    /// image, its degree, the row's weight), the outer path first.
+    pub(crate) fn chain_targets(&self, b: &Batched) -> [Vec<(usize, usize, E)>; 2] {
+        let f = self.fold;
+        let o = f.outer();
+        let row = |r: Row| b.omega[f.row_index(r)];
+        let mut targets: [Vec<(usize, usize, E)>; 2] = [Vec::new(), Vec::new()];
+        for s in 0..o.slices {
+            for r in 0..o.n_b {
+                targets[0].push((o.image_element(s, r), o.d_b, row(Row::Outer(s, r))));
+            }
+        }
+        for r in 0..f.n_d {
+            targets[1].push((r, f.d_d, row(Row::Opening(r))));
+        }
+        targets
     }
 }
 

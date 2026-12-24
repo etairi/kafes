@@ -782,25 +782,24 @@ fn replay(
         target,
         chains: maps.as_ref(),
     };
-    let (m, row_target) = public.weights(field, &alpha, &tau1)?;
-    let sum = field.add(&row_target, &field.mul(&gamma, &image));
+    let batched = public.batched(field, &alpha, &tau1)?;
+    let sum = field.add(&batched.target, &field.mul(&gamma, &image));
     let shape = Shape::standard(lay.variables, 3);
     let reduction = sumcheck::verify(field, fs, &shape, &sum, &proof.relation)?;
     if !field::is_canonical(field, &proof.value) {
         return malformed("a witness value that is not canonical");
     }
     let r2 = reduction.point;
-    let m_at = mle::evaluate(field, &m, &r2);
-    // k(r_2) = gamma eq(r_virt, r_2) + zeta sum over I_bin of eq(r_virt, x) eq(r_2, x).
+    // m(r_2) from the factors of the row (`crate::structured`), not from its table.
+    let m_at = public.evaluate(field, &batched, &r2);
+    // k(r_2) = gamma eq(r_virt, r_2) + zeta sum over I_bin of eq(r_virt, x) eq(r_2, x), the sum
+    // over each interval of I_bin from its ends.
     let mut k_at = field.mul(&gamma, &mle::eq_eval(field, &r_virt, &r2));
     if let Some(zeta) = &zeta {
-        let at_virt = mle::eq_table(field, &r_virt);
-        let at_r2 = mle::eq_table(field, &r2);
         let restricted = binary_spans(fold)
             .into_iter()
-            .flatten()
-            .fold(field.zero(), |acc, x| {
-                field.add(&acc, &field.mul(&at_virt[x], &at_r2[x]))
+            .fold(field.zero(), |acc, span| {
+                field.add(&acc, &mle::paired_interval(field, &r_virt, &r2, span))
             });
         k_at = field.add(&k_at, &field.mul(zeta, &restricted));
     }
@@ -819,7 +818,7 @@ fn replay(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::challenges::draw_coordinates;
     use crate::schedule::{Row, Schedule};
@@ -827,8 +826,8 @@ mod tests {
 
     /// An honest fold `h` of a schedule, built step by step without the transcript (random point,
     /// theta and challenges).
-    struct Honest {
-        ctx: Ctx,
+    pub(crate) struct Honest {
+        pub(crate) ctx: Ctx,
         plan: Plan,
         h: usize,
         matrices: [Vec<Vec<Poly>>; 3],
@@ -847,7 +846,7 @@ mod tests {
     }
 
     impl Honest {
-        fn new(schedule: &Schedule, h: usize) -> Self {
+        pub(crate) fn new(schedule: &Schedule, h: usize) -> Self {
             let plan = schedule.plan().unwrap();
             let ctx = Ctx::new(&plan, &SEED).unwrap();
             let fold = &plan.folds[h];
@@ -926,7 +925,7 @@ mod tests {
             }
         }
 
-        fn fold(&self) -> &FoldGeometry {
+        pub(crate) fn fold(&self) -> &FoldGeometry {
             &self.plan.folds[self.h]
         }
 
@@ -957,7 +956,7 @@ mod tests {
                 .collect()
         }
 
-        fn public(&self) -> Public<'_> {
+        pub(crate) fn public(&self) -> Public<'_> {
             let [a, b, d] = &self.matrices;
             Public {
                 fold: self.fold(),

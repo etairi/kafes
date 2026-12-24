@@ -152,6 +152,7 @@ mod relation;
 mod schedule;
 mod security;
 mod setup;
+mod structured;
 mod sumcheck;
 mod tensor;
 mod terminal;

@@ -5,6 +5,7 @@
 //! significant bit), so the two must not be mixed.
 
 use crate::field::{self, DEGREE, E};
+use core::ops::Range;
 use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
 
@@ -105,6 +106,54 @@ impl EqAt {
     }
 }
 
+/// $\sum_{x \in [lo, hi)} \widetilde{eq}(\mathbf a, x) \widetilde{eq}(\mathbf b, x)$ for points of
+/// one length $\mu$ and $hi \le 2^\mu$ (paper, App. C.2, the restricted equality weight). On a
+/// Boolean $x$ the product is $\prod_j w_j(x_j)$ with $w_j(0) = (1 - a_j)(1 - b_j)$ and $w_j(1) =
+/// a_j b_j$, and the sum over the interval is the difference of two prefix sums ([`prefix_sum`]),
+/// $O(\mu)$ operations each, without a table.
+pub(crate) fn paired_interval(field: &Fqk<DEGREE>, a: &[E], b: &[E], span: Range<usize>) -> E {
+    debug_assert_eq!(a.len(), b.len(), "points of one length");
+    let one = field.one();
+    let weights: Vec<[E; 2]> = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| {
+            let neither = field.mul(&field.sub(&one, x), &field.sub(&one, y));
+            [neither, field.mul(x, y)]
+        })
+        .collect();
+    field.sub(
+        &prefix_sum(field, &weights, span.end),
+        &prefix_sum(field, &weights, span.start),
+    )
+}
+
+/// $\sum_{x < n} \prod_j w_j(x_j)$ for bit weights $w_j$ of $\mu$ bits and $n \le 2^\mu$: an
+/// $x < n$ agrees with $n$ above the highest bit $j$ where they differ, where $n_j = 1$ and $x_j =
+/// 0$, and is free below it, so the sum is $\sum_{j : n_j = 1} \prod_{t > j} w_t(n_t) \, w_j(0)
+/// \prod_{t < j} (w_t(0) + w_t(1))$.
+fn prefix_sum(field: &Fqk<DEGREE>, w: &[[E; 2]], n: usize) -> E {
+    let mu = w.len();
+    let mut totals = Vec::with_capacity(mu + 1);
+    totals.push(field.one());
+    for (j, [w0, w1]) in w.iter().enumerate() {
+        totals.push(field.mul(&totals[j], &field.add(w0, w1)));
+    }
+    if n >> mu != 0 {
+        debug_assert_eq!(n, 1 << mu, "at most 2^mu");
+        return totals[mu];
+    }
+    let (mut sum, mut high) = (field.zero(), field.one());
+    for j in (0..mu).rev() {
+        let bit = (n >> j) & 1;
+        if bit == 1 {
+            sum = field.add(&sum, &field.mul(&high, &field.mul(&w[j][0], &totals[j])));
+        }
+        high = field.mul(&high, &w[j][bit]);
+    }
+    sum
+}
+
 /// $\sum_x a_x b_x$ over two tables of one length.
 pub(crate) fn inner(field: &Fqk<DEGREE>, a: &[E], b: &[E]) -> E {
     debug_assert_eq!(a.len(), b.len(), "tables of one length");
@@ -168,6 +217,36 @@ mod tests {
             let scaled = eq_table_from(&field, c, &point);
             for (x, value) in table.iter().enumerate() {
                 assert_eq!(scaled[x], field.mul(&c, value), "mu = {mu}, x = {x}");
+            }
+        }
+    }
+
+    /// The restricted equality weight over intervals is the sum of the products of the tables, for
+    /// empty, aligned, unaligned and whole intervals.
+    #[test]
+    fn paired_intervals_are_sums_of_products() {
+        let field = p32().unwrap();
+        for mu in [0usize, 1, 3, 6, 9] {
+            let a = random(&field, 70 + mu as u8, mu);
+            let b = random(&field, 80 + mu as u8, mu);
+            let (ta, tb) = (eq_table(&field, &a), eq_table(&field, &b));
+            let n = 1usize << mu;
+            for (lo, hi) in [
+                (0, 0),
+                (0, n),
+                (0, n / 2),
+                (n / 3, n),
+                (n / 5, 2 * n / 3),
+                (n / 2, n / 2),
+            ] {
+                let want = (lo..hi).fold(field.zero(), |acc, x| {
+                    field.add(&acc, &field.mul(&ta[x], &tb[x]))
+                });
+                assert_eq!(
+                    paired_interval(&field, &a, &b, lo..hi),
+                    want,
+                    "mu = {mu}, {lo}..{hi}"
+                );
             }
         }
     }
