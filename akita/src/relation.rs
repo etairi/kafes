@@ -275,19 +275,28 @@ fn at_signed(field: &Fqk<DEGREE>, alpha: &[E], c: &[i64]) -> E {
 }
 
 /// The values at $\alpha$ of the entries of a matrix (canonical residues, as the setup has them).
+///
+/// The kernel runs with AVX2 at most: with AVX-512 a verification took 3% longer at
+/// $2^{20}$ evaluations on a Sapphire Rapids and on a Genoa, and with AVX2 as long as with
+/// AVX2 everywhere (`docs/performance.md`).
 pub(crate) fn matrix_at(_field: &Fqk<DEGREE>, alpha: &[E], m: &View<'_>) -> Vec<Vec<E>> {
+    let mut kernels = kafes_simd::kernels();
+    kernels.vectorize_avx512 = false;
     (0..m.rows())
         .map(|row| {
             let mut out = vec![Ext([0u64; DEGREE]); m.cols()];
             out.par_chunks_mut(64).enumerate().for_each(|(c, out)| {
                 let view = m;
-                kafes_simd::vectorize(RowAt {
-                    alpha,
-                    view,
-                    row,
-                    first: 64 * c,
-                    out,
-                });
+                kafes_simd::vectorize_with(
+                    kernels,
+                    RowAt {
+                        alpha,
+                        view,
+                        row,
+                        first: 64 * c,
+                        out,
+                    },
+                );
             });
             out
         })
