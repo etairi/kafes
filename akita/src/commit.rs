@@ -147,6 +147,59 @@ pub(crate) fn inf_norm(x: &[i64]) -> u64 {
     x.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0)
 }
 
+/// The vectors that [`products`] multiplies at once: each prepared entry of the matrix is read
+/// once per piece for all of them (kafes-math's `Ring::mat_vec_prepared_pieces_many`).
+const GROUP: usize = 4;
+
+/// $\mathbf M \mathbf s$ for each vector $\mathbf s$ of `vectors`, given by its signed coefficients
+/// ($d$ per ring element, as many elements as $\mathbf M$ has columns) of absolute value at most
+/// `norm`: $\mathbf M$ is transformed once (`Ring::prepare_short`), and the vectors in groups of
+/// [`GROUP`] on Rayon's threads, each from its coefficients without a ring element held per entry
+/// (`Ring::mat_vec_prepared_pieces_many`). The exact products of `Ring::mat_vec_short` on each
+/// vector, which takes vectors of any norm, as this does above $(q - 1)/2$.
+///
+/// # Errors
+/// [`Error::Shape`] for a vector of another length, arithmetic errors.
+pub(crate) fn products(
+    ring: &Ring,
+    m: &[Vec<Poly>],
+    vectors: &[&[i64]],
+    norm: u64,
+) -> Result<Vec<Vec<Poly>>> {
+    let d = ring.degree();
+    let width = m.first().map_or(0, Vec::len);
+    if vectors.iter().any(|v| v.len() != width * d) {
+        return Err(Error::Shape(format!(
+            "vectors of {} ring elements are expected",
+            width
+        )));
+    }
+    if norm > ring.zq().half() {
+        return vectors
+            .par_iter()
+            .map(|v| Ok(ring.mat_vec_short(m, &polys(ring, v)?, norm)?))
+            .collect();
+    }
+    let prepared = ring.prepare_short(m, norm)?;
+    let step = kafes_math::rns::NADDS;
+    let groups = vectors
+        .par_chunks(GROUP)
+        .map(|group| {
+            let pieces = (0..width).step_by(step).map(|e| e..(e + step).min(width));
+            Ok(ring.mat_vec_prepared_pieces_many(
+                &prepared,
+                group.len(),
+                pieces,
+                |v, piece, out| {
+                    out.copy_from_slice(&group[v][piece.start * d..piece.end * d]);
+                    Ok(())
+                },
+            )?)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(groups.into_iter().flatten().collect())
+}
+
 /// Commits to `vector` under `g` (module documentation): the packed elements, the source blocks,
 /// the inner images and, when `g` has an outer commitment, the digits, the payload and, for a
 /// compressed one, the chain.
@@ -185,10 +238,9 @@ pub(crate) fn commit_with(
         .map(|block| source(ring, g, block))
         .collect::<Result<Vec<_>>>()?;
     let a = ctx.setup.matrix(ring, g.n_a, g.width)?;
-    let images = sources
-        .par_iter()
-        .map(|s| Ok(ring.mat_vec_short(&a, &polys(ring, s)?, inf_norm(s))?))
-        .collect::<Result<Vec<_>>>()?;
+    let norm = sources.iter().map(|s| inf_norm(s)).max().unwrap_or(0);
+    let views: Vec<&[i64]> = sources.iter().map(Vec::as_slice).collect();
+    let images = products(ring, &a, &views, norm)?;
     let (digits, payload, chain) = match &g.outer {
         None => (Vec::new(), Vec::new(), None),
         Some(o) => {
@@ -196,15 +248,15 @@ pub(crate) fn commit_with(
             let ring_b = ctx.ring(o.d_b)?;
             let b = ctx.setup.matrix(ring_b, o.n_b, o.width)?;
             let mut image = vec![0u64; o.image_len()];
-            for s in 0..o.slices {
-                let start = o.slice_start(s) * o.d_b;
-                let slice = &digits[start..start + o.width * o.d_b];
-                let x = polys(ring_b, slice)?;
-                for (r, row) in ring_b
-                    .mat_vec_short(&b, &x, inf_norm(slice))?
-                    .into_iter()
-                    .enumerate()
-                {
+            let slices: Vec<&[i64]> = (0..o.slices)
+                .map(|s| {
+                    let start = o.slice_start(s) * o.d_b;
+                    &digits[start..start + o.width * o.d_b]
+                })
+                .collect();
+            let norm = slices.iter().map(|x| inf_norm(x)).max().unwrap_or(0);
+            for (s, rows) in products(ring_b, &b, &slices, norm)?.into_iter().enumerate() {
+                for (r, row) in rows.into_iter().enumerate() {
                     let at = o.image_element(s, r) * o.d_b;
                     image[at..at + o.d_b].copy_from_slice(&row.0);
                 }

@@ -5,9 +5,11 @@
 //! significant bit), so the two must not be mixed.
 
 use crate::field::{self, DEGREE, E};
+use crate::lanes::{LANES, Lanes};
 use core::ops::Range;
 use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
+use kafes_simd::Kernels;
 
 /// The pairs (or entries) below which the loops here run on the calling thread: Rayon's dispatch
 /// costs more than it saves on smaller tables.
@@ -36,32 +38,104 @@ pub(crate) fn eq_table(field: &Fqk<DEGREE>, point: &[E]) -> Vec<E> {
 /// $c \, \widetilde{eq}(\mathbf r, x)$ for every $x$ ([`eq_table`] started from $c$ in place of 1),
 /// for canonical $c$ and $\mathbf r$.
 pub(crate) fn eq_table_from(field: &Fqk<DEGREE>, c: E, point: &[E]) -> Vec<E> {
+    eq_table_with(kafes_simd::kernels(), field, c, point)
+}
+
+/// [`eq_table_from`] with the given vector kernels (`kafes_simd::vectorize_with`), for the tests.
+pub(crate) fn eq_table_with(kernels: Kernels, field: &Fqk<DEGREE>, c: E, point: &[E]) -> Vec<E> {
     let mut table = Vec::with_capacity(1 << point.len());
     table.push(field.reduce(&c));
     for r in point {
         let n = table.len();
         table.resize(2 * n, field.zero());
         let (low, high) = table.split_at_mut(n);
-        low.par_iter_mut()
-            .zip(high.par_iter_mut())
-            .with_min_len(PARALLEL_FROM)
-            .for_each(|(lo, hi)| {
-                *hi = field::mul(lo, r);
-                *lo = field::sub(lo, hi);
+        low.par_chunks_mut(CHUNK)
+            .zip(high.par_chunks_mut(CHUNK))
+            .for_each(|(low, high)| {
+                kafes_simd::vectorize_with(kernels, EqStep { low, high, r });
             });
     }
     table
 }
 
+/// The entries of a table that one task of the loops here takes, in lanes (`crate::lanes`).
+pub(crate) const CHUNK: usize = 1 << 12;
+
+/// One variable of [`eq_table_with`] on a chunk: `high` $= r \cdot$ `low`, then `low` $-$= `high`.
+struct EqStep<'a> {
+    low: &'a mut [E],
+    high: &'a mut [E],
+    r: &'a E,
+}
+
+impl kafes_simd::Vectorize for EqStep<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let r = Lanes::splat(self.r);
+        let n = self.low.len();
+        let mut i = 0;
+        while i + LANES <= n {
+            let lo = Lanes::gather(self.low, i, 1);
+            let hi = lo.mul(&r);
+            hi.scatter(&mut self.high[i..i + LANES]);
+            lo.sub(&hi).scatter(&mut self.low[i..i + LANES]);
+            i += LANES;
+        }
+        while i < n {
+            self.high[i] = field::mul(&self.low[i], self.r);
+            self.low[i] = field::sub(&self.low[i], &self.high[i]);
+            i += 1;
+        }
+    }
+}
+
 /// The table with variable $0$ bound to $r$: entry $y$ is $f\[2y\] + r (f\[2y + 1\] - f\[2y\])$, for a
 /// table of even length and canonical entries.
 pub(crate) fn bind_low(_field: &Fqk<DEGREE>, table: &[E], r: &E) -> Vec<E> {
+    bind_with(kafes_simd::kernels(), table, r)
+}
+
+/// [`bind_low`] with the given vector kernels (`kafes_simd::vectorize_with`), for the tests.
+pub(crate) fn bind_with(kernels: Kernels, table: &[E], r: &E) -> Vec<E> {
     debug_assert!(table.len().is_multiple_of(2), "a table of even length");
-    table
-        .par_chunks(2)
-        .with_min_len(PARALLEL_FROM)
-        .map(|pair| field::add(&pair[0], &field::mul(r, &field::sub(&pair[1], &pair[0]))))
-        .collect()
+    let mut out = vec![Ext([0u64; DEGREE]); table.len() / 2];
+    out.par_chunks_mut(CHUNK).enumerate().for_each(|(c, out)| {
+        let table = &table[2 * c * CHUNK..2 * (c * CHUNK + out.len())];
+        kafes_simd::vectorize_with(kernels, Bind { table, r, out });
+    });
+    out
+}
+
+/// [`bind_with`] on a chunk: `out[y]` from the pair $(2y, 2y + 1)$ of `table`.
+struct Bind<'a> {
+    table: &'a [E],
+    r: &'a E,
+    out: &'a mut [E],
+}
+
+impl kafes_simd::Vectorize for Bind<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let r = Lanes::splat(self.r);
+        let n = self.out.len();
+        let mut y = 0;
+        while y + LANES <= n {
+            let a = Lanes::gather(self.table, 2 * y, 2);
+            let b = Lanes::gather(self.table, 2 * y + 1, 2);
+            a.add(&r.mul(&b.sub(&a)))
+                .scatter(&mut self.out[y..y + LANES]);
+            y += LANES;
+        }
+        while y < n {
+            let (a, b) = (&self.table[2 * y], &self.table[2 * y + 1]);
+            self.out[y] = field::add(a, &field::mul(self.r, &field::sub(b, a)));
+            y += 1;
+        }
+    }
 }
 
 /// The multilinear extension of a table of $2^\mu$ canonical values at $\mathbf r \in E^\mu$,
@@ -247,6 +321,33 @@ mod tests {
                     want,
                     "mu = {mu}, {lo}..{hi}"
                 );
+            }
+        }
+    }
+
+    /// The tables and the bindings of every choice of vector instructions are those of the
+    /// field's arithmetic, at lengths below, at and above a lane and a chunk.
+    #[test]
+    fn every_choice_of_kernels_gives_the_same_tables() {
+        let field = p32().unwrap();
+        for mu in [1usize, 3, 4, 13, 14] {
+            let point = random(&field, 90 + mu as u8, mu);
+            let c = random(&field, 91, 1)[0];
+            let table = random(&field, 92 + mu as u8, 1 << mu);
+            let r = random(&field, 93, 1)[0];
+            let mut eq = vec![c];
+            for x in &point {
+                let high: Vec<E> = eq.iter().map(|e| field.mul(e, x)).collect();
+                let low: Vec<E> = eq.iter().zip(&high).map(|(e, h)| field.sub(e, h)).collect();
+                eq = [low, high].concat();
+            }
+            let bound: Vec<E> = table
+                .chunks(2)
+                .map(|p| field.add(&p[0], &field.mul(&r, &field.sub(&p[1], &p[0]))))
+                .collect();
+            for kernels in kafes_simd::vectorize_choices() {
+                assert_eq!(eq_table_with(kernels, &field, c, &point), eq, "mu = {mu}");
+                assert_eq!(bind_with(kernels, &table, &r), bound, "mu = {mu}");
             }
         }
     }

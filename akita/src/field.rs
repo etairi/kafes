@@ -159,10 +159,19 @@ fn product(a: u64, b: u64) -> u64 {
     fold(a * b)
 }
 
+/// $x \bmod p_{32}$ for $x < 2^{42}$: one fold ([`fold`]) leaves less than $2^{32} + 2^{10} \cdot 99
+/// < 2q$, and one subtraction ends it.
+#[inline(always)]
+pub(crate) fn reduce42(x: u64) -> u64 {
+    debug_assert!(x < 1 << 42, "below 2^42");
+    let t = fold(x);
+    if t >= P32 { t - P32 } else { t }
+}
+
 /// $xy$ in $E$ for canonical coordinates, by the product rule of `Fqk::mul` (the module
 /// documentation) on words: each of the 16 products of coordinates is below $q^2 < 2^{64}$ and
 /// is folded below $2^{39}$ ([`fold`]), a coordinate sums at most seven of them and the offsets of
-/// its subtracted ones, below $2^{42}$, and [`reduce64`] reduces it. The same element as
+/// its subtracted ones, below $2^{42}$, and [`reduce42`] reduces it. The same element as
 /// `Fqk::mul`, which the tests compare.
 #[inline(always)]
 pub(crate) fn mul(x: &E, y: &E) -> E {
@@ -179,7 +188,7 @@ pub(crate) fn mul(x: &E, y: &E) -> E {
     let z1 = p(a0, b1) + p(a1, b0) + p12 + p21 + p23 + p32;
     let z2 = p(a0, b2) + p(a2, b0) + p(a1, b1) + p(a1, b3) + p(a3, b1) + (OFFSET - p33);
     let z3 = p(a0, b3) + p(a3, b0) + p12 + p21 + (OFFSET - p23) + (OFFSET - p32);
-    Ext([reduce64(z0), reduce64(z1), reduce64(z2), reduce64(z3)])
+    Ext([reduce42(z0), reduce42(z1), reduce42(z2), reduce42(z3)])
 }
 
 /// $c x$ in $E$ for a residue $c < q$ and canonical coordinates: the product of `Fqk::scale`.

@@ -14,10 +14,12 @@
 
 use crate::Result;
 use crate::field::{self, DEGREE, E, P32};
-use crate::mle::{self, PARALLEL_FROM};
+use crate::lanes::{LANES, Lanes, Sums};
+use crate::mle::{self, CHUNK, PARALLEL_FROM};
 use crate::sumcheck::Rounds;
-use kafes_math::Fqk;
 use kafes_math::par::prelude::*;
+use kafes_math::{Ext, Fqk};
+use kafes_simd::Kernels;
 
 /// The largest $|w|$ of the integer first round: with at most four nodes, $|c_1| < 2^{13}$,
 /// $|c_2| < 2^{26}$ and the coordinates extended over the integers are below $2^{34}$ in absolute
@@ -39,6 +41,9 @@ pub(crate) struct Fused {
     m: Vec<E>,
     k: Vec<E>,
     variables: usize,
+    /// The vector kernels of the rounds and bindings (`kafes_simd::kernels`, or a choice of the
+    /// tests).
+    kernels: Kernels,
 }
 
 impl Fused {
@@ -66,7 +71,15 @@ impl Fused {
             m,
             k,
             variables: n.trailing_zeros() as usize,
+            kernels: kafes_simd::kernels(),
         })
+    }
+
+    /// The tables with the given vector kernels (for the tests).
+    #[cfg(test)]
+    fn with_kernels(mut self, kernels: Kernels) -> Self {
+        self.kernels = kernels;
+        self
     }
 }
 
@@ -115,14 +128,69 @@ fn small_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
         .collect()
 }
 
-/// $p$ at the nodes of the pairs of a later round, in $E$: two products a node.
-fn field_values(w: &[E], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
+/// The nodes of a round of the fused sum-check: its degree 3 and one more.
+const NODES: usize = 4;
+
+/// $p$ at the nodes of the pairs of a later round, in $E$: two products a node, in lanes on
+/// chunks of pairs (`crate::lanes`), with the given vector kernels.
+fn field_values(kernels: Kernels, w: &[E], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
+    debug_assert_eq!(nodes, NODES, "the nodes of degree 3");
     let pairs = w.len() / 2;
-    let zero = || vec![kafes_math::Ext([0u64; DEGREE]); nodes];
-    (0..pairs)
+    let chunks = pairs.div_ceil(CHUNK);
+    (0..chunks)
         .into_par_iter()
-        .with_min_len(PARALLEL_FROM)
-        .fold(zero, |mut acc, y| {
+        .map(|c| {
+            let pairs = c * CHUNK..((c + 1) * CHUNK).min(pairs);
+            let sums = kafes_simd::vectorize_with(kernels, Round { w, m, k, pairs });
+            sums.map(|s| s.total())
+        })
+        .reduce(
+            || [Ext([0u64; DEGREE]); NODES],
+            |mut a, b| {
+                for (x, y) in a.iter_mut().zip(&b) {
+                    *x = field::add(x, y);
+                }
+                a
+            },
+        )
+        .to_vec()
+}
+
+/// [`field_values`] on a chunk of pairs: the sums at the nodes, unreduced in lanes.
+struct Round<'a> {
+    w: &'a [E],
+    m: &'a [E],
+    k: &'a [E],
+    pairs: core::ops::Range<usize>,
+}
+
+impl kafes_simd::Vectorize for Round<'_> {
+    type Output = [Sums; NODES];
+
+    #[inline(always)]
+    fn run(self) -> [Sums; NODES] {
+        let (w, m, k) = (self.w, self.m, self.k);
+        let mut acc = [Sums::zero(); NODES];
+        let mut y = self.pairs.start;
+        while y + LANES <= self.pairs.end {
+            let (wa, wb) = (Lanes::gather(w, 2 * y, 2), Lanes::gather(w, 2 * y + 1, 2));
+            let (ma, mb) = (Lanes::gather(m, 2 * y, 2), Lanes::gather(m, 2 * y + 1, 2));
+            let (ka, kb) = (Lanes::gather(k, 2 * y, 2), Lanes::gather(k, 2 * y + 1, 2));
+            let (dw, dm, dk) = (wb.sub(&wa), mb.sub(&ma), kb.sub(&ka));
+            let (mut wz, mut mz, mut kz) = (wa, ma, ka);
+            for (z, sums) in acc.iter_mut().enumerate() {
+                if z > 0 {
+                    wz = wz.add(&dw);
+                    mz = mz.add(&dm);
+                    kz = kz.add(&dk);
+                }
+                // m + (w + 1) k = m + w k + k.
+                let g = mz.add(&wz.mul(&kz)).add(&kz);
+                sums.add(&wz.mul(&g));
+            }
+            y += LANES;
+        }
+        while y < self.pairs.end {
             let (wa, wb) = (w[2 * y], w[2 * y + 1]);
             let (ma, mb, ka, kb) = (m[2 * y], m[2 * y + 1], k[2 * y], k[2 * y + 1]);
             let (dw, dm, dk) = (
@@ -131,24 +199,19 @@ fn field_values(w: &[E], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
                 field::sub(&kb, &ka),
             );
             let (mut wz, mut mz, mut kz) = (wa, ma, ka);
-            for (z, slot) in acc.iter_mut().enumerate() {
+            for (z, sums) in acc.iter_mut().enumerate() {
                 if z > 0 {
                     wz = field::add(&wz, &dw);
                     mz = field::add(&mz, &dm);
                     kz = field::add(&kz, &dk);
                 }
-                // m + (w + 1) k = m + w k + k.
                 let g = field::add(&field::add(&mz, &field::mul(&wz, &kz)), &kz);
-                *slot = field::add(slot, &field::mul(&wz, &g));
+                sums.add_one(&field::mul(&wz, &g));
             }
-            acc
-        })
-        .reduce(zero, |mut a, b| {
-            for (x, y) in a.iter_mut().zip(&b) {
-                *x = field::add(x, y);
-            }
-            a
-        })
+            y += 1;
+        }
+        acc
+    }
 }
 
 impl Rounds<DEGREE> for Fused {
@@ -166,9 +229,9 @@ impl Rounds<DEGREE> for Fused {
             Witness::Small(w) if nodes <= SMALL_NODES => small_values(w, &self.m, &self.k, nodes),
             Witness::Small(w) => {
                 let w: Vec<E> = w.iter().map(|x| small_element(*x)).collect();
-                field_values(&w, &self.m, &self.k, nodes)
+                field_values(self.kernels, &w, &self.m, &self.k, nodes)
             }
-            Witness::Field(w) => field_values(w, &self.m, &self.k, nodes),
+            Witness::Field(w) => field_values(self.kernels, w, &self.m, &self.k, nodes),
         }
     }
 
@@ -182,11 +245,11 @@ impl Rounds<DEGREE> for Fused {
                     field::add(&small_element(p[0]), &field::scale(r, d))
                 })
                 .collect(),
-            Witness::Field(w) => mle::bind_low(field, w, r),
+            Witness::Field(w) => mle::bind_with(self.kernels, w, r),
         };
         self.w = Witness::Field(w);
-        self.m = mle::bind_low(field, &self.m, r);
-        self.k = mle::bind_low(field, &self.k, r);
+        self.m = mle::bind_with(self.kernels, &self.m, r);
+        self.k = mle::bind_with(self.kernels, &self.k, r);
         self.variables = self.variables.saturating_sub(1);
     }
 
@@ -261,7 +324,6 @@ mod tests {
             for strict in [true, false] {
                 let claim = if strict { claim } else { field.one() };
                 let mut generic_fs = Fs::new(&[1; 32]);
-                let mut fused_fs = Fs::new(&[1; 32]);
                 let want = if strict {
                     sumcheck::prove(&field, &mut generic_fs, &shape, &claim, generic.clone())
                         .unwrap()
@@ -270,12 +332,23 @@ mod tests {
                     sumcheck::prove_relaxed(&field, &mut generic_fs, &shape, &claim, summand)
                         .unwrap()
                 };
-                let fused = Fused::new(&field, &w, m.clone(), k.clone()).unwrap();
-                let got =
-                    sumcheck::prove_rounds(&field, &mut fused_fs, &shape, &claim, fused, strict)
-                        .unwrap();
-                assert_eq!(got, want, "mu = {mu}, b = {b}, strict = {strict}");
-                assert_eq!(generic_fs.digest(), fused_fs.digest());
+                for kernels in kafes_simd::vectorize_choices() {
+                    let mut fused_fs = Fs::new(&[1; 32]);
+                    let fused = Fused::new(&field, &w, m.clone(), k.clone())
+                        .unwrap()
+                        .with_kernels(kernels);
+                    let got = sumcheck::prove_rounds(
+                        &field,
+                        &mut fused_fs,
+                        &shape,
+                        &claim,
+                        fused,
+                        strict,
+                    )
+                    .unwrap();
+                    assert_eq!(got, want, "mu = {mu}, b = {b}, strict = {strict}");
+                    assert_eq!(generic_fs.digest(), fused_fs.digest());
+                }
             }
         }
     }

@@ -38,6 +38,8 @@ parallel = ["kafes-math/parallel"]
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
+# The vector kernels of the arithmetic of E, compiled for AVX2 or AVX-512 at run time.
+kafes-simd.workspace = true
 kafes-transcript.workspace = true
 # The exact sizes of the challenge families and the certified floors of the filtered ones.
 num-bigint.workspace = true

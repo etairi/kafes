@@ -44,13 +44,15 @@
 use crate::error::VerifyError;
 use crate::field::{self, DEGREE, E, P32};
 use crate::fs::Fs;
-use crate::mle::{self, PARALLEL_FROM};
+use crate::lanes::{LANES, Lanes, Sums};
+use crate::mle::{self, CHUNK, PARALLEL_FROM};
 use crate::sumcheck::{self, Rounds, Shape};
 #[cfg(test)]
 use crate::sumcheck::{Summand, Term};
 use crate::{Error, Result};
 use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
+use kafes_simd::Kernels;
 
 /// The arities of the product tree for $b^\star$ (module documentation).
 ///
@@ -203,6 +205,9 @@ pub(crate) struct Stage {
     tables: Tables,
     kind: Kind,
     variables: usize,
+    /// The vector kernels of the dense rounds and bindings (`kafes_simd::kernels`, or a choice of
+    /// the tests).
+    kernels: Kernels,
 }
 
 /// Whether $C$ classes pay against `pairs` pairs: $C^2$ sums of pairs of classes against the
@@ -215,11 +220,12 @@ fn classes_pay(classes: usize, pairs: usize) -> bool {
 
 impl Stage {
     /// The stage of `kind` on `tables`, over `variables` variables.
-    fn new(tables: Tables, kind: Kind, variables: usize) -> Self {
+    fn new(tables: Tables, kind: Kind, variables: usize, kernels: Kernels) -> Self {
         let mut stage = Self {
             tables,
             kind,
             variables,
+            kernels,
         };
         stage.settle();
         stage
@@ -319,6 +325,108 @@ impl Stage {
     }
 }
 
+/// A dense round of a stage on a chunk of pairs, in lanes (`crate::lanes`): the sums of
+/// [`Stage::accumulate`] at every row and node, unreduced, row $p$ and node $z$ at $p n + z$.
+struct DenseRound<'a> {
+    stage: &'a Stage,
+    tables: &'a [Vec<E>],
+    weights: Option<&'a [E]>,
+    /// The coefficients of $P$ in every lane, for the last stage.
+    coefficients: &'a [Lanes],
+    pairs: core::ops::Range<usize>,
+    nodes: usize,
+}
+
+impl kafes_simd::Vectorize for DenseRound<'_> {
+    type Output = Vec<Sums>;
+
+    #[inline(always)]
+    fn run(self) -> Vec<Sums> {
+        let (tables, nodes) = (self.tables, self.nodes);
+        let rows = self.stage.rows();
+        let mut acc = vec![Sums::zero(); rows * nodes];
+        let one = Lanes::splat(&Ext([1, 0, 0, 0]));
+        let weight = |y: usize| match self.weights {
+            Some(w) => Lanes::gather(w, y, 1),
+            None => one,
+        };
+        let mut y = self.pairs.start;
+        match &self.stage.kind {
+            Kind::Leaf { .. } => {
+                let s = &tables[0];
+                while y + LANES <= self.pairs.end {
+                    let a = Lanes::gather(s, 2 * y, 2);
+                    let d = Lanes::gather(s, 2 * y + 1, 2).sub(&a);
+                    let w = weight(y);
+                    let mut sz = a;
+                    for z in 0..nodes {
+                        if z > 0 {
+                            sz = sz.add(&d);
+                        }
+                        let mut value = Lanes::zero();
+                        for c in self.coefficients.iter().rev() {
+                            value = value.mul(&sz).add(c);
+                        }
+                        acc[z].add(&w.mul(&value));
+                    }
+                    y += LANES;
+                }
+            }
+            Kind::Product { arity, .. } => {
+                let count = tables.len();
+                let mut at = vec![Lanes::zero(); count];
+                let mut delta = vec![Lanes::zero(); count];
+                while y + LANES <= self.pairs.end {
+                    for c in 0..count {
+                        at[c] = Lanes::gather(&tables[c], 2 * y, 2);
+                        delta[c] = Lanes::gather(&tables[c], 2 * y + 1, 2).sub(&at[c]);
+                    }
+                    let w = weight(y);
+                    for z in 0..nodes {
+                        if z > 0 {
+                            for c in 0..count {
+                                at[c] = at[c].add(&delta[c]);
+                            }
+                        }
+                        for p in 0..rows {
+                            let mut product = w;
+                            for value in &at[p * arity..(p + 1) * arity] {
+                                product = product.mul(value);
+                            }
+                            acc[p * nodes + z].add(&product);
+                        }
+                    }
+                    y += LANES;
+                }
+            }
+        }
+        // The last pairs one at a time.
+        let count = tables.len();
+        let field_one = Ext([1, 0, 0, 0]);
+        let mut rest = vec![vec![Ext([0u64; DEGREE]); nodes]; rows];
+        let (mut a, mut b, mut at) = (
+            vec![field_one; count],
+            vec![field_one; count],
+            vec![field_one; count],
+        );
+        while y < self.pairs.end {
+            for c in 0..count {
+                a[c] = tables[c][2 * y];
+                b[c] = tables[c][2 * y + 1];
+            }
+            let w = self.weights.map_or(field_one, |w| w[y]);
+            self.stage.accumulate(&w, &a, &b, &mut at, &mut rest);
+            y += 1;
+        }
+        for (p, row) in rest.iter().enumerate() {
+            for (z, x) in row.iter().enumerate() {
+                acc[p * nodes + z].add_one(x);
+            }
+        }
+        acc
+    }
+}
+
 /// Adds rows of sums.
 fn add_rows(mut a: Vec<Vec<E>>, b: Vec<Vec<E>>) -> Vec<Vec<E>> {
     for (x, y) in a.iter_mut().zip(&b) {
@@ -404,30 +512,37 @@ impl Rounds<DEGREE> for Stage {
             }
             Tables::Dense(tables) => {
                 let pairs = tables[0].len() / 2;
-                (0..pairs)
+                let coefficients: Vec<Lanes> = match &self.kind {
+                    Kind::Leaf { polynomial } => polynomial.iter().map(Lanes::splat).collect(),
+                    Kind::Product { .. } => Vec::new(),
+                };
+                (0..pairs.div_ceil(CHUNK))
                     .into_par_iter()
-                    .with_min_len(PARALLEL_FROM)
-                    .fold(
-                        || (zero(), vec![field.zero(); 3 * count]),
-                        |(mut acc, mut scratch), y| {
-                            let (a, rest) = scratch.split_at_mut(count);
-                            let (b, at) = rest.split_at_mut(count);
-                            for (c, t) in tables.iter().enumerate() {
-                                a[c] = t[2 * y];
-                                b[c] = t[2 * y + 1];
+                    .map(|c| {
+                        let round = DenseRound {
+                            stage: self,
+                            tables,
+                            weights,
+                            coefficients: &coefficients,
+                            pairs: c * CHUNK..((c + 1) * CHUNK).min(pairs),
+                            nodes,
+                        };
+                        let sums = kafes_simd::vectorize_with(self.kernels, round);
+                        let mut acc = zero();
+                        for (p, row) in acc.iter_mut().enumerate() {
+                            for (z, slot) in row.iter_mut().enumerate() {
+                                *slot = sums[p * nodes + z].total();
                             }
-                            self.accumulate(weight(y), a, b, at, &mut acc);
-                            (acc, scratch)
-                        },
-                    )
-                    .map(|(acc, _)| acc)
+                        }
+                        acc
+                    })
                     .reduce(zero, add_rows)
             }
         };
         self.finish(field, &acc)
     }
 
-    fn bind(&mut self, field: &Fqk<DEGREE>, r: &E) {
+    fn bind(&mut self, _field: &Fqk<DEGREE>, r: &E) {
         self.tables = match core::mem::replace(&mut self.tables, Tables::Dense(Vec::new())) {
             Tables::Classes {
                 index,
@@ -458,9 +573,12 @@ impl Rounds<DEGREE> for Stage {
                     values,
                 }
             }
-            Tables::Dense(tables) => {
-                Tables::Dense(tables.iter().map(|t| mle::bind_low(field, t, r)).collect())
-            }
+            Tables::Dense(tables) => Tables::Dense(
+                tables
+                    .iter()
+                    .map(|t| mle::bind_with(self.kernels, t, r))
+                    .collect(),
+            ),
         };
         self.variables = self.variables.saturating_sub(1);
         self.settle();
@@ -584,6 +702,19 @@ pub(crate) fn prove(
     tau0: &[E],
     strict: bool,
 ) -> Result<(RangeProof, Vec<E>, E)> {
+    prove_with(kafes_simd::kernels(), field, fs, b_range, w, tau0, strict)
+}
+
+/// [`prove`] with the given vector kernels (`kafes_simd::vectorize_with`), for the tests.
+fn prove_with(
+    kernels: Kernels,
+    field: &Fqk<DEGREE>,
+    fs: &mut Fs,
+    b_range: u64,
+    w: &[i64],
+    tau0: &[E],
+    strict: bool,
+) -> Result<(RangeProof, Vec<E>, E)> {
     let arities = arities(b_range)?;
     if w.len() != 1usize.checked_shl(tau0.len() as u32).unwrap_or(0) {
         return Err(Error::Shape(format!(
@@ -605,7 +736,7 @@ pub(crate) fn prove(
             weights: weights.clone(),
             arity: *arity,
         };
-        let stage = Stage::new(tables, kind, tau.len());
+        let stage = Stage::new(tables, kind, tau.len(), kernels);
         let shape = Shape::eq_factored(tau, arity + 1);
         let (sumcheck, opening) = sumcheck::prove_rounds(field, fs, &shape, &claim, stage, strict)?;
         let children = opening.evaluations;
@@ -617,7 +748,7 @@ pub(crate) fn prove(
         stages.push(StageProof { sumcheck, children });
     }
     let polynomial = batched_leaf(field, &weights, &leaves);
-    let stage = Stage::new(s, Kind::Leaf { polynomial }, tau.len());
+    let stage = Stage::new(s, Kind::Leaf { polynomial }, tau.len(), kernels);
     let shape = Shape::eq_factored(tau, leaf_arity + 1);
     let (leaf, opening) = sumcheck::prove_rounds(field, fs, &shape, &claim, stage, strict)?;
     let image = opening.evaluations[0];
@@ -847,11 +978,14 @@ mod tests {
                     let tau0 = point(&field, 40 + mu as u8, mu);
                     let strict = cheat.is_none();
                     let mut a = Fs::new(&[8; 32]);
-                    let mut c = Fs::new(&[8; 32]);
                     let want = prove_generic(&field, &mut a, b, &w, &tau0, strict).unwrap();
-                    let got = prove(&field, &mut c, b, &w, &tau0, strict).unwrap();
-                    assert_eq!(got, want, "b* = {b}, mu = {mu}, {cheat:?}");
-                    assert_eq!(a.digest(), c.digest());
+                    for kernels in kafes_simd::vectorize_choices() {
+                        let mut c = Fs::new(&[8; 32]);
+                        let got =
+                            prove_with(kernels, &field, &mut c, b, &w, &tau0, strict).unwrap();
+                        assert_eq!(got, want, "b* = {b}, mu = {mu}, {cheat:?}");
+                        assert_eq!(a.digest(), c.digest());
+                    }
                 }
             }
         }
