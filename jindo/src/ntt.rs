@@ -160,24 +160,18 @@ impl Ntt {
         let quarter = &self.forward[d / 4..d / 2];
         let pairs = &self.forward[d / 2..d];
         for ((block, &(w, s)), twiddles) in a
-            .chunks_exact_mut(4)
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
             .zip(quarter)
-            .zip(pairs.chunks_exact(2))
+            .zip(pairs.as_chunks::<2>().0)
         {
-            let (w1, s1) = twiddles[0];
-            let (w2, s2) = twiddles[1];
-            let u0 = if block[0] >= two_p {
-                block[0] - two_p
-            } else {
-                block[0]
-            };
-            let u1 = if block[1] >= two_p {
-                block[1] - two_p
-            } else {
-                block[1]
-            };
-            let v2 = mul_lazy(block[2], w, s, p);
-            let v3 = mul_lazy(block[3], w, s, p);
+            let [(w1, s1), (w2, s2)] = *twiddles;
+            let [x0, x1, x2, x3] = *block;
+            let u0 = if x0 >= two_p { x0 - two_p } else { x0 };
+            let u1 = if x1 >= two_p { x1 - two_p } else { x1 };
+            let v2 = mul_lazy(x2, w, s, p);
+            let v3 = mul_lazy(x3, w, s, p);
             let (a0, a1, a2, a3) = (u0 + v2, u1 + v3, u0 + two_p - v2, u1 + two_p - v3);
             let b0 = if a0 >= two_p { a0 - two_p } else { a0 };
             let b2 = if a2 >= two_p { a2 - two_p } else { a2 };
@@ -204,14 +198,15 @@ impl Ntt {
             let pairs = &self.inverse[d / 2..d];
             let quarter = &self.inverse[d / 4..d / 2];
             for ((block, twiddles), &(w, s)) in a
-                .chunks_exact_mut(4)
-                .zip(pairs.chunks_exact(2))
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(pairs.as_chunks::<2>().0)
                 .zip(quarter)
             {
                 // Inputs in [0, 2p): each butterfly keeps its outputs in [0, 2p).
-                let (w1, s1) = twiddles[0];
-                let (w2, s2) = twiddles[1];
-                let (x0, x1, x2, x3) = (block[0], block[1], block[2], block[3]);
+                let [(w1, s1), (w2, s2)] = *twiddles;
+                let [x0, x1, x2, x3] = *block;
                 let s01 = x0 + x1;
                 let s23 = x2 + x3;
                 let a0 = if s01 >= two_p { s01 - two_p } else { s01 };

@@ -18,8 +18,8 @@ use num_bigint::BigUint;
 use rand::{CryptoRng, Rng, TryRng};
 
 /// The masks of an attempt whose streams are squeezed together, [`ShakePrgLanes`]' lanes: eight,
-/// the states of the widest Keccak kernel of kafes-simd (AVX-512F, two of four with AVX2, four of
-/// two with NEON).
+/// the states of the widest Keccak kernel of kafes-simd (AVX-512F), which two calls of the
+/// four-state kernel of AVX2 or four of the two-state kernel of NEON cover.
 const MASK_LANES: usize = 8;
 
 /// The streams of a [`ShakePrgLanes`], each read in order as a [`ShakePrg`] of the same seed,
@@ -462,8 +462,9 @@ impl JindoPcs {
                 .collect::<Result<Vec<_>>>()?
                 .concat();
             let mask_commitment = self.outer_rounded(&t_mask)?;
-            // sum_k w0_k sum_j v1_j Dcd(mask entry (j, k)) = Dcd of sum_(k, j) w0_k v1_j (entry
-            // (j, k)) with field coefficients, the decoding being linear.
+            // sum_k w0_k sum_j v1_j Dcd(mask entry (j, k)), with x* for v1_j of the blinding row,
+            // is Dcd of sum_(k, j) w0_k v1_j (entry (j, k)) with field coefficients, as the
+            // decoding is linear.
             let columns: Vec<&[i64]> = mf.iter().map(Vec::as_slice).collect();
             let mask_evaluation = self
                 .encoding

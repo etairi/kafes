@@ -842,3 +842,56 @@ fn split_sums_are_the_sums_of_products_for_every_kernel() {
         }
     }
 }
+
+/// The two sums of `ifma_sums` give the sums of products in 128 bits wherever the processor has
+/// AVX-512 IFMA, at the largest residues below $2^{52}$ and the most pairs of one call, and at
+/// random ones. Elsewhere it does not run, and `sum_products` takes the other kernels.
+#[test]
+fn ifma_sums_are_the_sums_of_products() {
+    let mut rng = ChaCha20Rng::seed_from_u64(33);
+    let top = (1u64 << IFMA_BITS) - 1;
+    let mut ran = false;
+    for d in [8usize, 64, 512] {
+        for count in [1usize, 2, 69, IFMA_TERMS] {
+            for round in 0..3 {
+                let entry = |rng: &mut ChaCha20Rng| -> Vec<u64> {
+                    (0..d)
+                        .map(|_| match round {
+                            0 => top,
+                            1 => rng.next_u64() >> 12,
+                            _ => [0, 1, top, top - 1, 1 << 51][rng.next_u64() as usize % 5],
+                        })
+                        .collect()
+                };
+                let xs: Vec<Vec<u64>> = (0..count).map(|_| entry(&mut rng)).collect();
+                let ys: Vec<Vec<u64>> = (0..count).map(|_| entry(&mut rng)).collect();
+                let pairs: Vec<(&[u64], &[u64])> = xs
+                    .iter()
+                    .zip(&ys)
+                    .map(|(x, y)| (x.as_slice(), y.as_slice()))
+                    .collect();
+                let expected: Vec<u128> = (0..d)
+                    .map(|t| {
+                        xs.iter()
+                            .zip(&ys)
+                            .map(|(x, y)| u128::from(x[t]) * u128::from(y[t]))
+                            .sum()
+                    })
+                    .collect();
+                let mut acc = Scratch::new(d);
+                if let Some((low, high)) = ifma_sums_with(kafes_simd::kernels(), &pairs, &mut acc) {
+                    ran = true;
+                    for t in 0..d {
+                        let sum = (u128::from(high[t]) << IFMA_BITS) + u128::from(low[t]);
+                        assert_eq!(sum, expected[t], "d {d}, {count} pairs, round {round}");
+                    }
+                }
+            }
+        }
+    }
+    // Where the process uses IFMA, the kernel ran.
+    assert_eq!(
+        ran,
+        kafes_simd::kernels().ifma && std::env::var_os("KAFES_SCALAR").is_none()
+    );
+}

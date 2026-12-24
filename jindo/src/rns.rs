@@ -13,14 +13,14 @@
 //!
 //! **Elements.** A [`Poly`] holds the coefficients' residues and an [`Eval`] the evaluations of
 //! the transforms, both prime by prime ($L d$ words, the residues modulo $p_l$ at $[l d, (l+1)
-//! d)$), reduced. The evaluations are in the order of [`crate::ntt`], $a(\psi_l^{2 \mathrm{rev}(j)
-//! + 1})$ at entry $j$, and [`Ring::eval_from_residues`] takes them in the natural order of
-//! kafes-math's `NttPlan`, $a(\psi_l^{2j + 1})$ at entry $j$, in which the public matrices are
-//! sampled. A [`Prepared`] operand is an [`Eval`] in Montgomery's form (each residue times
-//! $2^{64} \bmod p_l$), so that a product with an [`Eval`] costs one Montgomery reduction, and a
-//! sum of products one reduction per coefficient: the products of a row of a matrix are summed in
-//! 128 bits before their reduction. The matrices of the commitments are prepared once
-//! ([`PreparedMatrix`]).
+//! d)$), reduced. The evaluations are in the order of [`crate::ntt`], the evaluation at
+//! $\psi_l^{2 \mathrm{rev}(j) + 1}$ at entry $j$, and [`Ring::eval_from_residues`] takes them in
+//! the natural order of kafes-math's `NttPlan`, $a(\psi_l^{2j + 1})$ at entry $j$, in which the
+//! public matrices are sampled. A [`Prepared`] operand is an [`Eval`] in Montgomery's form (each
+//! residue times $2^{64} \bmod p_l$), so that a product with an [`Eval`] costs one Montgomery
+//! reduction, and a sum of products one reduction per coefficient: the products of a row of a
+//! matrix are summed before their reduction, in a vector kernel for primes below $2^{54}$. The
+//! matrices of the commitments are prepared once ([`PreparedMatrix`]).
 //!
 //! **Integers.** The integer of a residue class is its centered representative in $(-Q/2, Q/2]$,
 //! the paper's Section 3.1 ($Q$ is odd, so the range is $[-(Q-1)/2, (Q-1)/2]$). Garner's
@@ -182,10 +182,19 @@ impl Prime {
     /// $(x_j, y_j)$ (each below $p$), with `acc` as scratch: each sum is reduced once, by
     /// Montgomery's reduction of a sum below $p 2^{64}$. For a prepared $x_j$, in Montgomery's
     /// form, the result is $\sum_j x_j y_j \bmod p$ itself, the sum of the Montgomery products of
-    /// the pairs. Primes below $2^{54}$ take [`split_sums`] for up to [`SPLIT_TERMS`] pairs at a
-    /// time, the others sums in 128 bits, `lazy` products at a time.
+    /// the pairs. Primes below $2^{52}$ take [`ifma_sums`] where the processor has AVX-512 IFMA,
+    /// for up to [`IFMA_TERMS`] pairs, primes below $2^{54}$ [`split_sums`] for up to
+    /// [`SPLIT_TERMS`] pairs at a time, and the others sums in 128 bits, `lazy` products at a
+    /// time.
     fn sum_products(&self, pairs: &[(&[u64], &[u64])], out: &mut [u64], acc: &mut Scratch) {
         out.fill(0);
+        if self.p < 1 << IFMA_BITS && pairs.len() <= IFMA_TERMS && ifma_sums(pairs, acc) {
+            for ((o, a0), a1) in out.iter_mut().zip(&acc.low).zip(&acc.high) {
+                let sum = (u128::from(*a1) << IFMA_BITS) + u128::from(*a0);
+                *o = self.add(*o, self.redc(sum));
+            }
+            return;
+        }
         if self.p < 1 << SPLIT_BITS {
             for chunk in pairs.chunks(SPLIT_TERMS) {
                 split_sums(chunk, acc);
@@ -319,6 +328,64 @@ impl kafes_simd::Vectorize for SplitSums<'_, '_> {
                 low[t] += x0 * y0;
                 middle[t] += x1 * y0 + x0 * y1;
                 high[t] += x1 * y1;
+            }
+        }
+    }
+}
+
+/// The primes whose sums of products take [`ifma_sums`]: below $2^{52}$, the factors of the
+/// 52-bit multiplications of AVX-512 IFMA.
+const IFMA_BITS: u32 = 52;
+
+/// The most pairs of [`ifma_sums`]: $2^{12}$ halves below $2^{52}$ stay below $2^{64}$, and the
+/// whole sum, below $2^{12} p^2$, below $p 2^{64}$ for $p < 2^{52}$.
+const IFMA_TERMS: usize = 1 << 12;
+
+/// $\sum_j x_{j,t} y_{j,t}$ for every $t$, for at most [`IFMA_TERMS`] pairs of residues below
+/// $2^{52}$, with AVX-512 IFMA (`kafes_simd::vectorize_ifma`): `low` gets $\sum (x y \bmod
+/// 2^{52})$ and `high` $\sum \lfloor x y / 2^{52} \rfloor$, so that the sum is $2^{52}
+/// \mathit{high} + \mathit{low}$, eight coefficients per instruction. Whether it ran: not where
+/// the processor lacks IFMA (or `KAFES_SCALAR` is set), and the caller then sums otherwise, to the
+/// same sums.
+fn ifma_sums(pairs: &[(&[u64], &[u64])], acc: &mut Scratch) -> bool {
+    kafes_simd::vectorize_ifma(IfmaSums { pairs, acc }).is_some()
+}
+
+/// [`ifma_sums`] with the given kernels, for the tests: the two sums, if it ran.
+#[cfg(test)]
+pub(crate) fn ifma_sums_with(
+    kernels: kafes_simd::Kernels,
+    pairs: &[(&[u64], &[u64])],
+    acc: &mut Scratch,
+) -> Option<(Vec<u64>, Vec<u64>)> {
+    kafes_simd::vectorize_ifma_with(kernels, IfmaSums { pairs, acc })?;
+    Some((acc.low.clone(), acc.high.clone()))
+}
+
+/// The loops of [`ifma_sums`] as a computation of [`kafes_simd::vectorize_ifma`]: plain loops on
+/// the eight lanes of the instructions.
+struct IfmaSums<'a, 'b> {
+    pairs: &'a [(&'a [u64], &'a [u64])],
+    acc: &'b mut Scratch,
+}
+
+impl kafes_simd::VectorizeIfma for IfmaSums<'_, '_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self, ifma: kafes_simd::Ifma) {
+        let Scratch { low, high, .. } = self.acc;
+        low.fill(0);
+        high.fill(0);
+        for (x, y) in self.pairs {
+            let n = low.len().min(x.len()).min(y.len());
+            let (xs, _) = x[..n].as_chunks::<8>();
+            let (ys, _) = y[..n].as_chunks::<8>();
+            let (lows, _) = low[..n].as_chunks_mut::<8>();
+            let (highs, _) = high[..n].as_chunks_mut::<8>();
+            for (((l, h), a), b) in lows.iter_mut().zip(highs.iter_mut()).zip(xs).zip(ys) {
+                *l = ifma.madd52lo(*l, *a, *b);
+                *h = ifma.madd52hi(*h, *a, *b);
             }
         }
     }
@@ -1433,8 +1500,9 @@ impl Ring {
 
     /// $\lfloor x/2^k \rceil$ of the centered representative $x$ of each coefficient of $a$, as
     /// integers, with the ties of [`Ring::round_pow2`] (down), for $0 \le k \le 63$: from the
-    /// lifts in `i128` when they fit, $(x - \rho)/2^k$ for the centered remainder $\rho$ of $x$
-    /// modulo $2^k$, else from [`Ring::round_pow2`] into this basis, lifted.
+    /// lifts in `i128` when they lie below $2^{126}$ in absolute value, $(x - \rho)/2^k$ for the
+    /// centered remainder $\rho$ of $x$ modulo $2^k$, else from [`Ring::round_pow2`] into this
+    /// basis, lifted.
     ///
     /// # Errors
     /// [`Error::Parameter`] for $k > 63$, [`Error::Protocol`] if a rounded value leaves `i128`.
@@ -1447,7 +1515,11 @@ impl Ring {
                 "rounding divides by 2^k for k <= 63, not k = {k}"
             )));
         }
-        let Some(mut x) = self.lift_i128(a) else {
+        // Lifts below 2^126 in absolute value leave room for x - rho in i128.
+        let lifted = self
+            .lift_i128(a)
+            .filter(|x| x.iter().all(|v| v.unsigned_abs() < 1 << 126));
+        let Some(mut x) = lifted else {
             return self
                 .lift_i128(&self.round_pow2(a, k, self)?)
                 .ok_or_else(|| Error::Protocol("a rounded value leaves i128".into()));

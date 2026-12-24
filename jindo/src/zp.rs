@@ -557,10 +557,11 @@ impl Zp {
 
     /// $\sum_j c_j m_{j,u}$ for every index $u$, for elements $c_j$ and vectors $m_j$ of signed
     /// words of one length: the products are summed without reduction, the positive and the
-    /// negative ones apart, in $n + 2$ limbs, and each sum is reduced once. With $c_j R$ (the
-    /// Montgomery form of $c_j R$) as the factors, Montgomery's reduction of a sum of $J$ products
-    /// gives the Montgomery form of the sum, for $J 2^{63} < R$, which holds for $n \ge 2$ limbs
-    /// and any $J < 2^{65}$.
+    /// negative ones apart, in $n + 2$ limbs, and each sum is reduced once. The factors are $c_j
+    /// R^2 \bmod p$, the Montgomery form of the limbs $c_j R$ of $c_j$, so that Montgomery's
+    /// reduction of a sum $\sum_j (c_j R^2) m_{j,u}$ gives $(\sum_j c_j m_{j,u}) R$, the Montgomery
+    /// form of the result, as long as the sum stays below $p R$: $J 2^{63} < R$ for $J$ terms,
+    /// which holds for $n \ge 2$ limbs and any $J < 2^{65}$.
     ///
     /// # Panics
     /// Unless there are as many vectors as elements, all of one length.
@@ -640,8 +641,8 @@ impl Zp {
     /// # Errors
     /// [`Error::Sampling`] if the source is not uniform (256 rejections in a row).
     pub fn random<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<Fp> {
-        // The draws of uniform_below_big on limbs: the n words of p - 1's bit length (that of p,
-        // as p - 1 = b^k is not a power of two less one), least significant first, the top word
+        // The draws of uniform_below_big on limbs: n words for the bit length of p - 1, which is
+        // that of p (an odd prime is no power of two), least significant first, the top word
         // masked, kept if below p.
         let n = self.n;
         let top_mask = u64::MAX >> (64 * n as u64 - self.bits);

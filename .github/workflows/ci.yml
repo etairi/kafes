@@ -110,6 +110,7 @@ jobs:
           toolchain: stable
       - run: cargo test --locked -p kafes-simd -p kafes-math -p kafes-sampling
       - run: cargo test --locked -p kafes-hachi --lib -- sumcheck
+      - run: cargo test --locked -p kafes-jindo --lib -- ntt:: rns::
       # Intel's SDE (its license applies), in SDE_PATH.
       - uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
       - name: The AVX-512 kernels under SDE
@@ -119,6 +120,7 @@ jobs:
           cargo test --locked -p kafes-math --lib -- fma lanes nodes
           cargo test --locked -p kafes-sampling --test matrix
           cargo test --locked -p kafes-hachi --lib -- sumcheck::tests::rows_in_lanes
+          cargo test --locked -p kafes-jindo --lib -- ntt::tests rns::tests::split_sums rns::tests::ifma_sums
 
   # Without the default feature `parallel` (no Rayon), everything runs on the calling thread and
   # returns the same results, pinned proofs included.

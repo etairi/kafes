@@ -20,8 +20,8 @@ use num_bigint::BigUint;
 /// The first part of the domain of every public matrix.
 pub const DOMAIN_MATRIX: &[u8] = b"kafes-jindo/v1/pp/";
 
-/// The bits of the primes of the prover's aggregates: below $2^{50}$, a sum of $2^{14}$ products
-/// of residues stays below $p 2^{64}$ before its reduction (`crate::rns`).
+/// The bits of the primes of the prover's aggregates: 50, below the 54 bits of the primes whose
+/// sums of products take the rings' vector kernel (`crate::rns`).
 const AGG_BITS: u32 = 50;
 
 /// The rings and the public matrices of a parameter set.

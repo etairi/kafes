@@ -38,7 +38,9 @@ pub(crate) fn sparse_acc_i64(acc: &mut [i64], terms: &[(usize, i8)], a: &[i64]) 
     }
 }
 
-/// [`sparse_acc_i64`] into a wider accumulator: additions and subtractions, no products.
+/// $\mathrm{acc} \leftarrow \mathrm{acc} + c\,a$ in $\mathcal R$ for $c = \sum_m s_m X^{t_m}$ given
+/// by its terms $(t_m, s_m)$, $t_m < d$ and $s_m = \pm 1$, with $X^d = -1$, into an accumulator of
+/// `i128`: additions and subtractions, no products.
 pub(crate) fn sparse_acc_wide(acc: &mut [i128], terms: &[(usize, i8)], a: &[i64]) {
     let d = a.len();
     debug_assert_eq!(acc.len(), d);
@@ -62,8 +64,8 @@ pub(crate) fn sparse_acc_wide(acc: &mut [i128], terms: &[(usize, i8)], a: &[i64]
     }
 }
 
-/// [`sparse_acc_i64`] on `i128` vectors: additions and subtractions, no products. A reference of
-/// the tests, as [`sparse_acc_i64`].
+/// [`sparse_acc_wide`] on `i128` vectors: additions and subtractions, no products. A reference
+/// of the tests, as `sparse_acc_i64`.
 #[cfg(test)]
 pub(crate) fn sparse_acc_i128(acc: &mut [i128], terms: &[(usize, i8)], a: &[i128]) {
     let d = a.len();
