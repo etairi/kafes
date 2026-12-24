@@ -11,7 +11,8 @@ two folds with ranges of 16 and 8, and three folds, the third of the evaluation 
 of levels 0 and 1 pack by coefficients with challenges in a subring of degree 16
 (*h*<sub>car</sub> = 2 at the root, 1 at level 1), the root is compressed, and the later levels
 are compressed or not. They carry no security claim. The tests of the presets run the smallest
-preset end to end. All tests are unit tests in `src/`, with the crate's private items in reach.
+preset end to end. The tests are unit tests in `src/`, with the crate's private items in reach,
+but for the pinned bytes and verdicts of `tests/pinned.rs`.
 
 * **The field** (`src/field/tests.rs`):
   - products against the reference's quartic product (`ext4_mul_coeffs` of jolt-field, copied
@@ -122,9 +123,49 @@ preset end to end. All tests are unit tests in `src/`, with the crate's private 
   - two ignored tests print the instances of the presets as the script's input (`probe`) and the
     plan, sizes and instances of the schedules of a JSON file (`explore`, for
     `tools/presets.py --json`).
+* **Pinned bytes and verdicts** (`tests/pinned.rs`): for the test schedules, the root at the
+  largest compressed image and the four presets, the SHA-256 of the commitment, the value and the
+  proof of an opening at fixed inputs, and the SHA-256 of the verifier's verdicts on that proof
+  (accepted), on the opening with a changed value, point, context or commitment, and on copies of
+  the proof with one bit flipped at 128 (test schedules) or 48 (presets) spread positions, each
+  rejected, by the decoder or at a check that it names. They were recorded with 0.1.0, before
+  its arithmetic was optimized, and every later version must give the same digests: the same
+  bytes, and the same verdicts from the structured evaluation of the verifier's weights as from
+  0.1.0's evaluation of their tables. The presets of 2<sup>20</sup>, 2<sup>22</sup> and
+  2<sup>24</sup> evaluations are ignored by default. These are regression values of this
+  implementation, not independent known answers. With `KAFES_AKITA_VERDICTS` set, every verdict
+  is printed.
+* **The structured evaluation** (`src/structured.rs`): the verifier's evaluation of the batched
+  row from the factors of its weights is the extension of the prover's table at random points,
+  at folds of both opening methods, with and without compression, at the folds of the smallest
+  preset and at a schedule whose segments start off the boundaries of their ring elements, and
+  the restricted equality weight over an interval is the sum of the products of the two equality
+  tables (`src/mle.rs`).
+* **The prover's sum-checks** (`src/fused.rs`, `src/range.rs`): the fused relation sum-check and
+  the stages of the range check, which compute their rounds from their structure, give the
+  proofs, points, table values and transcripts of the generic engine on the same summands, for
+  digits of every range, at sizes where the classes of digits pay for no round, for some and for
+  many, for a witness beyond the integer first round and without the checks of the claim, among
+  them digits out of the range with too many classes.
+* **Vector kernels**, for every choice of instructions that `kafes_simd::vectorize_with` offers
+  (the build's, AVX2, AVX-512, each where the processor has it): the arithmetic of *E* in lanes
+  against the field's (`src/lanes.rs`), the arithmetic on words against kafes-math's `Fqk`
+  (`src/field/tests.rs`), the equality tables and the bindings (`src/mle.rs`), the sum-checks
+  above, and the response in `i32` against kafes-math's sparse products (`src/fold.rs`), with
+  the response's digits by planes against `j_inv_scalar` and the partials of the evaluation trace
+  by sparse products against the transform's (`src/trace.rs`). CI runs them natively and under
+  Intel's Software Development Emulator as a Sapphire Rapids.
 * The README's example and the crate documentation's, as doctests.
 * **Without the feature `parallel`** (`cargo test -p kafes-akita --no-default-features`): the
-  same tests on the calling thread.
+  same tests on the calling thread, the pinned bytes and verdicts included, which are also the
+  same with any number of threads and with `KAFES_SCALAR` set (the portable code everywhere):
+
+```sh
+cargo test -p kafes-akita --test pinned -- --include-ignored
+RAYON_NUM_THREADS=1 cargo test -p kafes-akita --test pinned -- --include-ignored
+KAFES_SCALAR=1 cargo test -p kafes-akita --test pinned -- --include-ignored
+cargo test -p kafes-akita --no-default-features --test pinned -- --include-ignored
+```
 
 ## Known answers
 

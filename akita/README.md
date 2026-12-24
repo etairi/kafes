@@ -29,8 +29,8 @@ Fiat-Shamir error, the paper's Eq. (195), is at most 2<sup>−100</sup> for 2<su
 to the random oracle. No other schedule carries a claim, and there is no level of 128 bits yet
 ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
 Schedules outside the paper's analysed family are refused. Not implemented yet: the
-quotient-free check, the exact ℓ<sub>2</sub> route, setup offloading, batches of several claims,
-the terminal's last-block variant, and the structured evaluation of the verifier's weights.
+quotient-free check, the exact ℓ<sub>2</sub> route, setup offloading, batches of several claims
+and the terminal's last-block variant.
 [docs/security.md](https://github.com/etairi/kafes/blob/main/akita/docs/security.md) states what
 the paper proves, what the crate assumes and what it leaves for later.
 
@@ -96,22 +96,30 @@ details.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan (AVX2, no AVX-512), criterion's medians at the presets:
+On one thread of an AMD EPYC Milan (AVX2, no AVX-512) whose other cores ran other jobs, the means
+of criterion's medians over five runs at the presets:
 
 | *N* | proof | commit | prove | verify |
 |---|---|---|---|---|
-| 2<sup>16</sup> | 71,987 B | 13.72 ms | 3.516 s | 167.4 ms |
-| 2<sup>20</sup> | 75,300 B | 188.7 ms | 9.001 s | 590.8 ms |
-| 2<sup>22</sup> | 78,020 B | 1.932 s | 23.41 s | 1.942 s |
-| 2<sup>24</sup> | 78,916 B | 8.800 s | 40.77 s | 3.406 s |
+| 2<sup>16</sup> | 71,987 B | 4.688 ms | 315.4 ms | 6.484 ms |
+| 2<sup>20</sup> | 75,300 B | 59.45 ms | 809.5 ms | 11.72 ms |
+| 2<sup>22</sup> | 78,020 B | 780.7 ms | 2.304 s | 21.39 ms |
+| 2<sup>24</sup> | 78,916 B | 3.220 s | 4.589 s | 26.80 ms |
 
 The presets minimize the proof, not the time. The verifier evaluates the public weights of every
-fold's relation by brute force, in time linear in the witness, where the paper evaluates them by
-a structured evaluator (its Appendices B and C). The products in the rings are kafes-math's,
-whose transforms take vector instructions chosen at run time, and the crate has no vector
-kernels of its own yet.
+fold's relation from their structure (the paper's Appendices B and C), and the prover's
+sum-checks compute their rounds from the structure of their tables. The products in the rings
+are kafes-math's, and the crate's hot loops run in vector kernels of kafes-simd, AVX-512 or AVX2
+where the processor has them, chosen at run time, and the build's code, with NEON, on AArch64.
+Against 0.1.0 on the same machine, proofs at 2<sup>22</sup> are 9.8 times faster and
+verifications 85 times. Against the paper's reference implementation, run the same way on five
+machines, kafes-akita proves faster at 2<sup>16</sup> and 2<sup>20</sup> everywhere and at
+2<sup>22</sup> on the x86-64 machines, and commits and verifies faster at 2<sup>16</sup> and
+2<sup>20</sup> on most of them, while its commitments and verifications at 2<sup>22</sup> and
+2<sup>24</sup> take 1.3 to 5.7 times as long: its presets, which minimize the proof, do several
+times the reference's products and setup there.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md) has
-the method and the machine.
+the method, the machines, the comparison with 0.1.0 and where the time goes.
 
 ## Testing
 

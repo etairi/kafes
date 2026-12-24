@@ -168,8 +168,15 @@ The crate documentation states each choice where it is made:
   Euclidean route, which is not implemented yet.
 - **The binariness term** of Remark 6.2 joins the fused sum-check at compressed levels, with
   ζ<sub>bin</sub> drawn after the range claim and before γ, as Fig. 6 orders them.
-- **The successor witness** follows Eq. (76) without the scheduled zero alignment of App. L.2,
-  which only a structured verifier needs.
+- **The successor witness** follows Eq. (76) without the scheduled zero alignment of App. L.2:
+  the structured evaluation of the verifier's weights takes the carries of windows that start off
+  the boundaries of their ring elements (App. B.1).
+- **The verifier's weights** are evaluated from their structure (App. B and C): the multilinear
+  extension of each fold's batched row at the point of its fused sum-check as a sum over the ring
+  elements of the witness, and the binariness weight over the intervals of *I*<sub>bin</sub> from
+  their ends. Both are the elements of *E* that the extensions of the tables give, which the
+  tests compare, so the verdicts are those of version 0.1.0, which evaluated the tables
+  (`tests/pinned.rs`).
 - **The terminal** sends every inner image and every partial (no last-block variant, Eq. (131)),
   and its response in coefficients of a fixed width (no prefix code, App. L.2).
 - **Nonces.** The prover tries up to *N*<sub>try</sub> nonces per fold and at the terminal for a
@@ -202,6 +209,4 @@ The crate documentation states each choice where it is made:
   difference questions for its wide instances of small bounds.
 - The rest of the paper: the quotient-free check, the exact ℓ<sub>2</sub> route, setup
   offloading, response chunking, batches of several claims and groups (with the scalar weights of
-  Eq. (71) for Λ > 1), the terminal's last-block variant, and the structured evaluation of the
-  verifier's weights (App. B and C), without which the verifier takes time linear in the
-  witness.
+  Eq. (71) for Λ > 1) and the terminal's last-block variant.

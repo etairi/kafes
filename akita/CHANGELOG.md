@@ -3,6 +3,64 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Commitments, proofs and their encodings are those of 0.1.0, byte for byte, and so are the
+verifier's verdicts, whatever the number of threads, the feature `parallel` and the vector
+instructions (`tests/pinned.rs`). It needs kafes-simd 0.2 as a dependency of its own.
+
+### Changed
+
+- Faster commitments, proofs and verification. On one thread of an AMD EPYC Milan (AVX2), at
+  2<sup>22</sup> evaluations, a commitment takes 780.7 ms against 2.113 s for 0.1.0 in the same
+  session, a proof 2.304 s against 22.58 s and a verification 21.39 ms against 1.808 s (means of
+  several runs on a loaded machine). Every preset is faster there, and so are 2<sup>16</sup> and
+  2<sup>20</sup> on four more machines. Against the paper's reference implementation, run the
+  same way, it proves faster at 2<sup>16</sup> and 2<sup>20</sup> on every machine, and its
+  commitments and verifications at 2<sup>22</sup> and 2<sup>24</sup> are slower, the work of its
+  presets ([docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md)).
+- The verifier evaluates each fold's batched row at the point of its fused sum-check from the
+  factors of its weights, the paper's structured evaluation (its Section 7.5, App. B and C), in
+  place of building the row's 2<sup>μ′</sup> entries and binding them: each ring element of the
+  witness costs two equality weights of its window, with the carry of a window that starts off a
+  boundary (App. B.1), and the binariness weight sums over each interval of
+  *I*<sub>bin</sub> from its ends. The matrices at α, which the row's target needs too, are the
+  verifier's work linear in the setup (App. C.4), read in place from the setup's stream.
+- The stages of the range check hold their tables as functions of the witness's digits while
+  few classes of digits meet many pairs, sum the equality weights of the pairs of each pair of
+  classes, and evaluate the summand once per pair of classes. The fused relation sum-check
+  evaluates *w*(*m* + (*w* + 1)*k*), two products a node, and sums its first round by pairs of
+  digits. Its range weights *k*, γ times an equality weight and a sparse part on
+  *I*<sub>bin</sub>, are never written out: each round reads the equality weight of a pair from
+  two short tables, and binding a variable leaves a factor on the equality part. The sum-check
+  engine runs such tables, which compute their own rounds, with the generic engine's messages.
+- The arithmetic of *E* in the hot loops runs on words (2<sup>32</sup> folded to 99), and the
+  dense rounds of the sum-checks, the bindings, the equality tables, the batched row's table and
+  the matrices at α run on eight elements of *E* side by side, whose 32-bit products compile to
+  the vector instructions' multiplications, in `kafes_simd::vectorize` (AVX-512 or AVX2 where the
+  processor has them, else the build's code, which has NEON on AArch64).
+- A commitment multiplies the source blocks from their digits in groups of four by the matrix in
+  the transform domain (kafes-math's `Ring::prepare_short` and
+  `Ring::mat_vec_prepared_pieces_many`), and the context keeps each matrix of the setup in that
+  domain after its first use, so that later commitments, compressions and opening images do not
+  transform it again.
+  The response sums the sparse products of the fold challenges in `i32` in registers when its
+  bound allows it, in `kafes_simd::vectorize`, and is decomposed a digit plane at a time. The
+  quotients transform each vector once for all the rows of a matrix, and the partials of the
+  evaluation trace multiply by the embedded weights as sparse elements of seven coefficients.
+- The kernel of the matrices at α runs AVX2 at most: with AVX-512 a verification took 3% longer
+  on a Sapphire Rapids and on a Genoa.
+
+### Added
+
+- `tests/pinned.rs`: the SHA-256 of the commitment, the value and the proof of an opening at
+  fixed inputs, and of the verifier's verdicts on it and on changed openings and proofs, for the
+  test schedules and the four presets, recorded with 0.1.0.
+- Tests of the structured evaluation against the extension of the row's table, of the sum-checks
+  by structure against the generic engine, and of the vector kernels against the field's
+  arithmetic for every choice of instructions, which CI runs natively and under Intel's Software
+  Development Emulator.
+
 ## [0.1.0] - 2026-12-24
 
 The first release. It needs kafes-math 0.1.2, kafes-sampling 0.1.2 and kafes-transcript 0.1.2.
