@@ -350,10 +350,6 @@ impl kafes_simd::Vectorize for DenseRound<'_> {
         let rows = self.stage.rows();
         let mut acc = vec![Sums::zero(); rows * nodes];
         let one = Lanes::splat(&Ext([1, 0, 0, 0]));
-        let weight = |y: usize| match self.weights {
-            Some(w) => Lanes::gather(w, y, 1),
-            None => one,
-        };
         let mut y = self.pairs.start;
         match &self.stage.kind {
             Kind::Leaf { .. } => {
@@ -361,7 +357,7 @@ impl kafes_simd::Vectorize for DenseRound<'_> {
                 while y + LANES <= self.pairs.end {
                     let a = Lanes::gather(s, 2 * y, 2);
                     let d = Lanes::gather(s, 2 * y + 1, 2).sub(&a);
-                    let w = weight(y);
+                    let w = weight_lanes(self.weights, y, &one);
                     let mut sz = a;
                     for z in 0..nodes {
                         if z > 0 {
@@ -385,7 +381,7 @@ impl kafes_simd::Vectorize for DenseRound<'_> {
                         at[c] = Lanes::gather(&tables[c], 2 * y, 2);
                         delta[c] = Lanes::gather(&tables[c], 2 * y + 1, 2).sub(&at[c]);
                     }
-                    let w = weight(y);
+                    let w = weight_lanes(self.weights, y, &one);
                     for z in 0..nodes {
                         if z > 0 {
                             for c in 0..count {
@@ -428,6 +424,15 @@ impl kafes_simd::Vectorize for DenseRound<'_> {
             }
         }
         acc
+    }
+}
+
+/// The weights $w_y$ of the lanes from `y`, or 1 without weights.
+#[inline(always)]
+fn weight_lanes(weights: Option<&[E]>, y: usize, one: &Lanes) -> Lanes {
+    match weights {
+        Some(w) => Lanes::gather(w, y, 1),
+        None => *one,
     }
 }
 

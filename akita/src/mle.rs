@@ -191,6 +191,28 @@ impl EqAt {
             None => Ext([0u64; DEGREE]),
         }
     }
+
+    /// [`EqAt::at`] of the addresses $x, \dots, x + 7$ in lanes, for $x$ a multiple of
+    /// [`LANES`]: one product in lanes when the low table holds them all.
+    #[inline(always)]
+    pub(crate) fn lanes(&self, x: usize) -> Lanes {
+        if self.split >= 3 {
+            let mask = (1 << self.split) - 1;
+            let low = Lanes::gather(&self.low, x & mask, 1);
+            return match self.high.get(x >> self.split) {
+                Some(high) => low.mul(&Lanes::splat(high)),
+                None => Lanes::zero(),
+            };
+        }
+        let mut out = Lanes::zero();
+        for l in 0..LANES {
+            let e = self.at(x + l);
+            for t in 0..DEGREE {
+                out.0[t][l] = e.0[t];
+            }
+        }
+        out
+    }
 }
 
 /// $\sum_{x \in [lo, hi)} \widetilde{eq}(\mathbf a, x) \widetilde{eq}(\mathbf b, x)$ for points of

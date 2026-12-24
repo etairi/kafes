@@ -6,16 +6,24 @@
 //! on the terms $w m$, $k w w$ and $k w$, computed from the structure: at each node $z$ of a pair,
 //! $p = w(z)(m(z) + (w(z) + 1) k(z))$, two products. Before the first round binds it the witness
 //! is a table of small integers, its digits, and the first round sums $c_1 m(z) + c_2 k(z)$ for
-//! the integers $c_1 = w(z)$ and $c_2 = w(z)(w(z) + 1)$ and the coordinates of $m$ and $k$ extended
-//! over the integers, exactly in `i128`, reduced once per node: no product in $E$. The bound of
+//! the integers $c_1 = w(z)$ and $c_2 = w(z)(w(z) + 1)$ and the coordinates of $m$ and $k$, by
+//! pairs of digits when they are few, exactly in `i128`, reduced once per node. The bound of
 //! [`SMALL`] keeps every term within `i64`, and a witness with larger entries takes the products
 //! in $E$ from the first round on. The first binding gives $w(r) = w_0 + r (w_1 - w_0)$ from the
 //! integers.
+//!
+//! **The weights $k$** ([`Weights`]) are $\gamma \widetilde{eq}(r_{virt}, \cdot)$ and a sparse part on
+//! the positions $I_{bin}$ of the chains' digits (`crate::fold`, step 4), and are never written
+//! out: binding the variable of an equality factor $\widetilde{eq}(\rho_j, \cdot)$ at $r$ leaves
+//! the factor $\rho_j r + (1 - \rho_j)(1 - r)$, so after $j$ rounds $k$ is $c_j
+//! \widetilde{eq}(\rho_{\ge j}, \cdot)$ plus the bound sparse part. A round reads the equality weight
+//! of each pair from two short tables (`crate::mle::EqAt`), and the summand is linear in $k$, so the
+//! sparse part adds its own sum over its few pairs.
 
 use crate::Result;
 use crate::field::{self, DEGREE, E, P32};
 use crate::lanes::{LANES, Lanes, Sums};
-use crate::mle::{self, CHUNK, PARALLEL_FROM};
+use crate::mle::{self, CHUNK, EqAt, PARALLEL_FROM};
 use crate::sumcheck::Rounds;
 use kafes_math::par::prelude::*;
 use kafes_math::{Ext, Fqk};
@@ -26,8 +34,8 @@ use kafes_simd::Kernels;
 /// value, so that each term $c_1 m_t(z) + c_2 k_t(z)$ is below $2^{61}$.
 const SMALL: i64 = 1 << 10;
 
-/// The most nodes of the integer first round (the degree 3 of the summand and one more).
-const SMALL_NODES: usize = 4;
+/// The nodes of a round: the degree 3 of the summand and one more.
+const NODES: usize = 4;
 
 /// The witness: its digits before the first round, elements of $E$ after it.
 enum Witness {
@@ -35,32 +43,123 @@ enum Witness {
     Field(Vec<E>),
 }
 
-/// The tables $(w, m, k)$ of the fused sum-check (module documentation).
+/// The range weights $k = c \, \widetilde{eq}(\rho, \cdot) + S$ (module documentation): the scale $c$,
+/// the point $\rho$ of the variables still free, and the sparse part $S$ by address, sorted, with
+/// no address twice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Weights {
+    scale: E,
+    point: Vec<E>,
+    sparse: Vec<(usize, E)>,
+}
+
+impl Weights {
+    /// $c \, \widetilde{eq}(\rho, \cdot) + S$ for canonical $c$ and $\rho$ and the sparse part
+    /// `sparse` (addresses below $2^{|\rho|}$, in any order, the values of an address that appears
+    /// twice added).
+    pub(crate) fn new(scale: E, point: Vec<E>, mut sparse: Vec<(usize, E)>) -> Self {
+        sparse.sort_by_key(|(x, _)| *x);
+        let mut merged: Vec<(usize, E)> = Vec::with_capacity(sparse.len());
+        for (x, v) in sparse {
+            match merged.last_mut() {
+                Some((y, w)) if *y == x => *w = field::add(w, &v),
+                _ => merged.push((x, v)),
+            }
+        }
+        Self {
+            scale,
+            point,
+            sparse: merged,
+        }
+    }
+
+    /// The table of $k$, $2^{|\rho|}$ entries (for the tests).
+    #[cfg(test)]
+    pub(crate) fn table(&self, field: &Fqk<DEGREE>) -> Vec<E> {
+        let mut k = mle::eq_table_from(field, self.scale, &self.point);
+        for (x, v) in &self.sparse {
+            k[*x] = field.add(&k[*x], v);
+        }
+        k
+    }
+
+    /// The factors of the pair $(2y, 2y + 1)$ of the current round: $k(2y + b) = c_b E(y) + S(2y +
+    /// b)$ with $c_0 = c (1 - \rho_0)$, $c_1 = c \rho_0$ and $E(y) = \widetilde{eq}(\rho_{\ge 1}, y)$,
+    /// whose tables are returned.
+    fn round(&self, field: &Fqk<DEGREE>) -> ([E; 2], EqAt) {
+        let rho = self.point[0];
+        let one_minus = field::sub(&field.one(), &rho);
+        let scales = [
+            field::mul(&self.scale, &one_minus),
+            field::mul(&self.scale, &rho),
+        ];
+        (scales, EqAt::new(field, &self.point[1..]))
+    }
+
+    /// The weights bound at $r$ in their first variable.
+    fn bind(&mut self, field: &Fqk<DEGREE>, r: &E) {
+        let rho = self.point.remove(0);
+        // rho r + (1 - rho)(1 - r).
+        let one = field.one();
+        let both = field::mul(&rho, r);
+        let neither = field::mul(&field::sub(&one, &rho), &field::sub(&one, r));
+        self.scale = field::mul(&self.scale, &field::add(&both, &neither));
+        let mut bound: Vec<(usize, E)> = Vec::with_capacity(self.sparse.len());
+        let mut i = 0;
+        while i < self.sparse.len() {
+            let y = self.sparse[i].0 >> 1;
+            let (mut a, mut b) = (field.zero(), field.zero());
+            while i < self.sparse.len() && self.sparse[i].0 >> 1 == y {
+                let (x, v) = self.sparse[i];
+                if x & 1 == 0 {
+                    a = v;
+                } else {
+                    b = v;
+                }
+                i += 1;
+            }
+            bound.push((y, field::add(&a, &field::mul(r, &field::sub(&b, &a)))));
+        }
+        self.sparse = bound;
+    }
+
+    /// $k$ after the last round.
+    fn value(&self) -> E {
+        match self.sparse.first() {
+            Some((0, v)) => field::add(&self.scale, v),
+            _ => self.scale,
+        }
+    }
+}
+
+/// The tables $(w, m)$ and the weights $k$ of the fused sum-check (module documentation).
 pub(crate) struct Fused {
     w: Witness,
     m: Vec<E>,
-    k: Vec<E>,
+    k: Weights,
     variables: usize,
-    /// The tables that the next binding of $w$, $m$ and $k$ writes into, kept between rounds
+    /// The tables that the next binding of $w$ and $m$ writes into, kept between rounds
     /// (`crate::mle::bind_into`).
-    spare: [Vec<E>; 3],
-    /// The values of the next round, when the binding computed them in its pass ([`Bound`]).
-    next: Option<Vec<E>>,
+    spare: [Vec<E>; 2],
     /// The vector kernels of the rounds and bindings (`kafes_simd::kernels`, or a choice of the
     /// tests).
     kernels: Kernels,
 }
 
 impl Fused {
-    /// The tables of the witness `w` (signed entries, read modulo $q$), the batched row `m` and the
-    /// range weights `k`, of one power-of-two length.
+    /// The tables of the witness `w` (signed entries, read modulo $q$) and the batched row `m`, of
+    /// one power-of-two length, and the range weights `k` over as many variables.
     ///
     /// # Errors
-    /// [`crate::Error::Shape`] for tables of different lengths or a length that is not a power of
-    /// two.
-    pub(crate) fn new(field: &Fqk<DEGREE>, w: &[i64], m: Vec<E>, k: Vec<E>) -> Result<Self> {
+    /// [`crate::Error::Shape`] for tables of different lengths, a length that is not a power of
+    /// two, or weights over another number of variables.
+    pub(crate) fn new(field: &Fqk<DEGREE>, w: &[i64], m: Vec<E>, k: Weights) -> Result<Self> {
         let n = w.len();
-        if !n.is_power_of_two() || m.len() != n || k.len() != n {
+        if !n.is_power_of_two()
+            || m.len() != n
+            || 1usize.checked_shl(k.point.len() as u32) != Some(n)
+            || k.sparse.last().is_some_and(|(x, _)| *x >= n)
+        {
             return Err(crate::Error::Shape(
                 "the tables of a summand have one power-of-two length".into(),
             ));
@@ -76,8 +175,7 @@ impl Fused {
             m,
             k,
             variables: n.trailing_zeros() as usize,
-            spare: [Vec::new(), Vec::new(), Vec::new()],
-            next: None,
+            spare: [Vec::new(), Vec::new()],
             kernels: kafes_simd::kernels(),
         })
     }
@@ -88,15 +186,57 @@ impl Fused {
         self.kernels = kernels;
         self
     }
+
+    /// The witness at entry $x$.
+    fn witness(&self, x: usize) -> E {
+        match &self.w {
+            Witness::Small(w) => small_element(w[x]),
+            Witness::Field(w) => w[x],
+        }
+    }
+
+    /// The sum of $S(z) w(z) (w(z) + 1)$ over the pairs that the sparse part $S$ of $k$ meets, at
+    /// the nodes: the share of $S$ in the round, which is linear in $k$.
+    fn sparse_values(&self, field: &Fqk<DEGREE>, nodes: usize) -> Vec<E> {
+        let mut out = vec![field.zero(); nodes];
+        let sparse = &self.k.sparse;
+        let mut i = 0;
+        while i < sparse.len() {
+            let y = sparse[i].0 >> 1;
+            let (mut sa, mut sb) = (field.zero(), field.zero());
+            while i < sparse.len() && sparse[i].0 >> 1 == y {
+                let (x, v) = sparse[i];
+                if x & 1 == 0 {
+                    sa = v;
+                } else {
+                    sb = v;
+                }
+                i += 1;
+            }
+            let (wa, wb) = (self.witness(2 * y), self.witness(2 * y + 1));
+            let (dw, ds) = (field::sub(&wb, &wa), field::sub(&sb, &sa));
+            let (mut wz, mut sz) = (wa, sa);
+            for (z, slot) in out.iter_mut().enumerate() {
+                if z > 0 {
+                    wz = field::add(&wz, &dw);
+                    sz = field::add(&sz, &ds);
+                }
+                let u = field::add(&field::mul(&wz, &wz), &wz);
+                *slot = field::add(slot, &field::mul(&sz, &u));
+            }
+        }
+        out
+    }
 }
 
 /// $p$ at the nodes of the first round from sums by pairs of digits, when there are few: with
-/// $m(z) = (1 - z) m_0 + z m_1$ and the same for $k$, the node value of a pair depends on its
-/// digits $(w_0, w_1)$ and on $m_0, m_1, k_0, k_1$ linearly, so the sums of $m_0, m_1, k_0, k_1$
-/// over the pairs of each pair of digits (unreduced on words, canonical coordinates below $2^{32}$
-/// and fewer than $2^{31}$ pairs) give the round with $O(1)$ work per pair of digits. `None` when
-/// the pairs of digits are too many for that to pay.
-fn class_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Option<Vec<E>> {
+/// $m(z) = (1 - z) m_0 + z m_1$ and $k(z) = (1 - z) c_0 E + z c_1 E$ for the equality weight $E$ of
+/// the pair, the node value of a pair depends on its digits $(w_0, w_1)$ and on $m_0$, $m_1$ and
+/// $E$ linearly, so their sums over the pairs of each pair of digits (unreduced on words, canonical
+/// coordinates below $2^{32}$ and fewer than $2^{31}$ pairs) give the round with $O(1)$ work per
+/// pair of digits, the sparse part of $k$ apart. `None` when the pairs of digits are too many for
+/// that to pay.
+fn class_values(w: &[i64], m: &[E], scales: &[E; 2], eq: &EqAt, nodes: usize) -> Option<Vec<E>> {
     let pairs = w.len() / 2;
     let (low, high) = (w.iter().min()?, w.iter().max()?);
     let classes = usize::try_from(high - low).ok()? + 1;
@@ -104,20 +244,20 @@ fn class_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Option<Vec<E>> {
         return None;
     }
     let cells = classes * classes;
-    // Per pair of digits: the sums of m_0, m_1, k_0, k_1, coordinate by coordinate.
-    let zero = || vec![[[0u64; DEGREE]; 4]; cells];
+    // Per pair of digits: the sums of m_0, m_1 and E, coordinate by coordinate.
+    let zero = || vec![[[0u64; DEGREE]; 3]; cells];
     let sums = (0..pairs)
         .into_par_iter()
         .with_min_len(PARALLEL_FROM)
         .fold(zero, |mut sums, y| {
             let a = (w[2 * y] - low) as usize;
             let b = (w[2 * y + 1] - low) as usize;
+            let e = eq.at(y);
             let cell = &mut sums[a * classes + b];
             for t in 0..DEGREE {
                 cell[0][t] += m[2 * y].0[t];
                 cell[1][t] += m[2 * y + 1].0[t];
-                cell[2][t] += k[2 * y].0[t];
-                cell[3][t] += k[2 * y + 1].0[t];
+                cell[2][t] += e.0[t];
             }
             sums
         })
@@ -131,13 +271,24 @@ fn class_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Option<Vec<E>> {
             }
             a
         });
-    // The node values from the sums, exactly over the integers: each sum reduced below q, and the
-    // small integers c_1 = w(z), c_2 = w(z)(w(z) + 1), (1 - z) and z as factors.
+    // The node values from the sums, exactly over the integers: each sum reduced below q, the
+    // weights k_0 = c_0 E and k_1 = c_1 E in E, and the small integers c_1 = w(z), c_2 = w(z)(w(z)
+    // + 1), (1 - z) and z as factors.
     let q = i128::from(P32);
     let mut acc = vec![[0i128; DEGREE]; nodes];
     for (cell, s) in sums.iter().enumerate() {
+        if s.iter().all(|x| x.iter().all(|c| *c == 0)) {
+            continue;
+        }
         let (wa, wb) = ((cell / classes) as i64 + low, (cell % classes) as i64 + low);
-        let r: [[i128; DEGREE]; 4] = s.map(|x| x.map(|c| i128::from(c % P32)));
+        let e = Ext(s[2].map(|c| c % P32));
+        let (ka, kb) = (field::mul(&scales[0], &e), field::mul(&scales[1], &e));
+        let r: [[i128; DEGREE]; 4] = [
+            s[0].map(|c| i128::from(c % P32)),
+            s[1].map(|c| i128::from(c % P32)),
+            ka.0.map(i128::from),
+            kb.0.map(i128::from),
+        ];
         for (z, slot) in acc.iter_mut().enumerate() {
             let z = z as i64;
             let c1 = i128::from(wa + z * (wb - wa));
@@ -158,8 +309,8 @@ fn class_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Option<Vec<E>> {
 }
 
 /// $p$ at the nodes $z = 0, \dots,$ `nodes` $- 1$ of the pairs of the first round, from the digits
-/// (module documentation).
-fn small_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
+/// pair by pair (module documentation), the sparse part of $k$ apart.
+fn small_values(w: &[i64], m: &[E], scales: &[E; 2], eq: &EqAt, nodes: usize) -> Vec<E> {
     let pairs = w.len() / 2;
     let zero = || vec![[0i128; DEGREE]; nodes];
     let sums = (0..pairs)
@@ -168,10 +319,12 @@ fn small_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
         .fold(zero, |mut acc, y| {
             let (wa, wb) = (w[2 * y], w[2 * y + 1]);
             let dw = wb - wa;
-            let (ma, mb, ka, kb) = (&m[2 * y].0, &m[2 * y + 1].0, &k[2 * y].0, &k[2 * y + 1].0);
+            let e = eq.at(y);
+            let (ka, kb) = (field::mul(&scales[0], &e), field::mul(&scales[1], &e));
+            let (ma, mb) = (&m[2 * y].0, &m[2 * y + 1].0);
             for t in 0..DEGREE {
                 let (mut mz, dm) = (ma[t] as i64, mb[t] as i64 - ma[t] as i64);
-                let (mut kz, dk) = (ka[t] as i64, kb[t] as i64 - ka[t] as i64);
+                let (mut kz, dk) = (ka.0[t] as i64, kb.0[t] as i64 - ka.0[t] as i64);
                 let mut c1 = wa;
                 for slot in acc.iter_mut() {
                     let c2 = c1 * (c1 + 1);
@@ -197,25 +350,31 @@ fn small_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
             for t in 0..DEGREE {
                 out[t] = s[t].rem_euclid(i128::from(P32)) as u64;
             }
-            kafes_math::Ext(out)
+            Ext(out)
         })
         .collect()
 }
 
-/// The nodes of a round of the fused sum-check: its degree 3 and one more.
-const NODES: usize = 4;
-
-/// $p$ at the nodes of the pairs of a later round, in $E$: two products a node, in lanes on
-/// chunks of pairs (`crate::lanes`), with the given vector kernels.
-fn field_values(kernels: Kernels, w: &[E], m: &[E], k: &[E], nodes: usize) -> Vec<E> {
-    debug_assert_eq!(nodes, NODES, "the nodes of degree 3");
+/// $p$ at the nodes of the pairs of a later round, in $E$: two products a node and the products of
+/// the equality weight by $c_0$ and $c_1$, in lanes on chunks of pairs (`crate::lanes`), with the
+/// given vector kernels, the sparse part of $k$ apart.
+fn field_values(kernels: Kernels, w: &[E], m: &[E], scales: &[E; 2], eq: &EqAt) -> Vec<E> {
     let pairs = w.len() / 2;
     let chunks = pairs.div_ceil(CHUNK);
     (0..chunks)
         .into_par_iter()
         .map(|c| {
             let pairs = c * CHUNK..((c + 1) * CHUNK).min(pairs);
-            let sums = kafes_simd::vectorize_with(kernels, Round { w, m, k, pairs });
+            let sums = kafes_simd::vectorize_with(
+                kernels,
+                Round {
+                    w,
+                    m,
+                    scales,
+                    eq,
+                    pairs,
+                },
+            );
             sums.map(|s| s.total())
         })
         .reduce(
@@ -230,11 +389,13 @@ fn field_values(kernels: Kernels, w: &[E], m: &[E], k: &[E], nodes: usize) -> Ve
         .to_vec()
 }
 
-/// [`field_values`] on a chunk of pairs: the sums at the nodes, unreduced in lanes.
+/// [`field_values`] on a chunk of pairs, which starts at a multiple of [`LANES`]: the sums at the
+/// nodes, unreduced in lanes.
 struct Round<'a> {
     w: &'a [E],
     m: &'a [E],
-    k: &'a [E],
+    scales: &'a [E; 2],
+    eq: &'a EqAt,
     pairs: core::ops::Range<usize>,
 }
 
@@ -243,13 +404,15 @@ impl kafes_simd::Vectorize for Round<'_> {
 
     #[inline(always)]
     fn run(self) -> [Sums; NODES] {
-        let (w, m, k) = (self.w, self.m, self.k);
+        let (w, m) = (self.w, self.m);
+        let (c0, c1) = (Lanes::splat(&self.scales[0]), Lanes::splat(&self.scales[1]));
         let mut acc = [Sums::zero(); NODES];
         let mut y = self.pairs.start;
         while y + LANES <= self.pairs.end {
             let (wa, wb) = (Lanes::gather(w, 2 * y, 2), Lanes::gather(w, 2 * y + 1, 2));
             let (ma, mb) = (Lanes::gather(m, 2 * y, 2), Lanes::gather(m, 2 * y + 1, 2));
-            let (ka, kb) = (Lanes::gather(k, 2 * y, 2), Lanes::gather(k, 2 * y + 1, 2));
+            let e = self.eq.lanes(y);
+            let (ka, kb) = (c0.mul(&e), c1.mul(&e));
             let (dw, dm, dk) = (wb.sub(&wa), mb.sub(&ma), kb.sub(&ka));
             let (mut wz, mut mz, mut kz) = (wa, ma, ka);
             for (z, sums) in acc.iter_mut().enumerate() {
@@ -266,134 +429,12 @@ impl kafes_simd::Vectorize for Round<'_> {
         }
         while y < self.pairs.end {
             let (wa, wb) = (w[2 * y], w[2 * y + 1]);
-            let (ma, mb, ka, kb) = (m[2 * y], m[2 * y + 1], k[2 * y], k[2 * y + 1]);
-            let (dw, dm, dk) = (
-                field::sub(&wb, &wa),
-                field::sub(&mb, &ma),
-                field::sub(&kb, &ka),
+            let (ma, mb) = (m[2 * y], m[2 * y + 1]);
+            let e = self.eq.at(y);
+            let (ka, kb) = (
+                field::mul(&self.scales[0], &e),
+                field::mul(&self.scales[1], &e),
             );
-            let (mut wz, mut mz, mut kz) = (wa, ma, ka);
-            for (z, sums) in acc.iter_mut().enumerate() {
-                if z > 0 {
-                    wz = field::add(&wz, &dw);
-                    mz = field::add(&mz, &dm);
-                    kz = field::add(&kz, &dk);
-                }
-                let g = field::add(&field::add(&mz, &field::mul(&wz, &kz)), &kz);
-                sums.add_one(&field::mul(&wz, &g));
-            }
-            y += 1;
-        }
-        acc
-    }
-}
-
-/// The tables $(w, m, k)$ bound at $r$ into `outs` and the values of the next round on them, in
-/// one pass over chunks of the next round's pairs ([`Bound`]): the pair $y$ of the next round is the
-/// binding of the entries $4y, \dots, 4y + 3$, the same values as [`field_values`] on the bound
-/// tables.
-fn bind_round(kernels: Kernels, tables: [&[E]; 3], r: &E, outs: [&mut Vec<E>; 3]) -> Vec<E> {
-    let half = tables[0].len() / 2;
-    let [ow, om, ok] = outs;
-    for out in [&mut *ow, &mut *om, &mut *ok] {
-        if out.len() < half {
-            out.resize(half, Ext([0u64; DEGREE]));
-        } else {
-            out.truncate(half);
-        }
-    }
-    let [w, m, k] = tables;
-    ow.par_chunks_mut(2 * CHUNK)
-        .zip(om.par_chunks_mut(2 * CHUNK))
-        .zip(ok.par_chunks_mut(2 * CHUNK))
-        .enumerate()
-        .map(|(c, ((ow, om), ok))| {
-            let at = 4 * c * CHUNK..4 * c * CHUNK + 2 * ow.len();
-            let round = Bound {
-                tables: [&w[at.clone()], &m[at.clone()], &k[at]],
-                r,
-                outs: [ow, om, ok],
-            };
-            kafes_simd::vectorize_with(kernels, round).map(|s| s.total())
-        })
-        .reduce(
-            || [Ext([0u64; DEGREE]); NODES],
-            |mut a, b| {
-                for (x, y) in a.iter_mut().zip(&b) {
-                    *x = field::add(x, y);
-                }
-                a
-            },
-        )
-        .to_vec()
-}
-
-/// [`bind_round`] on a chunk: the bound entries of `tables` in `outs`, and the sums at the nodes of
-/// the next round's pairs on them, unreduced in lanes.
-struct Bound<'a> {
-    tables: [&'a [E]; 3],
-    r: &'a E,
-    outs: [&'a mut [E]; 3],
-}
-
-impl kafes_simd::Vectorize for Bound<'_> {
-    type Output = [Sums; NODES];
-
-    #[inline(always)]
-    fn run(self) -> [Sums; NODES] {
-        let [w, m, k] = self.tables;
-        let [ow, om, ok] = self.outs;
-        let pairs = ow.len() / 2;
-        let rr = Lanes::splat(self.r);
-        let bind = |t: &[E], y: usize, half: usize| {
-            let a = Lanes::gather(t, 4 * y + 2 * half, 4);
-            let b = Lanes::gather(t, 4 * y + 2 * half + 1, 4);
-            a.add(&rr.mul(&b.sub(&a)))
-        };
-        let mut acc = [Sums::zero(); NODES];
-        let mut y = 0;
-        while y + LANES <= pairs {
-            let (wa, wb) = (bind(w, y, 0), bind(w, y, 1));
-            let (ma, mb) = (bind(m, y, 0), bind(m, y, 1));
-            let (ka, kb) = (bind(k, y, 0), bind(k, y, 1));
-            for l in 0..LANES {
-                for (out, (a, b)) in [
-                    (&mut *ow, (&wa, &wb)),
-                    (&mut *om, (&ma, &mb)),
-                    (&mut *ok, (&ka, &kb)),
-                ] {
-                    for t in 0..DEGREE {
-                        out[2 * (y + l)].0[t] = a.0[t][l];
-                        out[2 * (y + l) + 1].0[t] = b.0[t][l];
-                    }
-                }
-            }
-            let (dw, dm, dk) = (wb.sub(&wa), mb.sub(&ma), kb.sub(&ka));
-            let (mut wz, mut mz, mut kz) = (wa, ma, ka);
-            for (z, sums) in acc.iter_mut().enumerate() {
-                if z > 0 {
-                    wz = wz.add(&dw);
-                    mz = mz.add(&dm);
-                    kz = kz.add(&dk);
-                }
-                let g = mz.add(&wz.mul(&kz)).add(&kz);
-                sums.add(&wz.mul(&g));
-            }
-            y += LANES;
-        }
-        while y < pairs {
-            let mut pair = [[Ext([0u64; DEGREE]); 2]; 3];
-            for (i, t) in [w, m, k].into_iter().enumerate() {
-                for half in 0..2 {
-                    let (a, b) = (&t[4 * y + 2 * half], &t[4 * y + 2 * half + 1]);
-                    pair[i][half] = field::add(a, &field::mul(self.r, &field::sub(b, a)));
-                }
-            }
-            for (out, p) in [&mut *ow, &mut *om, &mut *ok].into_iter().zip(&pair) {
-                out[2 * y] = p[0];
-                out[2 * y + 1] = p[1];
-            }
-            let [[wa, wb], [ma, mb], [ka, kb]] = pair;
             let (dw, dm, dk) = (
                 field::sub(&wb, &wa),
                 field::sub(&mb, &ma),
@@ -424,26 +465,28 @@ impl Rounds<DEGREE> for Fused {
         3
     }
 
-    fn values(&self, _field: &Fqk<DEGREE>, weights: Option<&[E]>, nodes: usize) -> Vec<E> {
+    fn values(&self, field: &Fqk<DEGREE>, weights: Option<&[E]>, nodes: usize) -> Vec<E> {
         debug_assert!(weights.is_none(), "the standard format");
-        if let Some(values) = &self.next
-            && nodes == NODES
-        {
-            return values.clone();
-        }
-        match &self.w {
-            Witness::Small(w) if nodes <= SMALL_NODES => class_values(w, &self.m, &self.k, nodes)
-                .unwrap_or_else(|| small_values(w, &self.m, &self.k, nodes)),
+        let (scales, eq) = self.k.round(field);
+        let dense = match &self.w {
+            Witness::Small(w) if nodes <= NODES => class_values(w, &self.m, &scales, &eq, nodes)
+                .unwrap_or_else(|| small_values(w, &self.m, &scales, &eq, nodes)),
             Witness::Small(w) => {
                 let w: Vec<E> = w.iter().map(|x| small_element(*x)).collect();
-                field_values(self.kernels, &w, &self.m, &self.k, nodes)
+                field_values(self.kernels, &w, &self.m, &scales, &eq)
             }
-            Witness::Field(w) => field_values(self.kernels, w, &self.m, &self.k, nodes),
-        }
+            Witness::Field(w) => field_values(self.kernels, w, &self.m, &scales, &eq),
+        };
+        let sparse = self.sparse_values(field, nodes);
+        dense
+            .iter()
+            .zip(&sparse)
+            .map(|(a, b)| field::add(a, b))
+            .collect()
     }
 
     fn bind(&mut self, field: &Fqk<DEGREE>, r: &E) {
-        let [spare_w, spare_m, spare_k] = &mut self.spare;
+        let [spare_w, spare_m] = &mut self.spare;
         match &mut self.w {
             Witness::Small(w) => {
                 let bound = w
@@ -456,21 +499,6 @@ impl Rounds<DEGREE> for Fused {
                     .collect();
                 self.w = Witness::Field(bound);
             }
-            Witness::Field(w) if w.len() >= 4 => {
-                // The binding and the next round's values in one pass.
-                let values = bind_round(
-                    self.kernels,
-                    [w, &self.m, &self.k],
-                    r,
-                    [spare_w, spare_m, spare_k],
-                );
-                core::mem::swap(w, spare_w);
-                core::mem::swap(&mut self.m, spare_m);
-                core::mem::swap(&mut self.k, spare_k);
-                self.next = Some(values);
-                self.variables = self.variables.saturating_sub(1);
-                return;
-            }
             Witness::Field(w) => {
                 mle::bind_into(self.kernels, w, r, spare_w);
                 core::mem::swap(w, spare_w);
@@ -478,18 +506,12 @@ impl Rounds<DEGREE> for Fused {
         }
         mle::bind_into(self.kernels, &self.m, r, spare_m);
         core::mem::swap(&mut self.m, spare_m);
-        mle::bind_into(self.kernels, &self.k, r, spare_k);
-        core::mem::swap(&mut self.k, spare_k);
-        self.next = None;
+        self.k.bind(field, r);
         self.variables = self.variables.saturating_sub(1);
     }
 
     fn evaluations(&self) -> Vec<E> {
-        let w = match &self.w {
-            Witness::Small(w) => small_element(w[0]),
-            Witness::Field(w) => w[0],
-        };
-        vec![w, self.m[0], self.k[0]]
+        vec![self.witness(0), self.m[0], self.k.value()]
     }
 
     fn combine(&self, field: &Fqk<DEGREE>, values: &[E]) -> Result<E> {
@@ -509,7 +531,7 @@ impl Rounds<DEGREE> for Fused {
 fn small_element(x: i64) -> E {
     let mut out = [0u64; DEGREE];
     out[0] = x.rem_euclid(P32 as i64) as u64;
-    kafes_math::Ext(out)
+    Ext(out)
 }
 
 #[cfg(test)]
@@ -521,24 +543,43 @@ mod tests {
     use crate::testing::{digits, points};
 
     /// The fused tables prove with the messages, the point and the table values of the generic
-    /// engine on the terms $w m$, $k w w$ and $k w$, for digits of every range, for a witness
-    /// beyond the integer bound and without the checks of the claim.
+    /// engine on the terms $w m$, $k w w$ and $k w$ with the table of the weights, for digits of
+    /// every range, with and without a sparse part (at the ends of the table, on both entries of
+    /// a pair and on one), for a witness beyond the integer bound, without the checks of the
+    /// claim, and for every choice of vector instructions.
     #[test]
     fn the_fused_rounds_are_the_generic_ones() {
         let field = p32().unwrap();
-        for (mu, b, big) in [
-            (1usize, 4u64, false),
-            (5, 16, false),
-            (8, 64, false),
-            (6, 8, true),
+        for (mu, b, big, sparse) in [
+            (1usize, 4u64, false, false),
+            (2, 4, false, true),
+            (5, 16, false, true),
+            (8, 64, false, false),
+            (6, 8, true, true),
+            (14, 8, false, true),
         ] {
-            let mut w = digits(mu as u8, b, 1 << mu);
+            let n = 1usize << mu;
+            let mut w = digits(mu as u8, b, n);
             if big {
                 w[3] = 1 << 40;
                 w[0] = -(1 << 20);
             }
-            let m = points(10 + mu as u8, 1 << mu);
-            let k = points(20 + mu as u8, 1 << mu);
+            let m = points(10 + mu as u8, n);
+            let rho = points(20 + mu as u8, mu);
+            let gamma = points(30 + mu as u8, 1)[0];
+            let entries = if sparse {
+                let s = points(40 + mu as u8, 5);
+                vec![
+                    (0, s[0]),
+                    (n - 1, s[1]),
+                    (n / 2, s[2]),
+                    (n / 2 + 1, s[3]),
+                    (n / 2, s[4]),
+                ]
+            } else {
+                Vec::new()
+            };
+            let k = Weights::new(gamma, rho, entries);
             let table: Vec<E> = w.iter().map(|x| field::from_i64(&field, *x)).collect();
             let terms: Vec<Term<DEGREE>> = [vec![0, 1], vec![2, 0, 0], vec![2, 0]]
                 .into_iter()
@@ -547,19 +588,18 @@ mod tests {
                     factors,
                 })
                 .collect();
-            let generic = Summand::new(vec![table, m.clone(), k.clone()], terms).unwrap();
-            let claim = (0..1usize << mu).fold(field.zero(), |acc, x| {
+            let generic = Summand::new(vec![table, m.clone(), k.table(&field)], terms).unwrap();
+            let claim = (0..n).fold(field.zero(), |acc, x| {
                 field.add(&acc, &generic.value(&field, x))
             });
             let shape = Shape::standard(mu, 3);
             for strict in [true, false] {
                 let claim = if strict { claim } else { field.one() };
                 let mut generic_fs = Fs::new(&[1; 32]);
+                let summand = generic.clone();
                 let want = if strict {
-                    sumcheck::prove(&field, &mut generic_fs, &shape, &claim, generic.clone())
-                        .unwrap()
+                    sumcheck::prove(&field, &mut generic_fs, &shape, &claim, summand).unwrap()
                 } else {
-                    let summand = generic.clone();
                     sumcheck::prove_relaxed(&field, &mut generic_fs, &shape, &claim, summand)
                         .unwrap()
                 };

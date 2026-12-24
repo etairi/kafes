@@ -48,7 +48,7 @@ use crate::ctx::Ctx;
 use crate::error::VerifyError;
 use crate::field::{self, DEGREE, E};
 use crate::fs::Fs;
-use crate::fused::Fused;
+use crate::fused::{Fused, Weights};
 use crate::mle;
 use crate::packing;
 use crate::range::{self, RangeProof};
@@ -363,33 +363,32 @@ impl kafes_simd::Vectorize for Sparse<'_> {
             let mut sums = [0i32; BLOCK];
             for (i, terms) in self.terms.iter().enumerate() {
                 let row = &self.doubled[i * 2 * d..(i + 1) * 2 * d];
-                let window = |position: usize| &row[d - position + at..d - position + at + BLOCK];
                 for position in &terms.plus_one {
-                    let w = window(*position);
+                    let w = &row[d - position + at..][..BLOCK];
                     for k in 0..BLOCK {
                         sums[k] += w[k];
                     }
                 }
                 for position in &terms.minus_one {
-                    let w = window(*position);
+                    let w = &row[d - position + at..][..BLOCK];
                     for k in 0..BLOCK {
                         sums[k] -= w[k];
                     }
                 }
                 for position in &terms.plus_two {
-                    let w = window(*position);
+                    let w = &row[d - position + at..][..BLOCK];
                     for k in 0..BLOCK {
                         sums[k] += 2 * w[k];
                     }
                 }
                 for position in &terms.minus_two {
-                    let w = window(*position);
+                    let w = &row[d - position + at..][..BLOCK];
                     for k in 0..BLOCK {
                         sums[k] -= 2 * w[k];
                     }
                 }
                 for (position, c) in &terms.other {
-                    let w = window(*position);
+                    let w = &row[d - position + at..][..BLOCK];
                     for k in 0..BLOCK {
                         sums[k] += c * w[k];
                     }
@@ -553,22 +552,27 @@ fn binariness(fs: &mut Fs, field: &Fqk<DEGREE>, fold: &FoldGeometry) -> Result<O
 
 /// The weights of the second term of the fused sum-check, $k(x) = \widetilde{eq}(r_{virt}, x)
 /// (\gamma + \zeta_{bin} 1_{I_{bin}}(x))$, whose extension is $\gamma \widetilde{eq}(r_{virt},
-/// \cdot) + \zeta_{bin} \widetilde{eq}_{I_{bin}}(r_{virt}, \cdot)$.
+/// \cdot) + \zeta_{bin} \widetilde{eq}_{I_{bin}}(r_{virt}, \cdot)$: the equality table scaled by
+/// $\gamma$ and a sparse part on $I_{bin}$ (`crate::fused::Weights`), never written out.
 fn range_weights(
     field: &Fqk<DEGREE>,
     fold: &FoldGeometry,
     r_virt: &[E],
     gamma: &E,
     zeta: Option<&E>,
-) -> Vec<E> {
-    let mut k = mle::eq_table_from(field, *gamma, r_virt);
-    if let Some(zeta) = zeta {
-        let eq = mle::EqAt::new(field, r_virt);
-        for x in binary_spans(fold).into_iter().flatten() {
-            k[x] = field::add(&k[x], &field::mul(&eq.at(x), zeta));
+) -> Weights {
+    let sparse = match zeta {
+        Some(zeta) => {
+            let eq = mle::EqAt::new(field, r_virt);
+            binary_spans(fold)
+                .into_iter()
+                .flatten()
+                .map(|x| (x, field::mul(&eq.at(x), zeta)))
+                .collect()
         }
-    }
-    k
+        None => Vec::new(),
+    };
+    Weights::new(*gamma, r_virt.to_vec(), sparse)
 }
 
 /// The successor witness of `fold` from its segments (`crate::schedule::Layout`): $\hat{\mathbf
