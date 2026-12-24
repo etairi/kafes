@@ -167,8 +167,14 @@ script counts a call that raises as a cost of −∞. `tools/sis_small.py` makes
 same widths with each exception recorded (`tools/sis_small.jsonl`): at the other 38 widths of the
 two grids the costs are at least 393.14 bits under GSA and 168.78 bits under LGSA (at 2048
 columns, β = 578), the paper's 153.17 quantum bits at β = 578 for this map. A test checks that
-file. **This instance's cost rests on those calls, not on the script's verdict.** A payload of 32
-residues is the image of a 32-row map, so 128-byte commitments always meet it.
+file. **This instance's cost rests on those calls, not on the script's verdict.** At the two
+widths where the estimator raises, no solution exists, by a union bound: a nonzero vector of
+{−1, 0, 1}<sup>*m*</sup> has a coefficient ±1, a unit modulo *q*, so a uniform matrix of 32 rows
+maps it to a uniform element of ℤ<sub>*q*</sub><sup>32</sup>, and some such vector is in the
+kernel with probability at most (3<sup>*m*</sup> − 1)/*q*<sup>32</sup>, below 2<sup>−960</sup>
+for *m* ≤ 40. For any choice of at most 40 of the 2048 columns, the vectors of at most 40 nonzero
+coefficients ±1 number about 2<sup>320.3</sup>, so the probability is below 2<sup>−703</sup>. A
+payload of 32 residues is the image of a 32-row map, so 128-byte commitments always meet it.
 
 ## How the presets were chosen
 
