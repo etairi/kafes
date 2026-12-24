@@ -208,6 +208,9 @@ pub(crate) struct Stage {
     /// The vector kernels of the dense rounds and bindings (`kafes_simd::kernels`, or a choice of
     /// the tests).
     kernels: Kernels,
+    /// The tables that the next binding of dense tables writes into, kept between rounds
+    /// (`crate::mle::bind_into`).
+    spare: Vec<Vec<E>>,
 }
 
 /// Whether $C$ classes pay against `pairs` pairs: $C^2$ sums of pairs of classes against the
@@ -226,6 +229,7 @@ impl Stage {
             kind,
             variables,
             kernels,
+            spare: Vec::new(),
         };
         stage.settle();
         stage
@@ -573,12 +577,14 @@ impl Rounds<DEGREE> for Stage {
                     values,
                 }
             }
-            Tables::Dense(tables) => Tables::Dense(
-                tables
-                    .iter()
-                    .map(|t| mle::bind_with(self.kernels, t, r))
-                    .collect(),
-            ),
+            Tables::Dense(mut tables) => {
+                self.spare.resize(tables.len(), Vec::new());
+                for (t, spare) in tables.iter_mut().zip(self.spare.iter_mut()) {
+                    mle::bind_into(self.kernels, t, r, spare);
+                    core::mem::swap(t, spare);
+                }
+                Tables::Dense(tables)
+            }
         };
         self.variables = self.variables.saturating_sub(1);
         self.settle();

@@ -403,7 +403,8 @@ pub(crate) enum Row {
 /// indices are written once, in [`FoldGeometry::response_element`],
 /// [`FoldGeometry::partial_element`], [`Outer::element`] and `Stage::digit`, which the prover's
 /// decompositions, the relation's weights and the tests all call. The scheduled zero alignment of
-/// App. L.2, which only a structured verifier needs, is left out.
+/// App. L.2 is left out: the structured evaluation of the batched row (`crate::structured`) takes
+/// the carries of windows that start off the boundaries of their ring elements.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Layout {
     /// The offset of $\hat{\mathbf e}$.

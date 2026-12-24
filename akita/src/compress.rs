@@ -182,11 +182,11 @@ pub(crate) fn digits(ctx: &Ctx, stage: &Stage, image: &[u64]) -> Result<Vec<i64>
 /// Arithmetic errors (none for digits of the stage's length).
 pub(crate) fn image(ctx: &Ctx, stage: &Stage, digits: &[i64]) -> Result<Vec<u64>> {
     let ring = ctx.ring(stage.degree)?;
-    let k = ctx.setup.matrix(ring, stage.rank, stage.width)?;
-    let xi = commit::polys(ring, digits)?;
-    Ok(ring
-        .mat_vec_short(&k, &xi, commit::inf_norm(digits))?
+    let k = ctx.setup.view(ring, stage.rank, stage.width)?;
+    let norm = commit::inf_norm(digits);
+    Ok(commit::products(ring, &k, &[digits], norm)?
         .into_iter()
+        .flatten()
         .flat_map(|p| p.0)
         .collect())
 }

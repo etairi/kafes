@@ -19,7 +19,9 @@
 //! from index 0, so the views overlap.
 
 use crate::{Error, Result};
-use kafes_math::{Poly, Ring};
+#[cfg(test)]
+use kafes_math::Poly;
+use kafes_math::Ring;
 use kafes_sampling::matrix::expand_entries;
 
 /// The domain of the setup streams.
@@ -62,11 +64,25 @@ impl Setup {
         &self.stream
     }
 
-    /// The view $\mathbf M \in \mathcal R_{q,d}^{n \times m}$ of Eq. (35), $d$ the degree of `ring`.
+    /// The view $\mathbf M \in \mathcal R_{q,d}^{n \times m}$ of Eq. (35), $d$ the degree of `ring`,
+    /// as ring elements.
     ///
     /// # Errors
     /// [`Error::Shape`] if the view is longer than the stream.
+    #[cfg(test)]
     pub(crate) fn matrix(&self, ring: &Ring, rows: usize, cols: usize) -> Result<Vec<Vec<Poly>>> {
+        let view = self.view(ring, rows, cols)?;
+        Ok((0..rows)
+            .map(|i| (0..cols).map(|j| Poly(view.entry(i, j).to_vec())).collect())
+            .collect())
+    }
+
+    /// The view $\mathbf M \in \mathcal R_{q,d}^{n \times m}$ of Eq. (35), $d$ the degree of `ring`,
+    /// without a copy of its entries ([`View`]).
+    ///
+    /// # Errors
+    /// [`Error::Shape`] if the view is longer than the stream.
+    pub(crate) fn view(&self, ring: &Ring, rows: usize, cols: usize) -> Result<View<'_>> {
         let d = ring.degree();
         let len = rows
             .checked_mul(cols)
@@ -77,10 +93,47 @@ impl Setup {
                     "a view of {rows} x {cols} ring elements of degree {d} is longer than the setup"
                 ))
             })?;
-        Ok(self.stream[..len]
-            .chunks_exact(cols * d)
-            .map(|row| row.chunks_exact(d).map(|c| Poly(c.to_vec())).collect())
-            .collect())
+        Ok(View {
+            data: &self.stream[..len],
+            rows,
+            cols,
+            d,
+        })
+    }
+}
+
+/// A matrix of the setup (Eq. (35)) read in place: entry $(i, j)$ is the $d$ residues from $(i m +
+/// j) d$ of the stream.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct View<'a> {
+    data: &'a [u64],
+    rows: usize,
+    cols: usize,
+    d: usize,
+}
+
+impl<'a> View<'a> {
+    /// $n$, the rows.
+    pub(crate) fn rows(&self) -> usize {
+        self.rows
+    }
+
+    /// $m$, the columns.
+    pub(crate) fn cols(&self) -> usize {
+        self.cols
+    }
+
+    /// The coefficients of entry $(i, j)$.
+    pub(crate) fn entry(&self, i: usize, j: usize) -> &'a [u64] {
+        let at = (i * self.cols + j) * self.d;
+        &self.data[at..at + self.d]
+    }
+
+    /// The entries by row, as slices, for kafes-math's products (`kafes_math::rns::Plan`).
+    pub(crate) fn slices(&self) -> Vec<Vec<&'a [u64]>> {
+        (0..self.rows)
+            .map(|i| (0..self.cols).map(|j| self.entry(i, j)).collect())
+            .collect()
     }
 }
 

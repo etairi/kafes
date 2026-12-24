@@ -99,13 +99,26 @@ pub(crate) fn bind_low(_field: &Fqk<DEGREE>, table: &[E], r: &E) -> Vec<E> {
 
 /// [`bind_low`] with the given vector kernels (`kafes_simd::vectorize_with`), for the tests.
 pub(crate) fn bind_with(kernels: Kernels, table: &[E], r: &E) -> Vec<E> {
+    let mut out = Vec::new();
+    bind_into(kernels, table, r, &mut out);
+    out
+}
+
+/// [`bind_with`] into `out`, whose allocation is kept: `out` becomes the bound table, without a
+/// new allocation once it has held a table at least that long (the rounds of a sum-check bind
+/// into two tables in turn, so that a large table's pages are written only once).
+pub(crate) fn bind_into(kernels: Kernels, table: &[E], r: &E, out: &mut Vec<E>) {
     debug_assert!(table.len().is_multiple_of(2), "a table of even length");
-    let mut out = vec![Ext([0u64; DEGREE]); table.len() / 2];
+    let half = table.len() / 2;
+    if out.len() < half {
+        out.resize(half, Ext([0u64; DEGREE]));
+    } else {
+        out.truncate(half);
+    }
     out.par_chunks_mut(CHUNK).enumerate().for_each(|(c, out)| {
         let table = &table[2 * c * CHUNK..2 * (c * CHUNK + out.len())];
         kafes_simd::vectorize_with(kernels, Bind { table, r, out });
     });
-    out
 }
 
 /// [`bind_with`] on a chunk: `out[y]` from the pair $(2y, 2y + 1)$ of `table`.

@@ -160,6 +160,40 @@ impl Lanes {
     }
 }
 
+/// `out[k]` $= \sum_i c_i p_i\[k\]$ for at most three coefficients $c_i$ and profiles $p_i$ of the
+/// length of `out` (the windows of the batched row's table, `crate::relation::Public::table`), in
+/// lanes.
+pub(crate) struct Combination<'a> {
+    pub(crate) terms: &'a [(E, &'a [E])],
+    pub(crate) out: &'a mut [E],
+}
+
+impl kafes_simd::Vectorize for Combination<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let n = self.out.len();
+        let mut k = 0;
+        while k + LANES <= n {
+            let mut sum = Lanes::zero();
+            for (c, profile) in self.terms {
+                sum = sum.add(&Lanes::splat(c).mul(&Lanes::gather(profile, k, 1)));
+            }
+            sum.scatter(&mut self.out[k..k + LANES]);
+            k += LANES;
+        }
+        while k < n {
+            let mut sum = Ext([0u64; DEGREE]);
+            for (c, profile) in self.terms {
+                sum = crate::field::add(&sum, &crate::field::mul(c, &profile[k]));
+            }
+            self.out[k] = sum;
+            k += 1;
+        }
+    }
+}
+
 /// Unreduced sums of canonical elements lane by lane: below $2^{64}$ while fewer than $2^{32}$
 /// elements are added to a lane.
 #[derive(Clone, Copy, Debug)]

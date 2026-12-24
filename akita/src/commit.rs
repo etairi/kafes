@@ -30,6 +30,7 @@ use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::field::{DEGREE, E};
 use crate::schedule::{Geometry, OpeningMethod, Outer};
+use crate::setup::View;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::prelude::*;
@@ -162,25 +163,29 @@ const GROUP: usize = 4;
 /// [`Error::Shape`] for a vector of another length, arithmetic errors.
 pub(crate) fn products(
     ring: &Ring,
-    m: &[Vec<Poly>],
+    m: &View<'_>,
     vectors: &[&[i64]],
     norm: u64,
 ) -> Result<Vec<Vec<Poly>>> {
     let d = ring.degree();
-    let width = m.first().map_or(0, Vec::len);
+    let width = m.cols();
     if vectors.iter().any(|v| v.len() != width * d) {
         return Err(Error::Shape(format!(
             "vectors of {} ring elements are expected",
             width
         )));
     }
+    let rows = m.slices();
     if norm > ring.zq().half() {
         return vectors
             .par_iter()
-            .map(|v| Ok(ring.mat_vec_short(m, &polys(ring, v)?, norm)?))
+            .map(|v| {
+                let products = ring.rns().mat_vec_short(&rows, &polys(ring, v)?, norm)?;
+                Ok(products.into_iter().map(Poly).collect())
+            })
             .collect();
     }
-    let prepared = ring.prepare_short(m, norm)?;
+    let prepared = ring.rns().prepare_short(&rows, norm)?;
     let step = kafes_math::rns::NADDS;
     let groups = vectors
         .par_chunks(GROUP)
@@ -237,7 +242,7 @@ pub(crate) fn commit_with(
         .par_chunks(g.block)
         .map(|block| source(ring, g, block))
         .collect::<Result<Vec<_>>>()?;
-    let a = ctx.setup.matrix(ring, g.n_a, g.width)?;
+    let a = ctx.setup.view(ring, g.n_a, g.width)?;
     let norm = sources.iter().map(|s| inf_norm(s)).max().unwrap_or(0);
     let views: Vec<&[i64]> = sources.iter().map(Vec::as_slice).collect();
     let images = products(ring, &a, &views, norm)?;
@@ -246,7 +251,7 @@ pub(crate) fn commit_with(
         Some(o) => {
             let digits = outer_digits(ring, o, &images)?;
             let ring_b = ctx.ring(o.d_b)?;
-            let b = ctx.setup.matrix(ring_b, o.n_b, o.width)?;
+            let b = ctx.setup.view(ring_b, o.n_b, o.width)?;
             let mut image = vec![0u64; o.image_len()];
             let slices: Vec<&[i64]> = (0..o.slices)
                 .map(|s| {

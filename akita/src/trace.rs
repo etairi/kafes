@@ -22,7 +22,7 @@ use crate::mle;
 use crate::schedule::Geometry;
 use crate::{Error, Result};
 use kafes_math::par::prelude::*;
-use kafes_math::{Ext, Fqk, Poly, Ring, Subfield};
+use kafes_math::{Ext, Fqk, Poly, Ring, Sparse, Subfield};
 
 /// The weights of a reduced point on one commitment (module documentation).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +108,9 @@ pub(crate) fn trace_weights(ring: &Ring, chi: &Poly) -> Result<Vec<E>> {
 }
 
 /// The partial evaluations $e_i = \sum_x a_x F_{iM + x}$, one per block (Eq. (66)), $a_x$
-/// embedded in $\mathcal R_q^H$.
+/// embedded in $\mathcal R_q^H$. An embedded element has at most $2k - 1 = 7$ nonzero coefficients
+/// ($a_0$ and $\pm a_m$ at the positions $m d/(2k)$ and $(2k - m) d/(2k)$), so each product is
+/// a sparse one (kafes-math's `Ring::add_sparse_product`), the same element as the transform's.
 ///
 /// # Errors
 /// Arithmetic errors (none for elements of degree $d_A$).
@@ -118,13 +120,31 @@ pub(crate) fn partials(
     positions: &[E],
 ) -> Result<Vec<Poly>> {
     let ring = sub.ring();
-    let a: Vec<Poly> = positions.iter().map(|p| sub.embed(p)).collect();
+    let a = embedded(sub, ring, positions)?;
     packed
         .par_chunks(positions.len())
         .map(|block| {
-            block.iter().zip(&a).try_fold(ring.zero(), |acc, (f, ax)| {
-                Ok(ring.add(&acc, &ring.mul(ax, f)?)?)
-            })
+            let mut acc = ring.zero();
+            for (f, ax) in block.iter().zip(&a) {
+                ring.add_sparse_product(&mut acc, ax, f)?;
+            }
+            Ok(acc)
+        })
+        .collect()
+}
+
+/// The elements $a_x$ embedded in $\mathcal R_q^H$ as sparse elements of `ring`, of the degree of
+/// the subfield's ring or above (the same coefficients, the others zero), for `Ring::sparse`.
+///
+/// # Errors
+/// Arithmetic errors (none for a ring of a degree at least the subfield's).
+pub(crate) fn embedded(sub: &Subfield<DEGREE>, ring: &Ring, xs: &[E]) -> Result<Vec<Sparse>> {
+    let zq = ring.zq();
+    xs.iter()
+        .map(|x| {
+            let mut c: Vec<i64> = sub.embed(x).0.iter().map(|c| zq.to_centered(*c)).collect();
+            c.resize(ring.degree(), 0);
+            Ok(ring.sparse(&c)?)
         })
         .collect()
 }
@@ -157,6 +177,42 @@ mod tests {
                 field.add(&acc, &field.scale(t, *c))
             });
             assert_eq!(by_weights, direct, "d = {d}");
+        }
+    }
+
+    /// The sparse products of the partials are the transform's products.
+    #[test]
+    fn the_partials_are_sums_of_ring_products() {
+        let field = p32().unwrap();
+        for d in [8usize, 64, 128] {
+            let ring = Ring::new(P32, d).unwrap();
+            let sub = Subfield::<DEGREE>::new(&ring).unwrap();
+            let packed: Vec<Poly> = (0..12)
+                .map(|i| ring.from_coeffs(&residues(i, d)).unwrap())
+                .collect();
+            let positions: Vec<E> = residues(50, 4 * DEGREE)
+                .as_chunks::<DEGREE>()
+                .0
+                .iter()
+                .map(|c| field.reduce(&Ext(*c)))
+                .collect();
+            let want: Vec<Poly> = packed
+                .chunks(4)
+                .map(|block| {
+                    block
+                        .iter()
+                        .zip(&positions)
+                        .fold(ring.zero(), |acc, (f, p)| {
+                            ring.add(&acc, &ring.mul(&sub.embed(p), f).unwrap())
+                                .unwrap()
+                        })
+                })
+                .collect();
+            assert_eq!(
+                partials(&sub, &packed, &positions).unwrap(),
+                want,
+                "d = {d}"
+            );
         }
     }
 

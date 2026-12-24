@@ -62,17 +62,22 @@
 //!
 //! **Batched row** (Eq. (123)). With $\omega_r = \widetilde{eq}(\tau_1, r)$ over the rows, the
 //! carrier row being one row, $m(x) = \sum_r \omega_r M(\alpha)\[r, x\]$ and $V = \sum_r \omega_r
-//! y_r(\alpha)$. Both sides build the whole vector $m$ ([`Public::weights`]): the verifier's work
-//! is linear in the witness and in the matrices, the brute-force evaluation that the paper's App.
-//! B and C replace by a structured one.
+//! y_r(\alpha)$. The prover builds the whole vector $m$ ([`Public::weights`], [`Public::table`]),
+//! and the verifier evaluates its multilinear extension at the end of the fused sum-check from
+//! the factors of its weights (`crate::structured`, the paper's App. B and C), both from the same
+//! parts ([`Public::batched`]): the row weights, the factors of the opening method, the gadget
+//! powers and the matrices at $\alpha$, whose evaluation is the verifier's work linear in the
+//! matrices (App. C.4).
 
 use crate::commit;
 use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::field::{self, DEGREE, E};
+use crate::lanes::Combination;
 use crate::mle;
 use crate::packing;
 use crate::schedule::{FoldGeometry, Path, Row};
+use crate::setup::View;
 use crate::trace;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
@@ -85,11 +90,11 @@ pub(crate) struct Public<'a> {
     /// The fold.
     pub(crate) fold: &'a FoldGeometry,
     /// $\mathbf A$, $n_A \times m_A$ at $d_A$.
-    pub(crate) a: &'a [Vec<Poly>],
+    pub(crate) a: View<'a>,
     /// $\mathbf B$, $n_B \times m_B$ at $d_B$.
-    pub(crate) b: &'a [Vec<Poly>],
+    pub(crate) b: View<'a>,
     /// $\mathbf D$, $n_D \times m_D$ at $d_D$.
-    pub(crate) d: &'a [Vec<Poly>],
+    pub(crate) d: View<'a>,
     /// The fold challenges $c_i$, one per block: under packing elements of the subring $S$, of
     /// $d_{car}$ signed coefficients, which act on $\mathcal R_{q,d_A}$ as $\iota(c_i)$, and under
     /// the trace elements of $\mathcal R_{q,d_A}$, of $d_A$ signed coefficients.
@@ -103,7 +108,7 @@ pub(crate) struct Public<'a> {
     /// The target of the scalar row: $T$ under the trace, $v_{root}$ under packing.
     pub(crate) target: E,
     /// At a compressed level, the maps $\mathbf K_j$ of both chains (`ChainMaps`).
-    pub(crate) chains: Option<&'a ChainMaps>,
+    pub(crate) chains: Option<ChainMaps<'a>>,
 }
 
 /// The weights of the point that a fold opens, by its opening method.
@@ -191,7 +196,7 @@ pub(crate) fn basis(field: &Fqk<DEGREE>) -> [E; DEGREE] {
 
 /// The maps of the two chains of a compressed fold, by path (`crate::schedule::Path::ALL`) and
 /// stage: $(\mathbf F_1, \mathbf F_2)$ and $(\mathbf H_1, \mathbf H_2)$.
-pub(crate) type ChainMaps = [[Vec<Vec<Poly>>; 2]; 2];
+pub(crate) type ChainMaps<'a> = [[View<'a>; 2]; 2];
 
 /// $1, x, \dots, x^{n-1}$.
 pub(crate) fn powers(field: &Fqk<DEGREE>, x: &E, n: usize) -> Vec<E> {
@@ -208,13 +213,23 @@ pub(crate) fn powers(field: &Fqk<DEGREE>, x: &E, n: usize) -> Vec<E> {
 /// terms: each product of a residue and a coordinate is below $2^{64}$, its high and low 32 bits
 /// are summed apart (each sum below $2^{43}$), and $2^{32} \equiv 99$ joins them.
 pub(crate) fn at_residues(_field: &Fqk<DEGREE>, alpha: &[E], p: &[u64]) -> E {
+    if p.iter().all(|c| *c < field::P32) {
+        return dot(p, alpha);
+    }
+    let p: Vec<u64> = p.iter().map(|c| c % field::P32).collect();
+    dot(&p, alpha)
+}
+
+/// [`at_residues`] for residues below $q$: the products of a residue and the four coordinates of
+/// a power side by side, which the compiler takes as one vector multiplication.
+#[inline(always)]
+fn dot(p: &[u64], alpha: &[E]) -> E {
     debug_assert!(p.len() <= 1 << 11, "a ring element of degree at most 2^11");
     let mut lo = [0u64; DEGREE];
     let mut hi = [0u64; DEGREE];
     for (c, a) in p.iter().zip(alpha) {
-        let c = if *c < field::P32 { *c } else { *c % field::P32 };
         for t in 0..DEGREE {
-            let x = c * a.0[t];
+            let x = (*c & 0xffff_ffff) * (a.0[t] & 0xffff_ffff);
             lo[t] += x & 0xffff_ffff;
             hi[t] += x >> 32;
         }
@@ -224,6 +239,27 @@ pub(crate) fn at_residues(_field: &Fqk<DEGREE>, alpha: &[E], p: &[u64]) -> E {
         out[t] = field::reduce64(hi[t] * 99 + lo[t]);
     }
     Ext(out)
+}
+
+/// The entries of a row of a matrix at $\alpha$ ([`dot`]), on a range of its columns, in
+/// `kafes_simd::vectorize`.
+struct RowAt<'a> {
+    alpha: &'a [E],
+    view: &'a View<'a>,
+    row: usize,
+    first: usize,
+    out: &'a mut [E],
+}
+
+impl kafes_simd::Vectorize for RowAt<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        for (j, out) in self.out.iter_mut().enumerate() {
+            *out = dot(self.view.entry(self.row, self.first + j), self.alpha);
+        }
+    }
 }
 
 /// $\sum_k c_k \alpha^k$ for signed $c_k$ (a sparse challenge).
@@ -238,13 +274,22 @@ fn at_signed(field: &Fqk<DEGREE>, alpha: &[E], c: &[i64]) -> E {
     })
 }
 
-/// The values at $\alpha$ of the entries of a matrix.
-pub(crate) fn matrix_at(field: &Fqk<DEGREE>, alpha: &[E], m: &[Vec<Poly>]) -> Vec<Vec<E>> {
-    m.iter()
+/// The values at $\alpha$ of the entries of a matrix (canonical residues, as the setup has them).
+pub(crate) fn matrix_at(_field: &Fqk<DEGREE>, alpha: &[E], m: &View<'_>) -> Vec<Vec<E>> {
+    (0..m.rows())
         .map(|row| {
-            row.par_iter()
-                .map(|p| at_residues(field, alpha, &p.0))
-                .collect()
+            let mut out = vec![Ext([0u64; DEGREE]); m.cols()];
+            out.par_chunks_mut(64).enumerate().for_each(|(c, out)| {
+                let view = m;
+                kafes_simd::vectorize(RowAt {
+                    alpha,
+                    view,
+                    row,
+                    first: 64 * c,
+                    out,
+                });
+            });
+            out
         })
         .collect()
 }
@@ -303,12 +348,10 @@ impl Public<'_> {
         match (f.chains(), self.chains) {
             (None, None) => {}
             (Some(chains), Some(maps)) => {
-                for (chain, maps) in chains.iter().zip(maps) {
+                for (chain, maps) in chains.iter().zip(&maps) {
                     for (stage, m) in chain.stages.iter().zip(maps) {
-                        shape("the rows of a chain's map", m.len(), stage.rank)?;
-                        for row in m {
-                            shape("a row of a chain's map", row.len(), stage.width)?;
-                        }
+                        shape("the rows of a chain's map", m.rows(), stage.rank)?;
+                        shape("a row of a chain's map", m.cols(), stage.width)?;
                     }
                 }
             }
@@ -350,9 +393,9 @@ impl Public<'_> {
             ("B", self.b, o.n_b, o.width),
             ("D", self.d, f.n_d, f.d_width),
         ] {
-            shape(&format!("the rows of {name}"), m.len(), rows)?;
-            for row in m {
-                shape(&format!("a row of {name}"), row.len(), cols)?;
+            shape(&format!("the rows of {name}"), m.rows(), rows)?;
+            if m.rows() > 0 {
+                shape(&format!("a row of {name}"), m.cols(), cols)?;
             }
         }
         Ok(())
@@ -457,10 +500,10 @@ impl Public<'_> {
         let apow = powers(field, alpha, top.max(d_a) + 1);
         let factors = self.factors(field, &apow);
         let inner: Vec<E> = (0..g.n_a).map(|a| row(Row::Inner(a))).collect();
-        let columns = combine_rows(&inner, &matrix_at(field, &apow, self.a), g.width);
+        let columns = combine_rows(&inner, &matrix_at(field, &apow, &self.a), g.width);
         let opening: Vec<E> = (0..f.n_d).map(|r| row(Row::Opening(r))).collect();
-        let openings = combine_rows(&opening, &matrix_at(field, &apow, self.d), f.d_width);
-        let outer = matrix_at(field, &apow, self.b);
+        let openings = combine_rows(&opening, &matrix_at(field, &apow, &self.d), f.d_width);
+        let outer = matrix_at(field, &apow, &self.b);
         let maps = self.chains.map(|maps| {
             maps.each_ref()
                 .map(|m| m.each_ref().map(|m| matrix_at(field, &apow, m)))
@@ -546,12 +589,13 @@ impl Public<'_> {
                     for (v, bv) in b.b_z.iter().enumerate() {
                         let at = f.z_at(j, v) - first;
                         let (cv, fv) = (field::mul(&col, bv), field::mul(&fold_u, bv));
-                        for (k, slot) in out[at..at + d_a].iter_mut().enumerate() {
-                            *slot = field::sub(
-                                &field::mul(&cv, &apow[k]),
-                                &field::mul(&fv, &factors.coefficients[k]),
-                            );
-                        }
+                        // cv alpha^k - fv coefficients[k].
+                        let terms = [
+                            (cv, &apow[..d_a]),
+                            (field.neg(&fv), &factors.coefficients[..d_a]),
+                        ];
+                        let out = &mut out[at..at + d_a];
+                        kafes_simd::vectorize(Combination { terms: &terms, out });
                     }
                 }
             });
@@ -572,14 +616,15 @@ impl Public<'_> {
                         let column = f.partial_element(i, y, l);
                         let fold_l = field::mul(&fold, bl);
                         let chi_l = field::mul(&chi, bl);
-                        for (k, slot) in out[at..at + d_d].iter_mut().enumerate() {
-                            // Coordinate nu of the partial: native block y, coefficient k.
-                            let nu = y * d_d + k;
-                            let mut w = field::mul(&fold_l, &factors.fold_partial[nu]);
-                            w = field::add(&w, &field::mul(&b.openings[column], &apow[k]));
-                            w = field::add(&w, &field::mul(&chi_l, &factors.scalar_partial[nu]));
-                            *slot = w;
-                        }
+                        // Coordinate nu = y d_D + k of the partial: native block y, coefficient k.
+                        let native = y * d_d..(y + 1) * d_d;
+                        let terms = [
+                            (fold_l, &factors.fold_partial[native.clone()]),
+                            (b.openings[column], &apow[..d_d]),
+                            (chi_l, &factors.scalar_partial[native]),
+                        ];
+                        let out = &mut out[at..at + d_d];
+                        kafes_simd::vectorize(Combination { terms: &terms, out });
                     }
                 }
             });
@@ -606,9 +651,9 @@ impl Public<'_> {
                             // weight is (inner_u alpha^(y d_B) + b_sum) alpha^k.
                             let inner_u = field::mul(&inner_i, bu);
                             let c = field::add(&field::mul(&inner_u, &apow[y * d_b]), &b_sum);
-                            for (k, slot) in out[at..at + d_b].iter_mut().enumerate() {
-                                *slot = field::mul(&c, &apow[k]);
-                            }
+                            let terms = [(c, &apow[..d_b])];
+                            let out = &mut out[at..at + d_b];
+                            kafes_simd::vectorize(Combination { terms: &terms, out });
                         }
                     }
                 }
@@ -744,6 +789,27 @@ fn unreduced(ring2: &Ring, a: &[Poly], b: &[Poly]) -> Result<Poly> {
     Ok(ring2.inner_padded(a, b)?)
 }
 
+/// [`unreduced`] of every row of `m` with `v`, each factor padded to degree $2d$ with zeros, so that
+/// `Ring::mat_vec` transforms each entry of `v` once for all the rows: the same products.
+fn unreduced_rows(ring2: &Ring, m: &View<'_>, v: &[Poly]) -> Result<Vec<Poly>> {
+    let n = ring2.degree();
+    let pad = |p: &[u64]| {
+        let mut c = p.to_vec();
+        c.resize(n, 0);
+        Poly(c)
+    };
+    let v: Vec<Poly> = v.par_iter().map(|p| pad(&p.0)).collect();
+    let m: Vec<Vec<Poly>> = (0..m.rows())
+        .map(|i| {
+            (0..m.cols())
+                .into_par_iter()
+                .map(|j| pad(m.entry(i, j)))
+                .collect()
+        })
+        .collect();
+    Ok(ring2.mat_vec(&m, &v)?)
+}
+
 /// The quotients $Q_r$ of every ring row (module documentation), $p_r d_r$ residues each, plane
 /// $t$ from $t d_r$ on, in the order of the rows.
 ///
@@ -789,10 +855,17 @@ pub(crate) fn quotients(
                         })
                 })
                 .collect::<kafes_math::Result<Vec<_>>>()?;
-            let positions: Vec<Poly> = weights.positions.iter().map(|p| sub.embed(p)).collect();
+            // a_x embedded in the subfield has seven nonzero coefficients (`crate::trace`): its
+            // products with G z, of degree below d_A, do not wrap in the ring of degree 2 d_A.
+            let positions = trace::embedded(sub, ring2, &weights.positions)?;
+            let mut right = ring2.zero();
+            for (a, gz) in positions.iter().zip(&gz) {
+                let mut padded = gz.0.clone();
+                padded.resize(2 * d_a, 0);
+                ring2.add_sparse_product(&mut right, a, &Poly(padded))?;
+            }
             let partials: Vec<Poly> = private.partials.iter().map(|e| Poly(e.clone())).collect();
             let left = unreduced(ring2, &ambient, &partials)?;
-            let right = unreduced(ring2, &positions, &gz)?;
             out.push(high(ring2.sub(&left, &right)?, d_a));
         }
         (Point::Packing(_), Some(d_car)) => {
@@ -824,9 +897,9 @@ pub(crate) fn quotients(
     }
 
     // The inner rows: sum_j A[a][j] z_j - sum_i c^A_i t_{i,a}.
-    for (a, row) in public.a.iter().enumerate() {
+    let lefts = unreduced_rows(ring2, &public.a, &z)?;
+    for (a, left) in lefts.into_iter().enumerate() {
         let images: Vec<Poly> = private.images.iter().map(|t| t[a].clone()).collect();
-        let left = unreduced(ring2, row, &z)?;
         let right = unreduced(ring2, &ambient, &images)?;
         out.push(high(ring2.sub(&left, &right)?, d_a));
     }
@@ -837,8 +910,8 @@ pub(crate) fn quotients(
     for s in 0..o.slices {
         let start = o.slice_start(s) * d_b;
         let x = commit::polys(ring_b, &private.image_digits[start..start + o.width * d_b])?;
-        for row in public.b {
-            out.push(high(unreduced(ring_b2, row, &x)?, d_b));
+        for row in unreduced_rows(ring_b2, &public.b, &x)? {
+            out.push(high(row, d_b));
         }
     }
 
@@ -846,8 +919,8 @@ pub(crate) fn quotients(
     let ring_d = ctx.ring(d_d)?;
     let ring_d2 = ctx.ring(2 * d_d)?;
     let e = commit::polys(ring_d, private.partial_digits)?;
-    for row in public.d {
-        out.push(high(unreduced(ring_d2, row, &e)?, d_d));
+    for row in unreduced_rows(ring_d2, &public.d, &e)? {
+        out.push(high(row, d_d));
     }
 
     // The chains: K_j xi_j, by stage, the outer path first.
@@ -860,8 +933,8 @@ pub(crate) fn quotients(
                     let ring_j = ctx.ring(d_j)?;
                     let ring_j2 = ctx.ring(2 * d_j)?;
                     let xi = commit::polys(ring_j, &witness.digits[j])?;
-                    for row in &maps[j] {
-                        out.push(high(unreduced(ring_j2, row, &xi)?, d_j));
+                    for row in unreduced_rows(ring_j2, &maps[j], &xi)? {
+                        out.push(high(row, d_j));
                     }
                 }
             }

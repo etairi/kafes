@@ -164,8 +164,13 @@ fn replay(
         .map(|c| ring.sparse(c))
         .collect::<kafes_math::Result<Vec<_>>>()?;
     // Eq. (128): A z = sum_i c_i t_i.
-    let a = ctx.setup.matrix(ring, g.n_a, g.width)?;
-    let az = ring.mat_vec_short(&a, &z, t.bound)?;
+    let a = ctx.setup.view(ring, g.n_a, g.width)?.slices();
+    let az: Vec<Poly> = ring
+        .rns()
+        .mat_vec_short(&a, &z, t.bound)?
+        .into_iter()
+        .map(Poly)
+        .collect();
     for (row, want) in az.iter().enumerate() {
         let mut sum = ring.zero();
         for (i, c) in sparse.iter().enumerate() {
@@ -182,8 +187,11 @@ fn replay(
         ring.add_sparse_product(&mut left, c, e)?;
     }
     let mut right = ring.zero();
-    for (p, zx) in weights.positions.iter().zip(&z) {
-        right = ring.add(&right, &ring.mul(&sub.embed(p), zx)?)?;
+    for (p, zx) in trace::embedded(sub, ring, &weights.positions)?
+        .iter()
+        .zip(&z)
+    {
+        ring.add_sparse_product(&mut right, p, zx)?;
     }
     if left != right {
         return check("the partials do not fold to the response");

@@ -54,6 +54,7 @@ use crate::packing;
 use crate::range::{self, RangeProof};
 use crate::relation::{self, ChainMaps, Point, Private, Public};
 use crate::schedule::{FoldGeometry, OpeningMethod, Path, Plan};
+use crate::setup::View;
 use crate::sumcheck::{self, Shape};
 use crate::tensor::{self, TensorProof};
 use crate::trace;
@@ -61,7 +62,8 @@ use crate::{Error, Result};
 use core::ops::Range;
 use kafes_math::decompose::{g_inv_rows, j_inv_scalar, representable_range};
 use kafes_math::par::prelude::*;
-use kafes_math::{Fqk, Poly, Ring, Zq};
+use kafes_math::{Fqk, Ring, Zq};
+use kafes_simd::Kernels;
 
 /// An opening claim $\tilde f(\mathbf r) = v$ on the vector that a level's commitment binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,11 +208,11 @@ fn partial_digits(zq: &Zq, fold: &FoldGeometry, partials: &[Vec<u64>]) -> Result
 }
 
 /// $\mathbf v = \mathbf D \hat{\mathbf e}$ as $n_D d_D$ residues.
-fn opening_image(ring_d: &Ring, d: &[Vec<Poly>], digits: &[i64]) -> Result<Vec<u64>> {
-    let e = commit::polys(ring_d, digits)?;
-    Ok(ring_d
-        .mat_vec_short(d, &e, commit::inf_norm(digits))?
+fn opening_image(ring_d: &Ring, d: &View<'_>, digits: &[i64]) -> Result<Vec<u64>> {
+    let norm = commit::inf_norm(digits);
+    Ok(commit::products(ring_d, d, &[digits], norm)?
         .into_iter()
+        .flatten()
         .flat_map(|p| p.0)
         .collect())
 }
@@ -247,6 +249,9 @@ pub(crate) fn response(
             "the sums of the response could leave i64".into(),
         ));
     }
+    if bound.is_some_and(|b| b <= i32::MAX as u128) && d.is_multiple_of(BLOCK) {
+        return Ok(response_i32(kafes_simd::kernels(), d, challenges, sources));
+    }
     let sparse = challenges
         .iter()
         .map(|c| Ok(ring.sparse(c)?))
@@ -261,6 +266,141 @@ pub(crate) fn response(
             Ok(())
         })?;
     Ok(z)
+}
+
+/// The coefficients of a response that [`Sparse`] sums in registers at once.
+const BLOCK: usize = 64;
+
+/// [`response`] in `i32`, when its bound fits: for each column, the rows of every source block are
+/// doubled negacyclically, $(-a_0, \dots, -a_{d-1}, a_0, \dots, a_{d-1})$, so that the term $c X^j a$
+/// is $c$ times the $d$ entries from $d - j$ (as kafes-math's `Ring::add_sparse_product_signed_with`
+/// takes them), and each [`BLOCK`] coefficients of the column take every term of every challenge in
+/// registers ([`Sparse`], in `kafes_simd::vectorize_with`), the terms of each challenge grouped by
+/// coefficient so that the loops do not branch. The sums are integers, the same in any order, and
+/// every partial sum is within the bound.
+fn response_i32(
+    kernels: Kernels,
+    d: usize,
+    challenges: &[Vec<i64>],
+    sources: &[Vec<i64>],
+) -> Vec<i64> {
+    let terms: Vec<Terms> = challenges.iter().map(|c| Terms::new(c)).collect();
+    let width = sources.first().map_or(0, Vec::len);
+    let mut z = vec![0i64; width];
+    z.par_chunks_mut(d).enumerate().for_each_init(
+        || vec![0i32; sources.len() * 2 * d],
+        |doubled, (j, out)| {
+            for (s, buffer) in sources.iter().zip(doubled.chunks_exact_mut(2 * d)) {
+                let (low, high) = buffer.split_at_mut(d);
+                for ((x, l), h) in s[j * d..(j + 1) * d].iter().zip(low).zip(high) {
+                    *l = -(*x as i32);
+                    *h = *x as i32;
+                }
+            }
+            kafes_simd::vectorize_with(
+                kernels,
+                Sparse {
+                    d,
+                    terms: &terms,
+                    doubled,
+                    out,
+                },
+            );
+        },
+    );
+    z
+}
+
+/// The nonzero coefficients of a challenge by value: the positions of the coefficients 1, -1, 2
+/// and -2, and the other coefficients with their positions.
+struct Terms {
+    plus_one: Vec<usize>,
+    minus_one: Vec<usize>,
+    plus_two: Vec<usize>,
+    minus_two: Vec<usize>,
+    other: Vec<(usize, i32)>,
+}
+
+impl Terms {
+    fn new(c: &[i64]) -> Self {
+        let mut terms = Self {
+            plus_one: Vec::new(),
+            minus_one: Vec::new(),
+            plus_two: Vec::new(),
+            minus_two: Vec::new(),
+            other: Vec::new(),
+        };
+        for (k, x) in c.iter().enumerate() {
+            match *x {
+                0 => {}
+                1 => terms.plus_one.push(k),
+                -1 => terms.minus_one.push(k),
+                2 => terms.plus_two.push(k),
+                -2 => terms.minus_two.push(k),
+                x => terms.other.push((k, x as i32)),
+            }
+        }
+        terms
+    }
+}
+
+/// One column of [`response_i32`]: `out` from the doubled rows of the column of every block.
+struct Sparse<'a> {
+    d: usize,
+    terms: &'a [Terms],
+    doubled: &'a [i32],
+    out: &'a mut [i64],
+}
+
+impl kafes_simd::Vectorize for Sparse<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let d = self.d;
+        let mut at = 0;
+        while at < d {
+            let mut sums = [0i32; BLOCK];
+            for (i, terms) in self.terms.iter().enumerate() {
+                let row = &self.doubled[i * 2 * d..(i + 1) * 2 * d];
+                let window = |position: usize| &row[d - position + at..d - position + at + BLOCK];
+                for position in &terms.plus_one {
+                    let w = window(*position);
+                    for k in 0..BLOCK {
+                        sums[k] += w[k];
+                    }
+                }
+                for position in &terms.minus_one {
+                    let w = window(*position);
+                    for k in 0..BLOCK {
+                        sums[k] -= w[k];
+                    }
+                }
+                for position in &terms.plus_two {
+                    let w = window(*position);
+                    for k in 0..BLOCK {
+                        sums[k] += 2 * w[k];
+                    }
+                }
+                for position in &terms.minus_two {
+                    let w = window(*position);
+                    for k in 0..BLOCK {
+                        sums[k] -= 2 * w[k];
+                    }
+                }
+                for (position, c) in &terms.other {
+                    let w = window(*position);
+                    for k in 0..BLOCK {
+                        sums[k] += c * w[k];
+                    }
+                }
+            }
+            for k in 0..BLOCK {
+                self.out[at + k] = i64::from(sums[k]);
+            }
+            at += BLOCK;
+        }
+    }
 }
 
 /// $X c$ in $\mathcal R_{q,d}$, the negacyclic shift of the signed coefficients `c` by one.
@@ -313,46 +453,73 @@ fn respond(
 fn response_digits(fold: &FoldGeometry, z: &[i64]) -> Result<Vec<i64>> {
     let d = fold.input.d_a;
     let delta = fold.delta_fold;
+    let b = fold.b_fold;
     let mut out = vec![0i64; z.len() * delta];
+    let (min, max) = representable_range(b, delta);
+    if !b.is_power_of_two() || !z.iter().all(|c| (min..=max).contains(&i128::from(*c))) {
+        out.par_chunks_mut(delta * d)
+            .zip(z.par_chunks(d))
+            .enumerate()
+            .try_for_each(|(j, (out, column))| -> Result<()> {
+                let first = fold.response_element(j, 0);
+                debug_assert_eq!(first, j * delta, "the columns are consecutive");
+                let mut digits = vec![0i64; delta];
+                for (k, c) in column.iter().enumerate() {
+                    j_inv_scalar(b, delta, *c, &mut digits)?;
+                    for (v, x) in digits.iter().enumerate() {
+                        out[(fold.response_element(j, v) - first) * d + k] = *x;
+                    }
+                }
+                Ok(())
+            })?;
+        return Ok(out);
+    }
+    // The balanced digits of `j_inv_scalar` for a power of two b, a digit plane at a time: the
+    // digit is the residue modulo b moved into [-b/2, b/2 - 1], and the running value is reduced
+    // by it and divided by b, in i64 as the values are representable.
+    let (mask, bits, high) = (b as i64 - 1, b.trailing_zeros(), (b as i64 - 1) / 2);
     out.par_chunks_mut(delta * d)
         .zip(z.par_chunks(d))
         .enumerate()
-        .try_for_each(|(j, (out, column))| -> Result<()> {
+        .for_each(|(j, (out, column))| {
             let first = fold.response_element(j, 0);
             debug_assert_eq!(first, j * delta, "the columns are consecutive");
-            let mut digits = vec![0i64; delta];
-            for (k, c) in column.iter().enumerate() {
-                j_inv_scalar(fold.b_fold, delta, *c, &mut digits)?;
-                for (v, x) in digits.iter().enumerate() {
-                    out[(fold.response_element(j, v) - first) * d + k] = *x;
+            let mut rest = column.to_vec();
+            for v in 0..delta {
+                let at = (fold.response_element(j, v) - first) * d;
+                for (digit, x) in out[at..at + d].iter_mut().zip(rest.iter_mut()) {
+                    let r = *x & mask;
+                    let a = if r > high { r - mask - 1 } else { r };
+                    *digit = a;
+                    *x = (*x - a) >> bits;
                 }
             }
-            Ok(())
-        })?;
+            debug_assert!(rest.iter().all(|x| *x == 0), "representable coefficients");
+        });
     Ok(out)
 }
 
-/// The public matrices of a fold: $\mathbf A$, $\mathbf B$, $\mathbf D$.
-fn matrices(ctx: &Ctx, fold: &FoldGeometry) -> Result<[Vec<Vec<Poly>>; 3]> {
+/// The public matrices of a fold: $\mathbf A$, $\mathbf B$, $\mathbf D$, as views of the setup.
+fn matrices<'a>(ctx: &'a Ctx, fold: &FoldGeometry) -> Result<[View<'a>; 3]> {
     let g = &fold.input;
     let o = fold.outer();
     Ok([
-        ctx.setup.matrix(ctx.ring(g.d_a)?, g.n_a, g.width)?,
-        ctx.setup.matrix(ctx.ring(o.d_b)?, o.n_b, o.width)?,
+        ctx.setup.view(ctx.ring(g.d_a)?, g.n_a, g.width)?,
+        ctx.setup.view(ctx.ring(o.d_b)?, o.n_b, o.width)?,
         ctx.setup
-            .matrix(ctx.ring(fold.d_d)?, fold.n_d, fold.d_width)?,
+            .view(ctx.ring(fold.d_d)?, fold.n_d, fold.d_width)?,
     ])
 }
 
 /// The maps of the chains of a compressed fold, by path and stage, or `None`.
-fn chain_maps(ctx: &Ctx, fold: &FoldGeometry) -> Result<Option<ChainMaps>> {
+fn chain_maps<'a>(ctx: &'a Ctx, fold: &FoldGeometry) -> Result<Option<ChainMaps<'a>>> {
     let Some(chains) = fold.chains() else {
         return Ok(None);
     };
     let map = |j: usize, p: usize| {
         let stage = &chains[p].stages[j];
         ctx.setup
-            .matrix(ctx.ring(stage.degree)?, stage.rank, stage.width)
+            .view(ctx.ring(stage.degree)?, stage.rank, stage.width)
     };
     Ok(Some([[map(0, 0)?, map(1, 0)?], [map(0, 1)?, map(1, 1)?]]))
 }
@@ -586,15 +753,15 @@ pub(crate) fn prove(
     };
     let public = Public {
         fold,
-        a: &a,
-        b: &b,
-        d: &d,
+        a,
+        b,
+        d,
         challenges: &challenges,
         point: opened.point(ctx, g.d_a)?,
         commitment: &input.payload,
         opening: &opening,
         target,
-        chains: maps.as_ref(),
+        chains: maps,
     };
     let private = Private {
         response: &z,
@@ -772,15 +939,15 @@ fn replay(
     let maps = chain_maps(ctx, fold)?;
     let public = Public {
         fold,
-        a: &a,
-        b: &b,
-        d: &d,
+        a,
+        b,
+        d,
         challenges: &challenges,
         point: opened.point(ctx, g.d_a)?,
         commitment,
         opening: &proof.opening,
         target,
-        chains: maps.as_ref(),
+        chains: maps,
     };
     let batched = public.batched(field, &alpha, &tau1)?;
     let sum = field.add(&batched.target, &field.mul(&gamma, &image));
@@ -830,7 +997,6 @@ pub(crate) mod tests {
         pub(crate) ctx: Ctx,
         plan: Plan,
         h: usize,
-        matrices: [Vec<Vec<Poly>>; 3],
         challenges: Vec<Vec<i64>>,
         opened: Opened,
         target: E,
@@ -840,7 +1006,6 @@ pub(crate) mod tests {
         /// The opening payload.
         opening: Vec<u64>,
         opening_chain: Option<ChainWitness>,
-        maps: Option<ChainMaps>,
         z: Vec<i64>,
         z_digits: Vec<i64>,
     }
@@ -892,9 +1057,8 @@ pub(crate) mod tests {
                 }
             };
             let e_digits = partial_digits(zq, fold, &partials).unwrap();
-            let matrices = matrices(&ctx, fold).unwrap();
-            let image =
-                opening_image(ctx.ring(fold.d_d).unwrap(), &matrices[2], &e_digits).unwrap();
+            let [_, _, d] = matrices(&ctx, fold).unwrap();
+            let image = opening_image(ctx.ring(fold.d_d).unwrap(), &d, &e_digits).unwrap();
             let opening_chain = fold
                 .opening_chain
                 .as_ref()
@@ -902,7 +1066,6 @@ pub(crate) mod tests {
             let opening = opening_chain
                 .as_ref()
                 .map_or(image, |c| c.payload().to_vec());
-            let maps = chain_maps(&ctx, fold).unwrap();
             let challenges = draw_coordinates(&[5; 32], &fold.family, None, g.blocks).unwrap();
             let z = response(ring, &fold.ambient(&challenges), &input.sources).unwrap();
             let z_digits = response_digits(fold, &z).unwrap();
@@ -910,7 +1073,6 @@ pub(crate) mod tests {
                 ctx,
                 plan,
                 h,
-                matrices,
                 challenges,
                 opened,
                 target,
@@ -919,7 +1081,6 @@ pub(crate) mod tests {
                 e_digits,
                 opening,
                 opening_chain,
-                maps,
                 z,
                 z_digits,
             }
@@ -934,7 +1095,8 @@ pub(crate) mod tests {
             let fold = &self.plan.folds[self.h];
             self.e_digits = partial_digits(self.ctx.zq(), fold, &self.partials).unwrap();
             let ring_d = self.ctx.ring(fold.d_d).unwrap();
-            let image = opening_image(ring_d, &self.matrices[2], &self.e_digits).unwrap();
+            let [_, _, d] = matrices(&self.ctx, fold).unwrap();
+            let image = opening_image(ring_d, &d, &self.e_digits).unwrap();
             self.opening_chain = fold
                 .opening_chain
                 .as_ref()
@@ -957,7 +1119,7 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn public(&self) -> Public<'_> {
-            let [a, b, d] = &self.matrices;
+            let [a, b, d] = matrices(&self.ctx, self.fold()).unwrap();
             Public {
                 fold: self.fold(),
                 a,
@@ -968,7 +1130,7 @@ pub(crate) mod tests {
                 commitment: &self.input.payload,
                 opening: &self.opening,
                 target: self.target,
-                chains: self.maps.as_ref(),
+                chains: chain_maps(&self.ctx, self.fold()).unwrap(),
             }
         }
 
@@ -1446,6 +1608,63 @@ pub(crate) mod tests {
                 matches!(&verdict, Err(VerifyError::Check(m)) if m.contains(&format!("fold {h}: the fused sum-check"))),
                 "{cheat:?}: {verdict:?}"
             );
+        }
+    }
+
+    /// The digits of a response by planes are those of `j_inv_scalar`, at the ends of the
+    /// representable window and inside it, for every base and digit count of the presets.
+    #[test]
+    fn the_response_digits_are_the_balanced_digits() {
+        let schedule = Schedule::preset(16, crate::Security::bits100()).unwrap();
+        let plan = schedule.plan().unwrap();
+        for fold in &plan.folds {
+            let (min, max) = representable_range(fold.b_fold, fold.delta_fold);
+            let d = fold.input.d_a;
+            let mut z: Vec<i64> = (0..2 * d as i64)
+                .map(|x| (x * 7919) % (max as i64 + 1))
+                .collect();
+            z[0] = min as i64;
+            z[1] = max as i64;
+            z[2] = -(z[5]);
+            let got = response_digits(fold, &z).unwrap();
+            let mut digits = vec![0i64; fold.delta_fold];
+            for (k, c) in z.iter().enumerate() {
+                j_inv_scalar(fold.b_fold, fold.delta_fold, *c, &mut digits).unwrap();
+                let (j, k) = (k / d, k % d);
+                for (v, x) in digits.iter().enumerate() {
+                    assert_eq!(
+                        got[fold.z_at(j, v) + k],
+                        *x,
+                        "coefficient {k} of column {j}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The response in `i32` is the sum in `i64` of kafes-math's sparse products, for every choice
+    /// of vector instructions, with coefficients of 1, 2 and others.
+    #[test]
+    fn the_response_in_i32_is_the_sum_of_the_sparse_products() {
+        for (d, blocks) in [(64usize, 3usize), (128, 5), (512, 2)] {
+            let ring = Ring::new(crate::field::P32, d).unwrap();
+            let family = crate::challenges::Family::new(d, 9, 5).unwrap();
+            let mut c = draw_coordinates(&[d as u8; 32], &family, None, blocks).unwrap();
+            c[0][3] = 7;
+            c[blocks - 1][d - 1] = -5;
+            let sources: Vec<Vec<i64>> = (0..blocks).map(|i| digits(i as u8, 64, 6 * d)).collect();
+            let mut want = vec![0i64; 6 * d];
+            for (ci, s) in c.iter().zip(&sources) {
+                let sparse = ring.sparse(ci).unwrap();
+                for (j, out) in want.chunks_mut(d).enumerate() {
+                    ring.add_sparse_product_signed(out, &sparse, &s[j * d..(j + 1) * d])
+                        .unwrap();
+                }
+            }
+            for kernels in kafes_simd::vectorize_choices() {
+                assert_eq!(response_i32(kernels, d, &c, &sources), want, "d = {d}");
+            }
+            assert_eq!(response(&ring, &c, &sources).unwrap(), want);
         }
     }
 

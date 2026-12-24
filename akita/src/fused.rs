@@ -41,6 +41,11 @@ pub(crate) struct Fused {
     m: Vec<E>,
     k: Vec<E>,
     variables: usize,
+    /// The tables that the next binding of $w$, $m$ and $k$ writes into, kept between rounds
+    /// (`crate::mle::bind_into`).
+    spare: [Vec<E>; 3],
+    /// The values of the next round, when the binding computed them in its pass ([`Bound`]).
+    next: Option<Vec<E>>,
     /// The vector kernels of the rounds and bindings (`kafes_simd::kernels`, or a choice of the
     /// tests).
     kernels: Kernels,
@@ -71,6 +76,8 @@ impl Fused {
             m,
             k,
             variables: n.trailing_zeros() as usize,
+            spare: [Vec::new(), Vec::new(), Vec::new()],
+            next: None,
             kernels: kafes_simd::kernels(),
         })
     }
@@ -81,6 +88,73 @@ impl Fused {
         self.kernels = kernels;
         self
     }
+}
+
+/// $p$ at the nodes of the first round from sums by pairs of digits, when there are few: with
+/// $m(z) = (1 - z) m_0 + z m_1$ and the same for $k$, the node value of a pair depends on its
+/// digits $(w_0, w_1)$ and on $m_0, m_1, k_0, k_1$ linearly, so the sums of $m_0, m_1, k_0, k_1$
+/// over the pairs of each pair of digits (unreduced on words, canonical coordinates below $2^{32}$
+/// and fewer than $2^{31}$ pairs) give the round with $O(1)$ work per pair of digits. `None` when
+/// the pairs of digits are too many for that to pay.
+fn class_values(w: &[i64], m: &[E], k: &[E], nodes: usize) -> Option<Vec<E>> {
+    let pairs = w.len() / 2;
+    let (low, high) = (w.iter().min()?, w.iter().max()?);
+    let classes = usize::try_from(high - low).ok()? + 1;
+    if classes.checked_mul(classes)? > pairs / 4 {
+        return None;
+    }
+    let cells = classes * classes;
+    // Per pair of digits: the sums of m_0, m_1, k_0, k_1, coordinate by coordinate.
+    let zero = || vec![[[0u64; DEGREE]; 4]; cells];
+    let sums = (0..pairs)
+        .into_par_iter()
+        .with_min_len(PARALLEL_FROM)
+        .fold(zero, |mut sums, y| {
+            let a = (w[2 * y] - low) as usize;
+            let b = (w[2 * y + 1] - low) as usize;
+            let cell = &mut sums[a * classes + b];
+            for t in 0..DEGREE {
+                cell[0][t] += m[2 * y].0[t];
+                cell[1][t] += m[2 * y + 1].0[t];
+                cell[2][t] += k[2 * y].0[t];
+                cell[3][t] += k[2 * y + 1].0[t];
+            }
+            sums
+        })
+        .reduce(zero, |mut a, b| {
+            for (x, y) in a.iter_mut().zip(&b) {
+                for (u, v) in x.iter_mut().zip(y) {
+                    for t in 0..DEGREE {
+                        u[t] += v[t];
+                    }
+                }
+            }
+            a
+        });
+    // The node values from the sums, exactly over the integers: each sum reduced below q, and the
+    // small integers c_1 = w(z), c_2 = w(z)(w(z) + 1), (1 - z) and z as factors.
+    let q = i128::from(P32);
+    let mut acc = vec![[0i128; DEGREE]; nodes];
+    for (cell, s) in sums.iter().enumerate() {
+        let (wa, wb) = ((cell / classes) as i64 + low, (cell % classes) as i64 + low);
+        let r: [[i128; DEGREE]; 4] = s.map(|x| x.map(|c| i128::from(c % P32)));
+        for (z, slot) in acc.iter_mut().enumerate() {
+            let z = z as i64;
+            let c1 = i128::from(wa + z * (wb - wa));
+            let c2 = c1 * (c1 + 1) % q;
+            let (one_minus, z) = (i128::from(1 - z), i128::from(z));
+            for t in 0..DEGREE {
+                let m = one_minus * r[0][t] + z * r[1][t];
+                let k = one_minus * r[2][t] + z * r[3][t];
+                slot[t] = (slot[t] + (c1 % q) * (m % q) + c2 * (k % q)) % q;
+            }
+        }
+    }
+    Some(
+        acc.iter()
+            .map(|a| Ext(a.map(|c| c.rem_euclid(q) as u64)))
+            .collect(),
+    )
 }
 
 /// $p$ at the nodes $z = 0, \dots,$ `nodes` $- 1$ of the pairs of the first round, from the digits
@@ -214,6 +288,133 @@ impl kafes_simd::Vectorize for Round<'_> {
     }
 }
 
+/// The tables $(w, m, k)$ bound at $r$ into `outs` and the values of the next round on them, in
+/// one pass over chunks of the next round's pairs ([`Bound`]): the pair $y$ of the next round is the
+/// binding of the entries $4y, \dots, 4y + 3$, the same values as [`field_values`] on the bound
+/// tables.
+fn bind_round(kernels: Kernels, tables: [&[E]; 3], r: &E, outs: [&mut Vec<E>; 3]) -> Vec<E> {
+    let half = tables[0].len() / 2;
+    let [ow, om, ok] = outs;
+    for out in [&mut *ow, &mut *om, &mut *ok] {
+        if out.len() < half {
+            out.resize(half, Ext([0u64; DEGREE]));
+        } else {
+            out.truncate(half);
+        }
+    }
+    let [w, m, k] = tables;
+    ow.par_chunks_mut(2 * CHUNK)
+        .zip(om.par_chunks_mut(2 * CHUNK))
+        .zip(ok.par_chunks_mut(2 * CHUNK))
+        .enumerate()
+        .map(|(c, ((ow, om), ok))| {
+            let at = 4 * c * CHUNK..4 * c * CHUNK + 2 * ow.len();
+            let round = Bound {
+                tables: [&w[at.clone()], &m[at.clone()], &k[at]],
+                r,
+                outs: [ow, om, ok],
+            };
+            kafes_simd::vectorize_with(kernels, round).map(|s| s.total())
+        })
+        .reduce(
+            || [Ext([0u64; DEGREE]); NODES],
+            |mut a, b| {
+                for (x, y) in a.iter_mut().zip(&b) {
+                    *x = field::add(x, y);
+                }
+                a
+            },
+        )
+        .to_vec()
+}
+
+/// [`bind_round`] on a chunk: the bound entries of `tables` in `outs`, and the sums at the nodes of
+/// the next round's pairs on them, unreduced in lanes.
+struct Bound<'a> {
+    tables: [&'a [E]; 3],
+    r: &'a E,
+    outs: [&'a mut [E]; 3],
+}
+
+impl kafes_simd::Vectorize for Bound<'_> {
+    type Output = [Sums; NODES];
+
+    #[inline(always)]
+    fn run(self) -> [Sums; NODES] {
+        let [w, m, k] = self.tables;
+        let [ow, om, ok] = self.outs;
+        let pairs = ow.len() / 2;
+        let rr = Lanes::splat(self.r);
+        let bind = |t: &[E], y: usize, half: usize| {
+            let a = Lanes::gather(t, 4 * y + 2 * half, 4);
+            let b = Lanes::gather(t, 4 * y + 2 * half + 1, 4);
+            a.add(&rr.mul(&b.sub(&a)))
+        };
+        let mut acc = [Sums::zero(); NODES];
+        let mut y = 0;
+        while y + LANES <= pairs {
+            let (wa, wb) = (bind(w, y, 0), bind(w, y, 1));
+            let (ma, mb) = (bind(m, y, 0), bind(m, y, 1));
+            let (ka, kb) = (bind(k, y, 0), bind(k, y, 1));
+            for l in 0..LANES {
+                for (out, (a, b)) in [
+                    (&mut *ow, (&wa, &wb)),
+                    (&mut *om, (&ma, &mb)),
+                    (&mut *ok, (&ka, &kb)),
+                ] {
+                    for t in 0..DEGREE {
+                        out[2 * (y + l)].0[t] = a.0[t][l];
+                        out[2 * (y + l) + 1].0[t] = b.0[t][l];
+                    }
+                }
+            }
+            let (dw, dm, dk) = (wb.sub(&wa), mb.sub(&ma), kb.sub(&ka));
+            let (mut wz, mut mz, mut kz) = (wa, ma, ka);
+            for (z, sums) in acc.iter_mut().enumerate() {
+                if z > 0 {
+                    wz = wz.add(&dw);
+                    mz = mz.add(&dm);
+                    kz = kz.add(&dk);
+                }
+                let g = mz.add(&wz.mul(&kz)).add(&kz);
+                sums.add(&wz.mul(&g));
+            }
+            y += LANES;
+        }
+        while y < pairs {
+            let mut pair = [[Ext([0u64; DEGREE]); 2]; 3];
+            for (i, t) in [w, m, k].into_iter().enumerate() {
+                for half in 0..2 {
+                    let (a, b) = (&t[4 * y + 2 * half], &t[4 * y + 2 * half + 1]);
+                    pair[i][half] = field::add(a, &field::mul(self.r, &field::sub(b, a)));
+                }
+            }
+            for (out, p) in [&mut *ow, &mut *om, &mut *ok].into_iter().zip(&pair) {
+                out[2 * y] = p[0];
+                out[2 * y + 1] = p[1];
+            }
+            let [[wa, wb], [ma, mb], [ka, kb]] = pair;
+            let (dw, dm, dk) = (
+                field::sub(&wb, &wa),
+                field::sub(&mb, &ma),
+                field::sub(&kb, &ka),
+            );
+            let (mut wz, mut mz, mut kz) = (wa, ma, ka);
+            for (z, sums) in acc.iter_mut().enumerate() {
+                if z > 0 {
+                    wz = field::add(&wz, &dw);
+                    mz = field::add(&mz, &dm);
+                    kz = field::add(&kz, &dk);
+                }
+                let g = field::add(&field::add(&mz, &field::mul(&wz, &kz)), &kz);
+                sums.add_one(&field::mul(&wz, &g));
+            }
+            y += 1;
+        }
+        acc
+    }
+}
+
 impl Rounds<DEGREE> for Fused {
     fn variables(&self) -> usize {
         self.variables
@@ -225,8 +426,14 @@ impl Rounds<DEGREE> for Fused {
 
     fn values(&self, _field: &Fqk<DEGREE>, weights: Option<&[E]>, nodes: usize) -> Vec<E> {
         debug_assert!(weights.is_none(), "the standard format");
+        if let Some(values) = &self.next
+            && nodes == NODES
+        {
+            return values.clone();
+        }
         match &self.w {
-            Witness::Small(w) if nodes <= SMALL_NODES => small_values(w, &self.m, &self.k, nodes),
+            Witness::Small(w) if nodes <= SMALL_NODES => class_values(w, &self.m, &self.k, nodes)
+                .unwrap_or_else(|| small_values(w, &self.m, &self.k, nodes)),
             Witness::Small(w) => {
                 let w: Vec<E> = w.iter().map(|x| small_element(*x)).collect();
                 field_values(self.kernels, &w, &self.m, &self.k, nodes)
@@ -236,20 +443,44 @@ impl Rounds<DEGREE> for Fused {
     }
 
     fn bind(&mut self, field: &Fqk<DEGREE>, r: &E) {
-        let w = match &self.w {
-            Witness::Small(w) => w
-                .par_chunks(2)
-                .with_min_len(PARALLEL_FROM)
-                .map(|p| {
-                    let d = field.zq().from_i64(p[1] - p[0]);
-                    field::add(&small_element(p[0]), &field::scale(r, d))
-                })
-                .collect(),
-            Witness::Field(w) => mle::bind_with(self.kernels, w, r),
-        };
-        self.w = Witness::Field(w);
-        self.m = mle::bind_with(self.kernels, &self.m, r);
-        self.k = mle::bind_with(self.kernels, &self.k, r);
+        let [spare_w, spare_m, spare_k] = &mut self.spare;
+        match &mut self.w {
+            Witness::Small(w) => {
+                let bound = w
+                    .par_chunks(2)
+                    .with_min_len(PARALLEL_FROM)
+                    .map(|p| {
+                        let d = field.zq().from_i64(p[1] - p[0]);
+                        field::add(&small_element(p[0]), &field::scale(r, d))
+                    })
+                    .collect();
+                self.w = Witness::Field(bound);
+            }
+            Witness::Field(w) if w.len() >= 4 => {
+                // The binding and the next round's values in one pass.
+                let values = bind_round(
+                    self.kernels,
+                    [w, &self.m, &self.k],
+                    r,
+                    [spare_w, spare_m, spare_k],
+                );
+                core::mem::swap(w, spare_w);
+                core::mem::swap(&mut self.m, spare_m);
+                core::mem::swap(&mut self.k, spare_k);
+                self.next = Some(values);
+                self.variables = self.variables.saturating_sub(1);
+                return;
+            }
+            Witness::Field(w) => {
+                mle::bind_into(self.kernels, w, r, spare_w);
+                core::mem::swap(w, spare_w);
+            }
+        }
+        mle::bind_into(self.kernels, &self.m, r, spare_m);
+        core::mem::swap(&mut self.m, spare_m);
+        mle::bind_into(self.kernels, &self.k, r, spare_k);
+        core::mem::swap(&mut self.k, spare_k);
+        self.next = None;
         self.variables = self.variables.saturating_sub(1);
     }
 

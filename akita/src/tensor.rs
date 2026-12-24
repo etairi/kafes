@@ -103,13 +103,14 @@ pub(crate) fn prove(
     }
     let (head, tail) = point.split_at(HEAD);
     let eq = mle::eq_table(field, tail);
+    let zq = field.zq();
     let mut partials: Vec<E> = (0..DEGREE)
         .map(|y| {
             eq.par_iter()
                 .enumerate()
                 .with_min_len(mle::PARALLEL_FROM)
-                .map(|(w, e)| field.scale(e, f[y + DEGREE * w]))
-                .reduce(|| field.zero(), |a, b| field.add(&a, &b))
+                .map(|(w, e)| field::scale(e, zq.reduce(f[y + DEGREE * w])))
+                .reduce(|| field.zero(), |a, b| field::add(&a, &b))
         })
         .collect();
     let true_value = head_value(field, head, &partials);
@@ -134,7 +135,7 @@ pub(crate) fn prove(
         .with_min_len(mle::PARALLEL_FROM)
         .map(|e| {
             etas.iter().zip(e.0).fold(field.zero(), |acc, (eta, a)| {
-                field.add(&acc, &field.scale(eta, a))
+                field::add(&acc, &field::scale(eta, a))
             })
         })
         .collect();

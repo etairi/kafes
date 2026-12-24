@@ -62,8 +62,9 @@
 //! response (App. L.2), a level of 128 bits, and a rule for schedules other than the presets.
 //! **Only the presets carry a security claim**: for any other schedule nothing checks the
 //! Module-SIS condition (S1) of the paper's Definition 9.2 (the crate's `docs/parameters.md`). The
-//! verifier evaluates the relation's public weights by brute force, in time linear in the witness
-//! and the matrices.
+//! verifier evaluates the relation's public weights from their structure (the paper's App. B and
+//! C), in time linear in the matrices of the setup and in the ring elements of each witness, not
+//! in its entries.
 //!
 //! ## Example
 //!
