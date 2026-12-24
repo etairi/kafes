@@ -64,9 +64,7 @@ impl Lanes {
     pub(crate) fn splat(x: &E) -> Self {
         let mut out = Self::zero();
         for t in 0..DEGREE {
-            for l in 0..LANES {
-                out.0[t][l] = x.0[t];
-            }
+            out.0[t] = [x.0[t]; LANES];
         }
         out
     }
@@ -231,8 +229,8 @@ impl Sums {
         let mut out = [0u64; DEGREE];
         for t in 0..DEGREE {
             let mut s = 0u64;
-            for l in 0..LANES {
-                s += self.0[t][l] % P32;
+            for v in &self.0[t] {
+                s += v % P32;
             }
             out[t] = s % P32;
         }

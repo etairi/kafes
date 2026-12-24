@@ -194,6 +194,7 @@ impl EqAt {
 
     /// [`EqAt::at`] of the addresses $x, \dots, x + 7$ in lanes, for $x$ a multiple of
     /// [`LANES`]: one product in lanes when the low table holds them all.
+    #[allow(clippy::needless_range_loop)] // a transpose: lane l of every coordinate
     #[inline(always)]
     pub(crate) fn lanes(&self, x: usize) -> Lanes {
         if self.split >= 3 {

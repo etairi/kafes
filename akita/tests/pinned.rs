@@ -302,8 +302,11 @@ fn digests(schedule: &Schedule, tag: u8, flips: usize) -> (String, String) {
     (outputs, hex(hasher))
 }
 
+/// A case: its name, the digests of its outputs and verdicts, and their pinned values.
+type Case<'a> = (String, (String, String), (&'a str, &'a str));
+
 /// Every case whose digests differ from their pinned values, named.
-fn mismatches(cases: &[(String, (String, String), (&str, &str))]) -> Vec<String> {
+fn mismatches(cases: &[Case<'_>]) -> Vec<String> {
     cases
         .iter()
         .filter(|(_, got, pinned)| got.0 != pinned.0 || got.1 != pinned.1)

@@ -154,8 +154,8 @@ impl Public<'_> {
             Profile::new(&apow[..d_a]),
             Profile::new(&factors.coefficients[..d_a]),
         );
-        for x in 0..g.block {
-            let fold = field::mul(&b.fold_weight, &factors.positions[x]);
+        for (x, position) in factors.positions[..g.block].iter().enumerate() {
+            let fold = field::mul(&b.fold_weight, position);
             for (u, bu) in b.b_com.iter().enumerate() {
                 let j = g.column(x, u);
                 let fold_u = field::mul(&fold, bu);
@@ -204,10 +204,10 @@ impl Public<'_> {
         // with the factor inner_u alpha^(y d_B) + b_sum (`Public::table`).
         let windows = degrees.get(d_b);
         let mut powers = Profile::new(&apow[..d_b]);
-        for i in 0..g.blocks {
+        for (i, challenge) in factors.inner_challenges[..g.blocks].iter().enumerate() {
             let s = o.slice(i);
             for (a, w_inner) in b.inner.iter().enumerate() {
-                let inner_i = field.neg(&field::mul(w_inner, &factors.inner_challenges[i]));
+                let inner_i = field.neg(&field::mul(w_inner, challenge));
                 for y in 0..o.natives {
                     for (u, bu) in b.b_1.iter().enumerate() {
                         let column = o.column(i, a, y, u);

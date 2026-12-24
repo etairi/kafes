@@ -291,7 +291,7 @@ impl Stage {
             Kind::Leaf { polynomial } => {
                 let delta = field::sub(&b[0], &a[0]);
                 let mut s = a[0];
-                for z in 0..nodes {
+                for (z, slot) in acc[0].iter_mut().enumerate() {
                     if z > 0 {
                         s = field::add(&s, &delta);
                     }
@@ -299,7 +299,7 @@ impl Stage {
                     for c in polynomial.iter().rev() {
                         value = field::add(&field::mul(&value, &s), c);
                     }
-                    acc[0][z] = field::add(&acc[0][z], &field::mul(w, &value));
+                    *slot = field::add(slot, &field::mul(w, &value));
                 }
             }
         }
@@ -359,7 +359,7 @@ impl kafes_simd::Vectorize for DenseRound<'_> {
                     let d = Lanes::gather(s, 2 * y + 1, 2).sub(&a);
                     let w = weight_lanes(self.weights, y, &one);
                     let mut sz = a;
-                    for z in 0..nodes {
+                    for (z, sums) in acc[..nodes].iter_mut().enumerate() {
                         if z > 0 {
                             sz = sz.add(&d);
                         }
@@ -367,7 +367,7 @@ impl kafes_simd::Vectorize for DenseRound<'_> {
                         for c in self.coefficients.iter().rev() {
                             value = value.mul(&sz).add(c);
                         }
-                        acc[z].add(&w.mul(&value));
+                        sums.add(&w.mul(&value));
                     }
                     y += LANES;
                 }
