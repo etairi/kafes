@@ -156,17 +156,20 @@ On one thread of an AMD EPYC Milan (AVX2), at the parameter sets, for 2<sup>16</
 
 | level | field | *N* | commit | prove | verify | commitment | proof |
 |---|---|---|---|---|---|---|---|
-| 100 | `P128K4` | 2<sup>16</sup> | 66.0 ms | 92.0 ms | 20.9 ms | 76,801 B | 277,141 B |
-| 100 | `P128K4` | 2<sup>20</sup> | 942 ms | 729 ms | 52.0 ms | 159,745 B | 685,077 B |
-| 128 | `P255K8` | 2<sup>16</sup> | 157 ms | 210 ms | 35.8 ms | 100,353 B | 399,781 B |
-| 128 | `P255K8` | 2<sup>20</sup> | 1.61 s | 1.69 s | 81.1 ms | 212,993 B | 1,063,461 B |
+| 100 | `P128K4` | 2<sup>16</sup> | 21.35 ms | 47.05 ms | 6.740 ms | 76,801 B | 277,141 B |
+| 100 | `P128K4` | 2<sup>20</sup> | 432.9 ms | 371.7 ms | 16.07 ms | 159,745 B | 685,077 B |
+| 128 | `P255K8` | 2<sup>16</sup> | 52.59 ms | 90.45 ms | 9.790 ms | 100,353 B | 399,781 B |
+| 128 | `P255K8` | 2<sup>20</sup> | 736.2 ms | 746.9 ms | 24.77 ms | 212,993 B | 1,063,461 B |
 
 A proof takes 2.40 attempts of Π<sub>Agg</sub> on average, and its time here is the expected one,
-from two measurements: a proof of one attempt plus 1.40 times the time of an attempt (about half
-of a one-attempt proof at 2<sup>20</sup> coefficients). The products in *R*<sub>*q*</sub> take
-kafes-math's scalar transforms (`NttPlan`), and Jindo has no vector kernels of its own yet.
+from two measurements: a proof of one attempt plus 1.40 times the time of an attempt (at
+2<sup>20</sup> coefficients about two fifths of a one-attempt proof with `P128K4` and a third with
+`P255K8`). The transforms and the sums of products
+in *R*<sub>*q*</sub> run with the processor's widest vector instructions, chosen at run time (AVX2
+here).
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/jindo/docs/performance.md) gives
-every measurement, at 2<sup>18</sup> coefficients too, and the method.
+every measurement, at 2<sup>18</sup> coefficients and on processors with AVX-512 (Sapphire
+Rapids, Genoa) and NEON (Neoverse V2, N1) too, against 0.1.0, and the method.
 
 ## Testing
 
