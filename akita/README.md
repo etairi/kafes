@@ -36,7 +36,7 @@ the paper proves, what the crate assumes and what it leaves for later.
 
 ```toml
 [dependencies]
-kafes-akita = "0.1"
+kafes-akita = "0.2"
 ```
 
 ## Usage

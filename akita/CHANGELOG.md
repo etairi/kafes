@@ -3,7 +3,7 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-25
 
 The presets of 2<sup>22</sup> and 2<sup>24</sup> evaluations are new (below), so their commitments
 and proofs differ from those of 0.1.1. For every other schedule, the other presets included,
@@ -28,7 +28,8 @@ instructions (`tests/pinned.rs`). It needs kafes-math 0.1.3.
   β√*m*, a lower bound, of 168.48 bits at least (`tools/sis_euclid.jsonl`). The presets of
   2<sup>16</sup> and 2<sup>20</sup> are 0.1.0's, byte for byte: with the reference's roots there,
   commitments, proofs and verifications were slower on the EPYC Milan. The pinned digests of the
-  presets of 2<sup>22</sup> and 2<sup>24</sup> are new
+  presets of 2<sup>22</sup> and 2<sup>24</sup> are new, and 0.1.0's code with these presets gives
+  them too
   ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
 - On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
   `par::loops`).

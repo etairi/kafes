@@ -3,7 +3,7 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.1.3] - 2026-12-25
 
 Products, transforms and every value are those of 0.1.2, bit for bit, and the API of 0.1.2 is
 unchanged.
