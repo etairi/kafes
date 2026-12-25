@@ -21,7 +21,7 @@ impl SplitMix {
 
 /// Every subset of the Keccak and selection kernels.
 fn choices() -> Vec<Kernels> {
-    (0..64u8)
+    (0..128u8)
         .map(|m| Kernels {
             x8_avx512: m & 1 != 0,
             x4_avx512: m & 2 != 0,
@@ -29,6 +29,7 @@ fn choices() -> Vec<Kernels> {
             keep_avx512: m & 8 != 0,
             x2_neon: m & 16 != 0,
             x2_sha3: m & 32 != 0,
+            x3_hybrid: m & 64 != 0,
             ..Kernels::PORTABLE
         })
         .collect()
@@ -257,6 +258,10 @@ fn timings() {
         x2_sha3: true,
         ..Kernels::PORTABLE
     };
+    let hybrid = Kernels {
+        x3_hybrid: true,
+        ..Kernels::PORTABLE
+    };
     for (name, choice) in [
         ("portable", Kernels::PORTABLE),
         ("x4 AVX2", only(false, false, true)),
@@ -264,6 +269,8 @@ fn timings() {
         ("x8 AVX-512F", only(true, false, false)),
         ("x2 NEON", neon),
         ("x2 NEON+SHA3", sha3),
+        ("x3 NEON and general registers", hybrid),
+        ("the process's", kernels()),
     ] {
         if kernels_present(choice) != choice {
             println!("{name}: not on this processor");
@@ -407,4 +414,74 @@ fn ifma_products_are_their_definitions() {
         None => assert!(!capable().ifma, "a processor with IFMA runs the kernel"),
     }
     assert!(vectorize_ifma_with(Kernels::PORTABLE, Madd52(cases)).is_none());
+}
+
+/// [`half_products_acc`] against the sums of the halves in 128 bits, at every length to 40 and on
+/// words with bits above the 54 that the halves take, and against the portable loop.
+#[test]
+fn half_products_are_the_sums_of_the_halves() {
+    let mut rng = SplitMix(9);
+    for n in 0..40usize {
+        let x: Vec<u64> = (0..n).map(|_| rng.next()).collect();
+        let y: Vec<u64> = (0..n).map(|_| rng.next()).collect();
+        let start: Vec<u64> = (0..3 * n).map(|_| rng.next() >> 2).collect();
+        let (mut low, mut middle, mut high) = (
+            start[..n].to_vec(),
+            start[n..2 * n].to_vec(),
+            start[2 * n..].to_vec(),
+        );
+        half_products_acc(&x, &y, &mut low, &mut middle, &mut high);
+        let (mut pl, mut pm, mut ph) = (
+            start[..n].to_vec(),
+            start[n..2 * n].to_vec(),
+            start[2 * n..].to_vec(),
+        );
+        half_products_acc_portable(&x, &y, &mut pl, &mut pm, &mut ph);
+        assert_eq!((&low, &middle, &high), (&pl, &pm, &ph), "length {n}");
+        for t in 0..n {
+            let m = (1u64 << 27) - 1;
+            let (x0, x1, y0, y1) = (x[t] & m, (x[t] >> 27) & m, y[t] & m, (y[t] >> 27) & m);
+            assert_eq!(low[t], start[t].wrapping_add(x0 * y0));
+            assert_eq!(middle[t], start[n + t].wrapping_add(x1 * y0 + x0 * y1));
+            assert_eq!(high[t], start[2 * n + t].wrapping_add(x1 * y1));
+        }
+    }
+    // Pairs of several lengths, in groups of four and alone, against one pair at a time.
+    for count in 0..10usize {
+        let lens: Vec<usize> = (0..count).map(|j| 30 + (j * 7) % 5).collect();
+        let xs: Vec<Vec<u64>> = lens
+            .iter()
+            .map(|&n| (0..n).map(|_| rng.next()).collect())
+            .collect();
+        let ys: Vec<Vec<u64>> = lens
+            .iter()
+            .map(|&n| (0..n).map(|_| rng.next()).collect())
+            .collect();
+        let pairs: Vec<(&[u64], &[u64])> = xs
+            .iter()
+            .zip(&ys)
+            .map(|(x, y)| (x.as_slice(), y.as_slice()))
+            .collect();
+        let start: Vec<u64> = (0..99).map(|_| rng.next() >> 2).collect();
+        let (mut low, mut middle, mut high) = (
+            start[..33].to_vec(),
+            start[33..66].to_vec(),
+            start[66..].to_vec(),
+        );
+        half_products_acc_pairs(&pairs, &mut low, &mut middle, &mut high);
+        let (mut pl, mut pm, mut ph) = (
+            start[..33].to_vec(),
+            start[33..66].to_vec(),
+            start[66..].to_vec(),
+        );
+        for (x, y) in &pairs {
+            half_products_acc_portable(x, y, &mut pl, &mut pm, &mut ph);
+        }
+        assert_eq!((&low, &middle, &high), (&pl, &pm, &ph), "{count} pairs");
+    }
+    // The shortest length bounds the sums.
+    let (x, y) = ([1u64 << 27; 5], [3u64; 3]);
+    let (mut low, mut middle, mut high) = ([0u64; 4], [0u64; 4], [0u64; 4]);
+    half_products_acc(&x, &y, &mut low, &mut middle, &mut high);
+    assert_eq!(middle, [3, 3, 3, 0]);
 }

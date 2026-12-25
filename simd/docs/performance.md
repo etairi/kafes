@@ -26,7 +26,7 @@ codegen unit), and on AArch64 for the target's baseline. A value is the median o
 criterion's 100 samples (its estimate in `estimates.json`). The kernels of each process
 (`kernels()`, which the bench prints): on the EPYC Milan the four-state AVX2 kernel, on the
 Sapphire Rapids and the Genoa the AVX-512 kernels, on the Neoverse V2 the two-state NEON kernel
-(without the SHA3 instructions, which are slower there), and on the Neoverse N1 none.
+(without the SHA3 instructions, which are slower there), and on the Neoverse N1 none, as in 0.2.0.
 
 ## Results
 
@@ -54,6 +54,16 @@ on the Neoverse V2 (NEON, two states a register), and SHAKE128 of eight lanes 2.
 a state in the tests' timings), and a process keeps the portable code there. On an Apple M4,
 outside this table, the timings of the tests give 124 ns a state portable, 106 ns with NEON and
 63 ns with the SHA3 instructions, which Apple's processors use.
+
+**Three states (after 0.2.0).** The table's Neoverse V2 column is of 0.2.0's two-state NEON
+kernel. The kernel of three states, two with NEON and one in general-purpose registers, a round
+of each in turn, took 149 ns a state in the tests' timings on the Neoverse V2 of the table
+(rustc 1.100.1), against 224 ns with the two-state NEON kernel, 259 ns with the
+SHA3 instructions and 515 ns portable, and a process there takes it, three states at a time, then
+two. Variants measured before it on the same machine: the three states with EOR3, RAX1 and BCAX
+for θ and χ of the two, 154 ns, four states with two in general-purpose registers, 164 ns, two
+pairs with NEON, 225 ns, and the two-state kernel with BCAX for χ alone, 260 ns. The kernel was
+not timed on the Neoverse N1, which keeps the portable code.
 
 **One state.** The transcript and every stream of `ShakePrg` permute one state at a time. The
 AVX-512VL kernel with one state of four is faster than the portable code on the Genoa (255

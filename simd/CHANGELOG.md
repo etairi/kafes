@@ -3,6 +3,21 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Every kernel returns the bits of the portable code, as before.
+
+### Added
+
+- Keccak-f[1600] on three states at once on AArch64 (`Kernels::x3_hybrid`): two with NEON and one
+  in general-purpose registers, a round of each in turn, so that the vector and the integer
+  pipelines work at once. On a Neoverse V2 it took 149 ns per state, against 224 ns with NEON
+  alone, and `keccak_f1600_many` and `Shake128Lanes` take it on the cores that take NEON (those
+  with the SHA3 instructions, other than Apple's), three states at a time, then two.
+- `half_products_acc` and `half_products_acc_pairs`: the sums of the products of the 27-bit
+  halves of words, with NEON's widening multiplications on AArch64, where the compiler leaves the
+  loop scalar, and the portable loop elsewhere (`half_products_acc_portable`), the same sums.
+
 ## [0.2.0] - 2026-12-23
 
 Every kernel returns the bits of the portable code, as before. `Kernels` is `#[non_exhaustive]`,

@@ -8,6 +8,8 @@
 //!   and a shift right inserted (SHL and SRI).
 //! - `keccak_f1600_x2_sha3`: with the SHA3 instructions, where the processor has them (Neoverse
 //!   V1, V2, N2, Apple M1 and later, among others).
+//! - `keccak_f1600_x3_hybrid`: three states, two with NEON and one in general-purpose registers,
+//!   round by round, so that the vector and the integer pipelines work at once.
 //!
 //! The states are transposed in and out with 128-bit loads, stores and zips.
 
@@ -181,4 +183,59 @@ pub(crate) fn keccak_f1600_x2_sha3(states: &mut [[u64; 25]; 2]) {
     let mut a = load_x2(states);
     keccak_f1600_lanes!(a);
     store_x2(states, &a);
+}
+
+/// One state in general-purpose registers.
+mod scalar {
+    #[inline(always)]
+    pub(super) fn xor5(a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
+        a ^ b ^ c ^ d ^ e
+    }
+
+    #[inline(always)]
+    pub(super) fn theta_d(c: u64, e: u64) -> u64 {
+        c ^ e.rotate_left(1)
+    }
+
+    #[inline(always)]
+    pub(super) fn theta_xor(a: u64, d: u64) -> u64 {
+        a ^ d
+    }
+
+    #[inline(always)]
+    pub(super) fn rho<const R: i32, const L: i32>(a: u64, d: u64) -> u64 {
+        (a ^ d).rotate_left(R as u32)
+    }
+
+    #[inline(always)]
+    pub(super) fn chi(a: u64, b: u64, c: u64) -> u64 {
+        a ^ (!b & c)
+    }
+
+    #[inline(always)]
+    pub(super) fn iota(a: u64, rc: u64) -> u64 {
+        a ^ rc
+    }
+}
+
+/// Keccak-f\[1600\] on three states: the first two with NEON, the third in general-purpose
+/// registers, a round of each in turn.
+#[target_feature(enable = "neon")]
+pub(crate) fn keccak_f1600_x3_hybrid(states: &mut [[u64; 25]; 3]) {
+    let (two, one) = states.split_at_mut(2);
+    let two: &mut [[u64; 25]; 2] = two.try_into().expect("two states");
+    let mut v = load_x2(two);
+    let mut s = one[0];
+    for &rc in crate::RC.iter() {
+        {
+            use neon::*;
+            keccak_round_lanes!(v, rc);
+        }
+        {
+            use scalar::*;
+            keccak_round_lanes!(s, rc);
+        }
+    }
+    store_x2(two, &v);
+    one[0] = s;
 }

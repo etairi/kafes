@@ -10,8 +10,11 @@ The only `unsafe` code of the [kafes](https://github.com/etairi/kafes) crates: v
 chosen at run time, each returning what the portable code returns.
 
 - Keccak-f[1600] on several states at once, with AVX2 and AVX-512 on x86-64 and NEON on
-  AArch64 (with the SHA3 instructions on Apple's processors), and SHAKE128 of several messages in
-  lockstep (`Shake128Lanes`).
+  AArch64 (with the SHA3 instructions on Apple's processors, and three states at a time, two with
+  NEON and one in general-purpose registers, on the other cores that have them), and SHAKE128 of
+  several messages in lockstep (`Shake128Lanes`).
+- `half_products_acc`: sums of the products of the 27-bit halves of words, with NEON's widening
+  multiplications on AArch64, for the sums of products of kafes-jindo's rings.
 - The selection of the words of a SHAKE128 block that lie below a bound, with AVX-512F
   (`keep_below`), for the rejection sampling of uniform residues.
 - `vectorize`: a computation of another crate compiled for AVX-512 or for AVX2 with FMA, the
@@ -92,8 +95,10 @@ details.
 
 On one thread, the kernels permute eight Keccak-f[1600] states 5.3 times faster than the portable
 code on a Xeon Sapphire Rapids and 4.9 times on an EPYC Genoa (AVX-512), 1.8 times on an EPYC
-Milan (AVX2) and 2.3 times on a Neoverse V2 (NEON), and SHAKE128 of eight lanes gains 2.3 to 5.2
-times. A process uses only the kernels that gain on its processor: none on a Neoverse N1, and for
+Milan (AVX2) and 2.3 times on a Neoverse V2 (NEON, two states a register), and SHAKE128 of eight
+lanes gains 2.3 to 5.2 times. On the Neoverse V2 the kernel of three states, two with NEON and one
+in general-purpose registers, permutes a state 3.5 times faster than the portable code (149
+against 515 ns in the tests' timings). A process uses only the kernels that gain on its processor: none on a Neoverse N1, and for
 one state only the AVX-512VL kernel. The loops that `vectorize` compiles gain in kafes-math and
 kafes-hachi, whose performance notes give their numbers.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/simd/docs/performance.md) gives

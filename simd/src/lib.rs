@@ -30,6 +30,7 @@
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[macro_use]
 mod keccak_lanes;
+mod halves;
 mod ifma;
 #[cfg(target_arch = "aarch64")]
 mod keccak_arm;
@@ -102,6 +103,9 @@ pub struct Kernels {
     pub x2_neon: bool,
     /// Two states at once with NEON and the SHA3 instructions (AArch64), in place of NEON alone.
     pub x2_sha3: bool,
+    /// Three states at once (AArch64): two with NEON and one in general-purpose registers, in
+    /// place of two-state kernels for the groups of three.
+    pub x3_hybrid: bool,
     /// [`vectorize_ifma`]: AVX-512 with IFMA.
     pub ifma: bool,
 }
@@ -117,6 +121,7 @@ impl Kernels {
         vectorize_avx512: false,
         x2_neon: false,
         x2_sha3: false,
+        x3_hybrid: false,
         ifma: false,
     };
 
@@ -163,12 +168,14 @@ fn capable() -> Kernels {
 }
 
 /// The kernels of `capable` that a process uses by default. On x86-64 all but the AVX-512F
-/// `keep_below` (the dispatch prefers the widest). On AArch64 the two-state kernels only on the
-/// cores with four vector pipelines, which have the SHA3 instructions, and those instructions only
-/// on Apple's cores. The timings of the tests, per state over many: an Apple M4 took 124 ns
-/// portable, 106 ns with NEON and 63 ns with SHA3, a Neoverse V2 515, 220 and 259 ns, and a
-/// Neoverse N1, without SHA3, 399 ns portable and 423 ns with NEON. One state takes the portable
-/// code on AArch64 (130 ns on the M4 with SHA3 or without).
+/// `keep_below` (the dispatch prefers the widest). On AArch64 the multi-state kernels only on the
+/// cores with four vector pipelines, which have the SHA3 instructions: there three states at a
+/// time, two with NEON and one in general-purpose registers, then two with NEON, except on
+/// Apple's cores, which take two at a time with SHA3. The timings of the tests, per state over
+/// many: an Apple M4 took 124 ns portable, 106 ns with NEON and 63 ns with SHA3, a Neoverse V2
+/// 515, 224 and 259 ns, and 149 ns with three states, and a Neoverse N1, without SHA3, 399 ns
+/// portable and 423 ns with NEON. One state takes the portable code on AArch64 (130 ns on the M4
+/// with SHA3 or without).
 fn preferred(capable: Kernels) -> Kernels {
     let mut k = capable;
     // The selection of `keep_below` with AVX-512F took longer than the portable one in the
@@ -179,6 +186,7 @@ fn preferred(capable: Kernels) -> Kernels {
         let (sha3, apple) = (capable.x2_sha3, cfg!(target_vendor = "apple"));
         k.x2_neon = capable.x2_neon && sha3 && !apple;
         k.x2_sha3 = sha3 && apple;
+        k.x3_hybrid = capable.x3_hybrid && sha3 && !apple;
     }
     k
 }
@@ -204,6 +212,7 @@ fn detected() -> Kernels {
     Kernels {
         x2_neon: true,
         x2_sha3: std::arch::is_aarch64_feature_detected!("sha3"),
+        x3_hybrid: true,
         ..Kernels::PORTABLE
     }
 }
@@ -290,6 +299,16 @@ pub fn keccak_f1600_with(use_kernels: Kernels, states: &mut [[u64; 25]]) {
         }
     }
     #[cfg(target_arch = "aarch64")]
+    if have.x3_hybrid {
+        let (groups, tail) = core::mem::take(&mut rest).as_chunks_mut::<3>();
+        for group in groups {
+            // SAFETY: NEON is part of the AArch64 baseline, and the kernel reads and writes only
+            // the three states of `group`.
+            unsafe { keccak_arm::keccak_f1600_x3_hybrid(group) };
+        }
+        rest = tail;
+    }
+    #[cfg(target_arch = "aarch64")]
     if have.x2_sha3 || have.x2_neon {
         let (groups, tail) = core::mem::take(&mut rest).as_chunks_mut::<2>();
         for group in groups {
@@ -323,6 +342,7 @@ fn kernels_present(wanted: Kernels) -> Kernels {
         vectorize_avx512: wanted.vectorize_avx512 && have.vectorize_avx512,
         x2_neon: wanted.x2_neon && have.x2_neon,
         x2_sha3: wanted.x2_sha3 && have.x2_sha3,
+        x3_hybrid: wanted.x3_hybrid && have.x3_hybrid,
         ifma: wanted.ifma && have.ifma,
     }
 }
@@ -427,6 +447,64 @@ pub fn keep_below_with(
         }
     }
     (count, bits)
+}
+
+/// Adds the products of the halves of `x` and `y`, word by word, to three sums: for each index
+/// $t$ below the shortest length, with $x_t = x_1 2^{27} + x_0$ and $y_t = y_1 2^{27} + y_0$ (the
+/// halves of the low 54 bits, below $2^{27}$), `low[t]` gets $x_0 y_0$, `middle[t]` gets $x_1
+/// y_0 + x_0 y_1$ and `high[t]` gets $x_1 y_1$, wrapping, so that the sums give $\sum x_t y_t =
+/// 2^{54} \mathit{high} + 2^{27} \mathit{middle} + \mathit{low}$ for words below $2^{54}$ while
+/// they do not wrap. NEON's widening multiplications on AArch64, where the compiler leaves the
+/// loop scalar, and the portable loop elsewhere, which [`vectorize`] compiles for AVX2 or AVX-512
+/// in a caller's computation: the same sums.
+#[inline]
+pub fn half_products_acc(
+    x: &[u64],
+    y: &[u64],
+    low: &mut [u64],
+    middle: &mut [u64],
+    high: &mut [u64],
+) {
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: NEON is part of the AArch64 baseline.
+        unsafe { halves::acc_neon(x, y, low, middle, high) };
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    halves::acc_portable(x, y, low, middle, high);
+}
+
+/// [`half_products_acc`] for each pair $(x_j, y_j)$ of `pairs` in turn: the same sums, those of
+/// the products of every pair, the length of each pair's the shortest of that pair and the sums.
+/// On AArch64 the pairs are taken four at a time, so that each sum is read and written once for
+/// the four.
+#[inline]
+pub fn half_products_acc_pairs(
+    pairs: &[(&[u64], &[u64])],
+    low: &mut [u64],
+    middle: &mut [u64],
+    high: &mut [u64],
+) {
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: NEON is part of the AArch64 baseline.
+        unsafe { halves::acc_pairs_neon(pairs, low, middle, high) };
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    for (x, y) in pairs {
+        halves::acc_portable(x, y, low, middle, high);
+    }
+}
+
+/// The portable loop of [`half_products_acc`] (for the tests of other crates, which compare).
+pub fn half_products_acc_portable(
+    x: &[u64],
+    y: &[u64],
+    low: &mut [u64],
+    middle: &mut [u64],
+    high: &mut [u64],
+) {
+    halves::acc_portable(x, y, low, middle, high);
 }
 
 #[cfg(test)]
