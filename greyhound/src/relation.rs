@@ -33,7 +33,7 @@ use crate::error::{Error, Result};
 use crate::eval::{FrontProof, FrontWitness, transcript};
 use crate::params::{N, Params};
 use crate::pcs::PublicParams;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Poly, Ring};
 use std::sync::Arc;
 

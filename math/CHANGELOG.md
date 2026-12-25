@@ -3,6 +3,34 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Products, transforms and every value are those of 0.1.2, bit for bit, and the API of 0.1.2 is
+unchanged.
+
+### Added
+
+- `par::loops` and, with the feature `parallel`, `par::dispatch`: loops that run by Rayon's
+  parallel iterators when Rayon's pool of the calling thread has several threads, and as the
+  sequential loop on the calling thread when it has one (`RAYON_NUM_THREADS=1`, or a pool of one
+  thread). On one thread Rayon handed every loop to its pool's thread and split it into jobs, and
+  the pool's thread allocated from its own arena. A loop is described by `par::dispatch` (the
+  trait `Source` and the type `Par`, with the methods of Rayon's parallel iterators that the kafes
+  crates use) and run by its last method. `par::loops` gives its traits, and without the feature
+  the stand-ins of `par::prelude`. The kafes crates take their loops from `par::loops`, so all of
+  them run this way, with the same results. `par::prelude` is still Rayon's prelude with the
+  feature.
+- `rns::Scratch`, `rns::Plan::mat_vec_prepared_pieces_many_with` and
+  `Ring::mat_vec_prepared_pieces_many_with`: the products of `mat_vec_prepared_pieces_many` with
+  buffers that a caller keeps from one call to the next, so that many calls allocate the
+  transforms once (16 MiB for four vectors of 128 entries of degree 2048 in two primes, which each
+  call of a commitment allocated and faulted in anew).
+
+### Changed
+
+- `par::join` with the feature `parallel` runs its two closures in turn on the calling thread when
+  Rayon's pool of that thread has one thread, and by `rayon::join` as before otherwise.
+
 ## [0.1.2] - 2026-12-23
 
 Products, transforms and every value are those of 0.1.1, bit for bit. It needs kafes-simd 0.2.

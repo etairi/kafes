@@ -39,7 +39,7 @@ use crate::error::{Error, Result};
 use crate::params::{ATTEMPTS, N, Params};
 use crate::pcs::PublicParams;
 use kafes_math::Poly;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_transcript::Transcript;
 
 /// The domain of the transcript.

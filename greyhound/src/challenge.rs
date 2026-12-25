@@ -291,7 +291,7 @@ impl Challenge {
 
 /// The challenges $c_0, \dots, c_{n-1}$ of a squeezed seed in the set `set`, in parallel.
 pub fn challenges(set: &ChallengeSet, seed: &[u8; 32], n: usize) -> Vec<Challenge> {
-    use kafes_math::par::prelude::*;
+    use kafes_math::par::loops::*;
     (0..n as u64)
         .into_par_iter()
         .map(|i| Challenge::sample(set, seed, i))

@@ -489,6 +489,28 @@ impl Ring {
             .collect())
     }
 
+    /// [`Ring::mat_vec_prepared_pieces_many`] with the buffers of `scratch`, which a caller keeps
+    /// for many calls ([`crate::rns::Plan::mat_vec_prepared_pieces_many_with`]): the same
+    /// products. Sequential.
+    ///
+    /// # Errors
+    /// As [`crate::rns::Plan::mat_vec_prepared_pieces_many`].
+    pub fn mat_vec_prepared_pieces_many_with(
+        &self,
+        scratch: &mut crate::rns::Scratch,
+        m: &Prepared,
+        vectors: usize,
+        pieces: impl IntoIterator<Item = core::ops::Range<usize>>,
+        fill: impl FnMut(usize, core::ops::Range<usize>, &mut [i64]) -> Result<()>,
+    ) -> Result<Vec<Vec<Poly>>> {
+        Ok(self
+            .plan
+            .mat_vec_prepared_pieces_many_with(scratch, m, vectors, pieces, fill)?
+            .into_iter()
+            .map(|products| products.into_iter().map(Poly).collect())
+            .collect())
+    }
+
     /// [`Ring::inner`] of polynomials with at most $d$ coefficients, the others zero
     /// ([`crate::rns::Plan::inner_padded`]).
     ///

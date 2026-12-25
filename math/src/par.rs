@@ -1,7 +1,15 @@
-//! The parallel iterators of the kafes crates (kafes-math, kafes-greyhound and kafes-hachi): with
-//! the feature `parallel` (on by default) Rayon's, and without it sequential stand-ins with the
-//! same names and methods, which take the items on the calling thread, in order. The crates write
-//! their loops once against [`prelude`], [`join`] and [`current_num_threads`].
+//! The parallel iterators of the kafes crates (kafes-math, kafes-akita, kafes-greyhound,
+//! kafes-hachi and kafes-jindo): with the feature `parallel` (on by default) loops that run on
+//! Rayon's threads, and without it sequential stand-ins with the same names and methods, which
+//! take the items on the calling thread, in order. The crates write their loops once against
+//! [`loops`], [`join`] and [`current_num_threads`].
+//!
+//! With the feature, a loop of [`loops`] runs by Rayon's parallel iterators when Rayon's pool of
+//! the calling thread has several threads, and as the sequential loop on the calling thread when
+//! it has one (`RAYON_NUM_THREADS=1`, or a pool of one thread), so that one thread costs neither
+//! Rayon's jobs nor the hand-over to the pool's thread ([`dispatch`]), and so does [`join`].
+//! [`prelude`] is Rayon's prelude with the feature, as in kafes-math 0.1.2, and the stand-ins
+//! without it.
 //!
 //! Every loop that they run in parallel returns what the sequential loop returns: its items are
 //! independent, it collects in index order, and its reductions are exact sums (or other
@@ -11,12 +19,29 @@
 //! use.
 
 #[cfg(feature = "parallel")]
-pub use rayon::{current_num_threads, join};
+pub mod dispatch;
 
-/// The traits that give the parallel iterators: Rayon's prelude, or the stand-ins.
+#[cfg(feature = "parallel")]
+pub use dispatch::{current_num_threads, join};
+
+/// The traits that give the parallel iterators: Rayon's prelude, or the stand-ins. The kafes
+/// crates take theirs from [`loops`].
 #[cfg(feature = "parallel")]
 pub mod prelude {
     pub use rayon::prelude::*;
+}
+
+/// The traits that give the loops of the kafes crates: those of [`dispatch`], which run on the
+/// calling thread when Rayon's pool of that thread has one thread and on Rayon's threads else, or
+/// without the feature `parallel` the stand-ins of [`prelude`].
+pub mod loops {
+    #[cfg(feature = "parallel")]
+    pub use super::dispatch::{
+        IntoParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, Par,
+        ParallelSlice, ParallelSliceMut, Source,
+    };
+    #[cfg(not(feature = "parallel"))]
+    pub use super::prelude::*;
 }
 
 #[cfg(not(feature = "parallel"))]

@@ -10,7 +10,7 @@ use crate::table::{ResidueTable, TableRef};
 use crate::{Error, Result};
 use kafes_math::Prepared;
 use kafes_math::decompose::{digit_bound, g_inv, g_inv_rows, num_digits};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Fqk, Poly, Ring, Subfield, Zq};
 use kafes_sampling::matrix::expand_columns;
 use kafes_sampling::{ShakePrg, uniform};

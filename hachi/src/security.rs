@@ -97,7 +97,7 @@ use crate::params::{HachiChoices, Hiding, IterParams, Layout, Schedule, height};
 use crate::pcs::HachiPcs;
 use crate::{Error, Result};
 use kafes_math::decompose::representable_range;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_sampling::l1ball;
 use num_bigint::BigUint;
 

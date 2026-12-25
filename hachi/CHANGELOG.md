@@ -6,7 +6,7 @@ versioning](https://semver.org). Before 1.0, a minor version may break the API.
 ## [Unreleased]
 
 Choices, commitments, proofs and statements are those of 0.2.0, byte for byte. It needs
-kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.2 and kafes-simd 0.2.
+kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.3 and kafes-simd 0.2.
 
 ### Security
 
@@ -23,6 +23,8 @@ kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.2 and kafes-simd 
 
 ### Changed
 
+- On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
+  `par::loops`).
 - The sumcheck's rounds over the pairs of a row run several pairs at a time
   (`kafes_math::lanes`): with AVX-512 IFMA where the processor has it and *q* admits it, else in
   doubles for *q* < 2<sup>50</sup>, compiled for AVX-512, or AVX2 with FMA, when the processor has

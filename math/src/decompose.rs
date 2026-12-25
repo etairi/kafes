@@ -18,7 +18,7 @@
 //! $\mathbf G^{-1}$ decomposes (the window holds two representatives of some residues when
 //! $b^\delta > q$), the window's negative end for odd $b$, and $\tau = 0$ or $\beta = 0$.
 
-use crate::par::prelude::*;
+use crate::par::loops::*;
 use crate::{
     error::{Error, Result},
     ring::{Poly, Ring},

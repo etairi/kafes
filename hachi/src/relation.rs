@@ -43,7 +43,7 @@ use crate::table::DigitTable;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv;
 use kafes_math::fqk::LazySum;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly, Ring};
 use std::ops::Range;
 

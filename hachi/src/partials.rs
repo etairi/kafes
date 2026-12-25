@@ -98,7 +98,7 @@ use crate::fs::Fs;
 use crate::mle::{eq_table, interpolate};
 use crate::table::{DigitTable, ResidueTable};
 use crate::{Error, Result};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk};
 
 /// The transcript labels of one run of the batching sumcheck. The same gadget binds the partial

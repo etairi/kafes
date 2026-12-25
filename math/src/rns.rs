@@ -25,7 +25,7 @@
 //! pool, and forward transforms take up to [`LANES`] polynomials at a time. The results are exact,
 //! so they depend on neither.
 
-use crate::par::prelude::*;
+use crate::par::loops::*;
 use crate::{
     arith::{add_mod, reduce},
     crt::SmallCrt,
@@ -127,10 +127,33 @@ fn from_lanes<O: AsMut<[f64]>>(buffer: &[f64], n: usize, outs: &mut [O]) {
 }
 
 /// A sum of products in the NTT form.
+#[derive(Clone, Debug)]
 struct Accumulator {
     values: Residues,
     /// The products since the last reduction.
     pending: usize,
+}
+
+/// The buffers of [`Plan::mat_vec_prepared_pieces_many_with`], kept from one call to the next:
+/// many calls then allocate them once, where each call of [`Plan::mat_vec_prepared_pieces_many`]
+/// allocates its own (for four vectors of 128 entries of degree 2048 in two primes, 16 MiB of
+/// transforms). A call takes them at the sizes it needs, and no value depends on what an earlier
+/// call left in them.
+#[derive(Clone, Debug, Default)]
+pub struct Scratch {
+    centered: Vec<i64>,
+    transformed: Vec<f64>,
+    lanes: Vec<f64>,
+    doubles: Vec<f64>,
+    accs: Vec<Accumulator>,
+}
+
+/// `buffer` with at least `len` entries.
+fn at_least<T: Clone + Default>(buffer: &mut Vec<T>, len: usize) -> &mut [T] {
+    if buffer.len() < len {
+        buffer.resize(len, T::default());
+    }
+    &mut buffer[..len]
 }
 
 /// A matrix in the NTT form of its [`Plan`], which holds one residue per selected prime for each
@@ -628,6 +651,23 @@ impl Plan {
         m: &Prepared,
         vectors: usize,
         pieces: impl IntoIterator<Item = Range<usize>>,
+        fill: impl FnMut(usize, Range<usize>, &mut [i64]) -> Result<()>,
+    ) -> Result<Vec<Vec<Vec<u64>>>> {
+        self.mat_vec_prepared_pieces_many_with(&mut Scratch::default(), m, vectors, pieces, fill)
+    }
+
+    /// [`Plan::mat_vec_prepared_pieces_many`] with the buffers of `scratch`, which a caller keeps
+    /// for many calls: the same products. The buffers are not cleared between calls, so `fill`
+    /// writes every value of `out`, as there: the $n$ coefficients of each entry of the piece.
+    ///
+    /// # Errors
+    /// As [`Plan::mat_vec_prepared_pieces`].
+    pub fn mat_vec_prepared_pieces_many_with(
+        &self,
+        scratch: &mut Scratch,
+        m: &Prepared,
+        vectors: usize,
+        pieces: impl IntoIterator<Item = Range<usize>>,
         mut fill: impl FnMut(usize, Range<usize>, &mut [i64]) -> Result<()>,
     ) -> Result<Vec<Vec<Vec<u64>>>> {
         let len = m.rows.first().map_or(0, Vec::len);
@@ -643,14 +683,33 @@ impl Plan {
         let short = primes < self.plans.len();
         let bound = if short { m.norm } else { self.half_q };
         let mut out = vec![vec![vec![0u64; n]; m.rows.len()]; vectors];
-        let mut centered = vec![0i64; NADDS * n];
+        let Scratch {
+            centered,
+            transformed,
+            lanes,
+            doubles,
+            accs,
+        } = scratch;
+        // Every entry that a piece reads, it writes first: the centered values by `fill`, the
+        // transforms of its entries, the lanes and their doubles by `transform_lanes`.
+        let centered = at_least(centered, NADDS * n);
         // Vector v, entry k of a piece, prime p, at ((v NADDS + k) primes + p) n.
-        let mut transformed = vec![0f64; vectors * NADDS * primes * n];
-        let mut lanes_buffer = vec![0f64; LANES * n];
-        let mut doubles_buffer = vec![0f64; LANES * n];
-        let mut accs: Vec<Accumulator> = (0..vectors)
-            .map(|_| self.zero_accumulator(primes))
-            .collect();
+        let transformed = at_least(transformed, vectors * NADDS * primes * n);
+        let lanes_buffer = at_least(lanes, LANES * n);
+        let doubles_buffer = at_least(doubles, LANES * n);
+        // The accumulators start at zero, and every flush leaves them there.
+        accs.truncate(vectors);
+        for acc in accs.iter_mut() {
+            if acc.values.len() == primes && acc.values.iter().all(|v| v.len() == n) {
+                acc.values.iter_mut().for_each(|v| v.fill(0.0));
+                acc.pending = 0;
+            } else {
+                *acc = self.zero_accumulator(primes);
+            }
+        }
+        while accs.len() < vectors {
+            accs.push(self.zero_accumulator(primes));
+        }
         let mut next = 0;
         for piece in pieces {
             let count = piece.len();
@@ -671,9 +730,9 @@ impl Plan {
                         batch,
                         bound,
                         primes,
-                        &mut lanes_buffer,
-                        &mut doubles_buffer,
-                        &mut transformed,
+                        lanes_buffer,
+                        doubles_buffer,
+                        transformed,
                         v * NADDS + batch_index * LANES,
                     );
                 }
@@ -1255,9 +1314,12 @@ mod tests {
     /// count, worst-case entries in the first vector), for a modulus below the primes and two
     /// above them, where the coefficients of a short vector convert without a reduction while
     /// [`Plan::mat_vec_prepared`] reduces them; pieces of 1, [`LANES`] + 1 and [`NADDS`] entries.
+    /// And [`Plan::mat_vec_prepared_pieces_many_with`] with one scratch for every case, of other
+    /// degrees, primes and numbers of vectors than the call before it.
     #[test]
     fn many_vectors_give_the_prepared_products() {
         let mut rng = SplitMix(11);
+        let mut scratch = Scratch::default();
         let centered = |q: u64, x: u64| -> i64 {
             let v = x % q;
             if v > q / 2 {
@@ -1332,6 +1394,28 @@ mod tests {
                             )
                             .unwrap();
                         assert_eq!(got, want, "q {q} n {n} norm {norm:?} pieces of {size}");
+                        for count in [vectors.len(), 2, 1] {
+                            let cover = (0..len).step_by(size).map(|s| s..(s + size).min(len));
+                            let got = plan
+                                .mat_vec_prepared_pieces_many_with(
+                                    &mut scratch,
+                                    prepared,
+                                    count,
+                                    cover,
+                                    |v, piece, out| {
+                                        for (k, entry) in vectors[v][piece].iter().enumerate() {
+                                            for (o, x) in
+                                                out[k * n..(k + 1) * n].iter_mut().zip(entry)
+                                            {
+                                                *o = centered(q, *x);
+                                            }
+                                        }
+                                        Ok(())
+                                    },
+                                )
+                                .unwrap();
+                            assert_eq!(got, want[..count], "with the scratch, {count} vectors");
+                        }
                     }
                 }
             }

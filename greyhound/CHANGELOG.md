@@ -3,6 +3,15 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Parameters, commitments and proofs are those of 0.2.2, byte for byte. It needs kafes-math 0.1.3.
+
+### Changed
+
+- On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
+  `par::loops`).
+
 ## [0.2.2] - 2026-12-24
 
 Parameters, commitments and proofs are those of 0.2.1, byte for byte. It needs kafes-math 0.1.2

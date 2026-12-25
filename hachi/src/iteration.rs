@@ -62,7 +62,7 @@ use crate::tail::{Tail, TailOpening, check_words};
 use crate::{Error, Result};
 use kafes_math::decompose::{digit_bound, digit_range, g_apply, g_inv, g_inv_rows, j_inv};
 use kafes_math::fqk::LazySum;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly, Ring, Sparse};
 use kafes_sampling::ShakePrg;
 use kafes_sampling::gauss::{WideGaussian, bernoulli_exp};

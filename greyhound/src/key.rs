@@ -20,7 +20,7 @@
 use crate::error::Result;
 use crate::params::{N, Params};
 use kafes_math::Poly;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 #[cfg(test)]
 use kafes_sampling::ShakePrg;
 use kafes_sampling::ShakePrgLanes;

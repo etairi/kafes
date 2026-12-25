@@ -56,7 +56,7 @@ use crate::{Error, Result};
 use kafes_math::lanes::{Doubles, IfmaField, IfmaLanes, LaneArith, LaneField};
 use kafes_math::montgomery::{Arith, Montgomery};
 use kafes_math::nodes::{LaneConstants, LaneScratch, NodeScratch, RangeNodes};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk};
 use kafes_simd::{Ifma, Vectorize, VectorizeIfma};
 

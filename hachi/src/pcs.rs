@@ -268,7 +268,7 @@ pub struct SourceParts<'a> {
 /// FNV-1a over the residues of the first `len` ring elements of each chunk, chunk by chunk (in
 /// parallel), then over the chunks' values in order.
 fn message_fingerprint(message: &[Vec<Poly>], len: usize) -> u64 {
-    use kafes_math::par::prelude::*;
+    use kafes_math::par::loops::*;
     const PRIME: u64 = 0x0000_0100_0000_01b3;
     let fnv = |h: u64, w: u64| (h ^ w).wrapping_mul(PRIME);
     message
@@ -962,7 +962,7 @@ impl<const K: usize> HachiPcs<K> {
         layout: &Layout,
         batch_bytes: usize,
     ) -> Result<Vec<Vec<Poly>>> {
-        use kafes_math::par::prelude::*;
+        use kafes_math::par::loops::*;
         let per_chunk = self.ctx.d_over_k() * layout.message_len();
         let chunks = coeffs.len() / per_chunk;
         let batch = (batch_bytes / (per_chunk * core::mem::size_of::<Ext<K>>())).max(1);
@@ -1004,7 +1004,7 @@ impl<const K: usize> HachiPcs<K> {
         let vars = coeffs.len().trailing_zeros() as usize;
         let layout = self.multilinear_ext_layout(vars)?;
         let message = {
-            use kafes_math::par::prelude::*;
+            use kafes_math::par::loops::*;
             coeffs
                 .par_chunks_exact(ctx.d_over_k() * layout.message_len())
                 .map(|chunk| self.pack_ext_chunk(chunk))
@@ -1549,7 +1549,7 @@ impl<const K: usize> HachiPcs<K> {
         len: usize,
         range: core::ops::Range<usize>,
     ) -> Result<Vec<Poly>> {
-        use kafes_math::par::prelude::*;
+        use kafes_math::par::loops::*;
         let ring = &self.ctx.ring;
         range
             .into_par_iter()

@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use crate::pcs::{Commitment, DOMAIN_COMMIT_BLINDERS, DOMAIN_COMMIT_RANDOMNESS, JindoPcs, Opening};
 use crate::rns::Poly;
 use crate::zp::Fp;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_sampling::ShakePrg;
 use kafes_sampling::uniform::boxed;
 use num_bigint::BigUint;

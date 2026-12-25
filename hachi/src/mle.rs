@@ -7,7 +7,7 @@
 
 use kafes_math::fqk::LazySum;
 use kafes_math::montgomery::{Arith, Montgomery};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly};
 
 /// Montgomery's form for the products of a table's entries by one constant, where the modulus

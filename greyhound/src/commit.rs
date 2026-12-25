@@ -16,7 +16,7 @@ use crate::encode::{pack, packed_len, unpack};
 use crate::error::{Error, Result};
 use crate::params::{N, Params};
 use crate::pcs::{ProverKey, PublicParams};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Poly, Ring, rns::NADDS};
 
 /// Columns committed together by one sequential product (they share the reads of $A$).

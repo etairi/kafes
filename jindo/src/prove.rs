@@ -12,7 +12,7 @@ use crate::rej;
 use crate::rns::{Eval, Prepared, Ring};
 use crate::zp::Fp;
 use core::convert::Infallible;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_sampling::{ShakePrg, ShakePrgLanes};
 use num_bigint::BigUint;
 use rand::{CryptoRng, Rng, TryRng};

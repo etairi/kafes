@@ -3,6 +3,16 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Commitments, proofs, values and their encodings are those of 0.1.1, byte for byte. It needs
+kafes-math 0.1.3.
+
+### Changed
+
+- On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
+  `par::loops`).
+
 ## [0.1.1] - 2026-12-25
 
 Commitments, proofs, values and their encodings are those of 0.1.0, byte for byte, for the same

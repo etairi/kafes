@@ -80,7 +80,7 @@ use crate::key;
 pub use crate::params::{CORE_SVP, block_size};
 use crate::params::{N, NORM_MARGIN, Security, bit_length, sis_secure};
 use crate::relation::{Constraint, Layout, Relation, Term, flatten, norm_sq_of, scaled};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly, Prepared, Ring, rns::NADDS};
 use kafes_sampling::ShakePrg;
 use kafes_transcript::Transcript;
