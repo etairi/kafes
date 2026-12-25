@@ -18,7 +18,7 @@ on one thread (`RAYON_NUM_THREADS=1`) of each of five machines:
 
 | | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
 |---|---|---|---|---|---|
-| processor | AMD EPYC Milan (`lscpu`: AMD EPYC-Milan Processor), a virtual machine with 128 vCPUs | Intel Xeon Platinum 8481C, Google Cloud `c3-standard-8` | AMD EPYC 9B14, Google Cloud `c3d-standard-8` | Google Axion, Google Cloud `c4a-standard-8` | Ampere Altra, Google Cloud `t2a-standard-8` |
+| processor | AMD EPYC Milan (`lscpu`: AMD EPYC-Milan Processor), a virtual machine with 128 vCPUs | Intel Xeon Platinum 8481C, a virtual machine with 8 vCPUs | AMD EPYC 9B14, a virtual machine with 8 vCPUs | Arm Neoverse V2 (CPU part 0xd4f), a virtual machine with 8 vCPUs | Ampere Altra, Neoverse N1 (CPU part 0xd0c), a virtual machine with 8 vCPUs |
 | instructions | AVX2, FMA | AVX-512 with IFMA | AVX-512 with IFMA | NEON, SHA3, SVE2 | NEON |
 | system | Linux 7.0 | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) |
 | compiler | rustc 1.100.0 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 |
@@ -28,12 +28,12 @@ On x86-64 the build is for x86-64-v3 (`.cargo/config.toml`), the release profile
 codegen unit), and on AArch64 for the target's baseline. A value is the median of criterion's 10
 samples (its estimate in `estimates.json`). The polynomials and points are uniform from a fixed
 seed, the context and the seeds are fixed bytes, and Greyhound's matrices come from 32 zero bytes.
-The openings of the Sapphire Rapids and the Genoa were measured again, on new instances of the same
-types, once the lanes of IFMA were aligned to cache lines (before, their buffers' alignment followed
-the heap, and the samples of one opening spread over 27%), and their other rows are from the first
-instances: two instances of one type can differ by a few percent (version 0.2.0's openings took 0.5
-to 6% longer on the second Genoa than on the first, and within 1.5% of the first on the second
-Sapphire Rapids).
+The openings of the Sapphire Rapids and the Genoa were measured again, on new virtual machines with
+the same processors and vCPUs, once the lanes of IFMA were aligned to cache lines (before, their
+buffers' alignment followed the heap, and the samples of one opening spread over 27%), and their
+other rows are from the first machines: two such machines can differ by a few percent (version
+0.2.0's openings took 0.5 to 6% longer on the second Genoa than on the first, and within 1.5% of the
+first on the second Sapphire Rapids).
 
 The sumcheck's rounds over the pairs of a row run several pairs at a time (`kafes_math::lanes`):
 with AVX-512 IFMA on the Sapphire Rapids and the Genoa, which admits every modulus here, in doubles
@@ -191,9 +191,8 @@ unchanged.
 
 ## Threads
 
-On a Genoa with 16 vCPUs (Google Cloud `c3d-standard-16`, AMD EPYC 9B14, 8 cores with two threads
-each), the profiling driver at 20 variables, the second of two runs, with `RAYON_NUM_THREADS`
-threads:
+On a Genoa with 16 vCPUs (AMD EPYC 9B14, 8 cores with two threads each), the profiling driver at
+20 variables, the second of two runs, with `RAYON_NUM_THREADS` threads:
 
 | 2<sup>20</sup> coefficients | 1 thread | 2 threads | 4 threads | 8 threads | 16 threads |
 |---|---|---|---|---|---|
