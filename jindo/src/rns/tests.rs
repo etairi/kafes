@@ -800,7 +800,7 @@ proptest! {
 fn split_sums_are_the_sums_of_products_for_every_kernel() {
     let mut rng = ChaCha20Rng::seed_from_u64(31);
     let top = (1u64 << SPLIT_BITS) - 1;
-    for d in [1usize, 7, 64, 512] {
+    for d in [1usize, 7, 16, 23, 64, 512] {
         for count in [1usize, 2, 69, SPLIT_TERMS] {
             for round in 0..3 {
                 let entry = |rng: &mut ChaCha20Rng| -> Vec<u64> {
@@ -851,7 +851,7 @@ fn ifma_sums_are_the_sums_of_products() {
     let mut rng = ChaCha20Rng::seed_from_u64(33);
     let top = (1u64 << IFMA_BITS) - 1;
     let mut ran = false;
-    for d in [8usize, 64, 512] {
+    for d in [8usize, 32, 40, 64, 512] {
         for count in [1usize, 2, 69, IFMA_TERMS] {
             for round in 0..3 {
                 let entry = |rng: &mut ChaCha20Rng| -> Vec<u64> {

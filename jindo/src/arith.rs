@@ -64,6 +64,87 @@ pub(crate) fn sparse_acc_wide(acc: &mut [i128], terms: &[(usize, i8)], a: &[i64]
     }
 }
 
+/// $\sum_k c_k a_k$ in $\mathcal R$ for sparse ternary $c_k$ given by their terms and integer
+/// vectors $a_k$ below $2^{63}$ in absolute value: [`sparse_acc_wide`] over $k$, computed as two
+/// sums of words. Each value is split as $x = 2^{32} h + l$ with $h = \lfloor x/2^{32} \rfloor$
+/// and $l \in [0, 2^{32})$, and the shifts $X^s a$ read the extended vector $e$ of length $2d$,
+/// $e_u = -a_u$ for $u < d$ and $e_u = a_{u-d}$ above, at $e_{t - s + d}$ for coefficient $t$
+/// ($X^d = -1$), so that a block of coefficients reads a block of $e$. The sums of $h$ and of $l$
+/// over $T$ terms stay below $2^{31} T$ and $2^{32} T$, words for $T \le 2^{30}$ (else the sums
+/// are taken in `i128`), and the result is $2^{32} \sum h + \sum l$. The loops run in
+/// [`kafes_simd::vectorize`].
+pub(crate) fn sparse_combine(c: &[Vec<(usize, i8)>], a: &[&[i64]]) -> Vec<i128> {
+    let d = a.first().map_or(0, |x| x.len());
+    let terms: usize = c.iter().map(Vec::len).sum();
+    if terms > 1 << 30 || !d.is_multiple_of(SPARSE_BLOCK) {
+        let mut acc = vec![0i128; d];
+        for (ck, ak) in c.iter().zip(a) {
+            sparse_acc_wide(&mut acc, ck, ak);
+        }
+        return acc;
+    }
+    kafes_simd::vectorize(SparseCombine { c, a, d })
+}
+
+/// The coefficients of a block of [`sparse_combine`], whose two sums stay in registers.
+const SPARSE_BLOCK: usize = 16;
+
+/// The loops of [`sparse_combine`] as a computation of [`kafes_simd::vectorize`].
+struct SparseCombine<'a> {
+    c: &'a [Vec<(usize, i8)>],
+    a: &'a [&'a [i64]],
+    d: usize,
+}
+
+impl kafes_simd::Vectorize for SparseCombine<'_> {
+    type Output = Vec<i128>;
+
+    #[inline(always)]
+    fn run(self) -> Vec<i128> {
+        const B: usize = SPARSE_BLOCK;
+        let d = self.d;
+        let (mut high, mut low) = (vec![0i64; d], vec![0i64; d]);
+        let (mut eh, mut el) = (vec![0i64; 2 * d], vec![0i64; 2 * d]);
+        for (ck, ak) in self.c.iter().zip(self.a) {
+            for u in 0..d {
+                let (x, y) = (-ak[u], ak[u]);
+                eh[u] = x >> 32;
+                el[u] = x & 0xffff_ffff;
+                eh[d + u] = y >> 32;
+                el[d + u] = y & 0xffff_ffff;
+            }
+            for t0 in (0..d).step_by(B) {
+                let mut h = [0i64; B];
+                let mut l = [0i64; B];
+                for &(s, sign) in ck {
+                    let at = t0 + d - s;
+                    let (xh, xl) = (&eh[at..at + B], &el[at..at + B]);
+                    if sign > 0 {
+                        for i in 0..B {
+                            h[i] += xh[i];
+                            l[i] += xl[i];
+                        }
+                    } else {
+                        for i in 0..B {
+                            h[i] -= xh[i];
+                            l[i] -= xl[i];
+                        }
+                    }
+                }
+                for i in 0..B {
+                    high[t0 + i] += h[i];
+                    low[t0 + i] += l[i];
+                }
+            }
+        }
+        let mut out = vec![0i128; d];
+        for t in 0..d {
+            out[t] = (i128::from(high[t]) << 32) + i128::from(low[t]);
+        }
+        out
+    }
+}
+
 /// [`sparse_acc_wide`] on `i128` vectors: additions and subtractions, no products. A reference
 /// of the tests, as `sparse_acc_i64`.
 #[cfg(test)]
@@ -108,6 +189,53 @@ pub(crate) fn digits_acc(acc: &mut [i128], digits: &[u64], gamma: usize, a: &[i6
         }
         for (o, x) in low.iter_mut().zip(&a[d - shift..]) {
             *o -= delta * i128::from(*x);
+        }
+    }
+}
+
+/// [`digits_acc`] for integers `a` of `i128`, in arithmetic modulo $2^{128}$: the exact result
+/// wherever every partial sum stays within `i128`, as on line 9 of the verifier when its bound
+/// allows (`crate::verify`), and no panic elsewhere.
+pub(crate) fn digits_acc_wrapping(acc: &mut [i128], digits: &[u64], gamma: usize, a: &[i128]) {
+    let d = a.len();
+    debug_assert_eq!(acc.len(), d);
+    for (t, &delta) in digits.iter().enumerate() {
+        if delta == 0 {
+            continue;
+        }
+        let delta = i128::from(delta);
+        let shift = gamma * t;
+        let (low, high) = acc.split_at_mut(shift);
+        for (o, x) in high.iter_mut().zip(&a[..d - shift]) {
+            *o = o.wrapping_add(delta.wrapping_mul(*x));
+        }
+        for (o, x) in low.iter_mut().zip(&a[d - shift..]) {
+            *o = o.wrapping_sub(delta.wrapping_mul(*x));
+        }
+    }
+}
+
+/// $\mathrm{acc} \leftarrow \mathrm{acc} + c\,a$ for a sparse ternary $c$ given by its terms and
+/// integers `a` of `i128`, in arithmetic modulo $2^{128}$, as [`digits_acc_wrapping`].
+pub(crate) fn sparse_acc_wrapping(acc: &mut [i128], terms: &[(usize, i8)], a: &[i128]) {
+    let d = a.len();
+    debug_assert_eq!(acc.len(), d);
+    for &(t, s) in terms {
+        let (low, high) = acc.split_at_mut(t);
+        if s > 0 {
+            for (o, x) in high.iter_mut().zip(&a[..d - t]) {
+                *o = o.wrapping_add(*x);
+            }
+            for (o, x) in low.iter_mut().zip(&a[d - t..]) {
+                *o = o.wrapping_sub(*x);
+            }
+        } else {
+            for (o, x) in high.iter_mut().zip(&a[..d - t]) {
+                *o = o.wrapping_sub(*x);
+            }
+            for (o, x) in low.iter_mut().zip(&a[d - t..]) {
+                *o = o.wrapping_add(*x);
+            }
         }
     }
 }
@@ -250,6 +378,78 @@ mod tests {
             }
         }
         c
+    }
+
+    /// `sparse_combine` against `sparse_acc_wide` over the challenges, at entries up to
+    /// $\pm(2^{63} - 1)$, with repeated exponents, for degrees that take the blocks and one that
+    /// does not, and the wrapping products of line 9 against `digits_acc` and `sparse_acc_i128`.
+    #[test]
+    fn sparse_combinations_match_the_sums() {
+        let mut rng = ChaCha20Rng::seed_from_u64(7);
+        for d in [8usize, 64, 512, 1024] {
+            for n in [1usize, 3, 8] {
+                for round in 0..4 {
+                    let entry = |rng: &mut ChaCha20Rng| -> Vec<i64> {
+                        (0..d)
+                            .map(|_| match round {
+                                0 => i64::MAX,
+                                1 => -i64::MAX,
+                                2 => {
+                                    (rng.next_u64() >> 1) as i64
+                                        * if rng.next_u64() & 1 == 0 { 1 } else { -1 }
+                                }
+                                _ => (rng.next_u64() % 7) as i64 - 3,
+                            })
+                            .collect()
+                    };
+                    let a: Vec<Vec<i64>> = (0..n).map(|_| entry(&mut rng)).collect();
+                    let c: Vec<Vec<(usize, i8)>> = (0..n)
+                        .map(|_| {
+                            (0..40)
+                                .map(|i| {
+                                    let t = if i % 9 == 0 {
+                                        0
+                                    } else {
+                                        rng.next_u64() as usize % d
+                                    };
+                                    (t, if rng.next_u64() & 1 == 0 { 1 } else { -1 })
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    let mut expected = vec![0i128; d];
+                    for (ck, ak) in c.iter().zip(&a) {
+                        sparse_acc_wide(&mut expected, ck, ak);
+                    }
+                    let refs: Vec<&[i64]> = a.iter().map(Vec::as_slice).collect();
+                    assert_eq!(
+                        sparse_combine(&c, &refs),
+                        expected,
+                        "d {d}, {n}, round {round}"
+                    );
+                    let wide: Vec<Vec<i128>> = a
+                        .iter()
+                        .map(|x| x.iter().map(|y| i128::from(*y)).collect())
+                        .collect();
+                    let mut wrapped = vec![0i128; d];
+                    for (ck, ak) in c.iter().zip(&wide) {
+                        sparse_acc_wrapping(&mut wrapped, ck, ak);
+                    }
+                    assert_eq!(wrapped, expected);
+                    for gamma in [1usize, 8] {
+                        let digits: Vec<u64> =
+                            (0..d / gamma).map(|_| rng.next_u64() >> 32).collect();
+                        let small: Vec<i64> = a[0].iter().map(|x| x >> 33).collect();
+                        let mut expected = vec![0i128; d];
+                        digits_acc(&mut expected, &digits, gamma, &small);
+                        let small: Vec<i128> = small.iter().map(|x| i128::from(*x)).collect();
+                        let mut wrapped = vec![0i128; d];
+                        digits_acc_wrapping(&mut wrapped, &digits, gamma, &small);
+                        assert_eq!(wrapped, expected);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

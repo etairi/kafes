@@ -318,6 +318,11 @@ impl kafes_simd::Vectorize for SplitSums<'_, '_> {
         low.fill(0);
         middle.fill(0);
         high.fill(0);
+        if cfg!(target_arch = "aarch64") {
+            // NEON's widening products, where the compiler leaves the loop scalar.
+            kafes_simd::half_products_acc_pairs(self.pairs, low, middle, high);
+            return;
+        }
         for (x, y) in self.pairs {
             let n = low.len().min(x.len()).min(y.len());
             let (low, middle, high) = (&mut low[..n], &mut middle[..n], &mut high[..n]);
@@ -827,12 +832,75 @@ impl Ring {
         })
     }
 
+    /// The transforms of the element of non-negative coefficients `a` (the encodings of
+    /// [`crate::celpc`]): [`Ring::from_u64`] then [`Ring::ntt_owned`], the coefficients copied as
+    /// they are where they lie below the prime, and the transforms in place.
+    ///
+    /// # Errors
+    /// [`Error::Shape`] unless there are $d$ coefficients.
+    pub(crate) fn ntt_u64(&self, a: &[u64]) -> Result<Eval> {
+        self.check_len(a.len())?;
+        let d = self.d;
+        let largest = a.iter().fold(0, |m, x| m.max(*x));
+        let mut data = vec![0u64; self.primes.len() * d];
+        for (prime, out) in self.primes.iter().zip(data.chunks_exact_mut(d)) {
+            if largest < prime.p {
+                out.copy_from_slice(a);
+            } else {
+                for (o, x) in out.iter_mut().zip(a) {
+                    *o = prime.reduce_u64(*x);
+                }
+            }
+            prime.ntt.forward(out);
+        }
+        Ok(Eval { data })
+    }
+
+    /// [`Ring::leading`] of an element given whole: the element itself where `count` is the
+    /// number of primes, its storage kept without a copy.
+    ///
+    /// # Panics
+    /// As [`Ring::leading`].
+    pub(crate) fn leading_owned(&self, a: Eval, count: usize) -> Eval {
+        if count == self.primes.len() {
+            self.check(&[&a.data]);
+            a
+        } else {
+            self.leading(&a, count)
+        }
+    }
+
+    /// The evaluations of $a$ modulo the first `count` primes of this ring: an element of the ring
+    /// of those primes, whose transforms are the same. The residues are copied into an element of
+    /// their own size, so that $a$'s storage is freed whole (a smaller allocation in place of the
+    /// larger one would leave the heap the rest of it, a hole a kept element of each size).
+    ///
+    /// # Panics
+    /// Unless $a$ is an element of this ring and `count` is at most its number of primes.
+    pub(crate) fn leading(&self, a: &Eval, count: usize) -> Eval {
+        self.check(&[&a.data]);
+        assert!(count <= self.primes.len(), "at most L primes");
+        Eval {
+            data: a.data[..count * self.d].to_vec(),
+        }
+    }
+
     /// The element of signed coefficients of two words.
     ///
     /// # Errors
     /// [`Error::Shape`] unless there are $d$ coefficients.
     pub(crate) fn from_i128(&self, a: &[i128]) -> Result<Poly> {
         self.check_len(a.len())?;
+        // Coefficients that fit a word take the reductions of words.
+        let mut small = vec![0i64; a.len()];
+        let mut fit = true;
+        for (s, x) in small.iter_mut().zip(a) {
+            fit &= i64::try_from(*x).is_ok();
+            *s = *x as i64;
+        }
+        if fit {
+            return self.from_i64(&small);
+        }
         Ok(Poly {
             data: self.build(|prime, t| prime.reduce_i128(a[t])),
         })
@@ -1158,6 +1226,29 @@ impl Ring {
     /// # Panics
     /// Unless the entries are elements of this ring.
     pub(crate) fn mat_vec_sum(&self, terms: &[(&PreparedMatrix, &[Poly])]) -> Result<Vec<Poly>> {
+        let evals: Vec<Vec<Eval>> = terms
+            .iter()
+            .map(|(_, v)| v.iter().map(|x| self.ntt(x)).collect())
+            .collect();
+        let with: Vec<(&PreparedMatrix, &[Eval])> = terms
+            .iter()
+            .zip(&evals)
+            .map(|((m, _), e)| (*m, e.as_slice()))
+            .collect();
+        self.mat_vec_sum_evals(&with)
+    }
+
+    /// [`Ring::mat_vec_sum`] for vectors given by their transforms.
+    ///
+    /// # Errors
+    /// As [`Ring::mat_vec_sum`].
+    ///
+    /// # Panics
+    /// Unless the entries are elements of this ring.
+    pub(crate) fn mat_vec_sum_evals(
+        &self,
+        terms: &[(&PreparedMatrix, &[Eval])],
+    ) -> Result<Vec<Poly>> {
         let rows = terms.first().map_or(0, |(m, _)| m.rows);
         for (m, v) in terms {
             if v.len() != m.cols {
@@ -1173,11 +1264,10 @@ impl Ring {
                     rows, m.rows
                 )));
             }
+            for x in v.iter() {
+                self.check(&[&x.data]);
+            }
         }
-        let evals: Vec<Vec<Eval>> = terms
-            .iter()
-            .map(|(_, v)| v.iter().map(|x| self.ntt(x)).collect())
-            .collect();
         let d = self.d;
         let mut acc = Scratch::new(d);
         let mut out = Vec::with_capacity(rows);
@@ -1188,11 +1278,10 @@ impl Ring {
                 let span = l * d..(l + 1) * d;
                 let pairs: Vec<(&[u64], &[u64])> = terms
                     .iter()
-                    .zip(&evals)
-                    .flat_map(|((m, _), v)| {
+                    .flat_map(|(m, v)| {
                         m.entries[i * m.cols..(i + 1) * m.cols]
                             .iter()
-                            .zip(v)
+                            .zip(v.iter())
                             .map(|(a, x)| (&a.data[span.clone()], &x.data[span.clone()]))
                     })
                     .collect();

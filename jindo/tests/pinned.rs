@@ -1,15 +1,16 @@
 //! Pinned bytes: the SHA-256 of the commitments, the values and the proof of a batch at fixed
 //! inputs and seeded random sources, for toy sets of fields of 128 to 1024 bits (2 to 16 limbs,
-//! $k$ = 4 to 32) and for the presets that the benchmarks measure. They were recorded with
-//! kafes-jindo 0.1.0, before the arithmetic was optimized, and an optimized path must not change
-//! a byte. Like `outputs_are_pinned` in `tests/pcs.rs`, these are regression values of this
+//! $k$ = 4 to 32), for the presets that the benchmarks measure, and for the parameters of the
+//! reference implementation that `docs/performance.md` compares ($d = 1024$, primes below
+//! $2^{51}$). They were recorded with kafes-jindo 0.1.0, before the arithmetic was optimized, and
+//! an optimized path must not change a byte. Like `outputs_are_pinned` in `tests/pcs.rs`, these are regression values of this
 //! implementation, not independent known answers. The digests do not depend on the number of
 //! threads or on the feature `parallel`, and the tests run both ways.
 
 mod common;
 
 use common::{CONTEXT, FIELD_128, FIELD_128_SMALL_B, FIELD_256, Honest, Toy, elements};
-use kafes_jindo::{JindoParams, JindoPcs, PresetField, Security};
+use kafes_jindo::{Choices, JindoParams, JindoPcs, PresetField, Security};
 use sha2::{Digest, Sha256};
 
 /// SHA-256 of the commitments' bytes, the values' bytes and the proof's bytes, in hexadecimal.
@@ -251,6 +252,99 @@ fn presets_of_20_variables_are_pinned() {
             )
         })
         .collect();
+    let wrong = mismatches(&digests);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The parameters of the reference implementation (ringo-snark 3067427, `NewParameters(2^vars,
+/// 1)`) as explicit values, as `docs/performance.md` compares them: $d = 1024$, its split, rows and
+/// columns as $m_0, m_1, n_0$, its ranks, rounding divisors and mask width, weight 35 and $\ln M =
+/// 0.183$, with primes of $q$ and $q_o$ of the reference's sizes or, where this crate's relations
+/// need more, the fewest bits more.
+fn reference(vars: usize) -> Choices {
+    let b = 3611623616;
+    let (m0, m1, n0, log_bt, q, q_o, sigma): (usize, usize, usize, u32, [u64; 2], [u64; 2], u64) =
+        match vars {
+            16 => (
+                8,
+                16,
+                4,
+                41,
+                [1125899906826241, 1125899906820097],
+                [4398046504961, 4398046486529],
+                24848518976998016,
+            ),
+            20 => (
+                16,
+                64,
+                8,
+                40,
+                [2251799813640193, 2251799813632001],
+                [17592186028033, 17592185997313],
+                120098318869921632,
+            ),
+            _ => panic!("no reference parameters for {vars} variables"),
+        };
+    Choices {
+        b,
+        k: 8,
+        d: 1024,
+        m0,
+        m1,
+        n0,
+        mu: 4,
+        kappa: 3,
+        nu: 4,
+        q: q.to_vec(),
+        q_o: q_o.to_vec(),
+        log_bt,
+        log_bu: 49,
+        chi: b,
+        weight: 35,
+        sigma,
+        log_m: (183, 1000),
+        attempts: 128,
+        batch: 1,
+    }
+}
+
+/// A proof at the reference's parameters, pinned as the presets are.
+fn reference_digest(vars: usize, tag: u8) -> String {
+    let pcs = JindoPcs::new(JindoParams::new(reference(vars)).unwrap(), &[0; 32]).unwrap();
+    let f = pcs.field().clone();
+    let coeffs = elements(&f, tag, 0, pcs.params().len());
+    let point = elements(&f, tag, 1, vars);
+    let h = Honest::with(pcs, vec![coeffs], point, tag);
+    assert_eq!(
+        h.pcs
+            .verify(&h.commitments, &h.point, &h.values, &h.proof, &CONTEXT),
+        Ok(()),
+        "reference, {vars}"
+    );
+    digest(&h)
+}
+
+/// The reference's parameters at $2^{16}$ coefficients: $d = 1024$ and primes of 42 to 50 bits.
+#[test]
+fn reference_parameters_of_16_variables_are_pinned() {
+    let digests = [(
+        "reference, 16".to_string(),
+        reference_digest(16, 220),
+        "41a2c16681fe1d8f8872cb4ee9ea7c2425e1ed045502c4a2d3132d8d5e08434e",
+    )];
+    let wrong = mismatches(&digests);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The reference's parameters at $2^{20}$ coefficients.
+#[test]
+#[ignore = "the reference's parameters at 2^20 coefficients"]
+fn reference_parameters_of_20_variables_are_pinned() {
+    let digests = [(
+        "reference, 20".to_string(),
+        reference_digest(20, 221),
+        "22ae35efc14037de1cae4bf242cb515d766b3b4e730413ebfda6ae28e1109fa4",
+    )];
     let wrong = mismatches(&digests);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

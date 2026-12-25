@@ -26,33 +26,38 @@ pub(crate) fn packed_len(count: usize, bound: u128) -> usize {
 /// their bounds.
 pub(crate) fn pack<'a>(values: impl IntoIterator<Item = &'a i128>, bound: u128) -> Vec<u8> {
     let w = width(bound);
-    let mut out = Vec::new();
-    // The byte being filled, and how many of its bits are set.
-    let mut acc: u8 = 0;
+    let values = values.into_iter();
+    let mut out = Vec::with_capacity((values.size_hint().0 * w as usize).div_ceil(8));
+    // The bits not yet written, least significant first: fewer than 64 between values, so that
+    // a value of at most 127 bits fits after them, or straddles the 128 bits by at most 63.
+    let mut acc: u128 = 0;
     let mut filled: u32 = 0;
     for &x in values {
         assert!(
             x.unsigned_abs() <= bound,
             "a packed value lies within its bound"
         );
-        let mut v = (x + bound as i128) as u128;
-        let mut rest = w;
-        while rest > 0 {
-            let take = rest.min(8 - filled);
-            acc |= ((v & ((1u128 << take) - 1)) as u8) << filled;
-            filled += take;
-            v >>= take;
-            rest -= take;
-            if filled == 8 {
-                out.push(acc);
-                acc = 0;
-                filled = 0;
-            }
+        if w == 0 {
+            continue;
+        }
+        let v = (x + bound as i128) as u128;
+        acc |= v << filled;
+        if filled + w > 128 {
+            // The low 128 - filled bits of v are in acc: write 64 bits, and the rest of v follows
+            // the 64 bits left.
+            out.extend_from_slice(&(acc as u64).to_le_bytes());
+            acc = (acc >> 64) | ((v >> (128 - filled)) << 64);
+            filled = filled + w - 64;
+        } else {
+            filled += w;
+        }
+        while filled >= 64 {
+            out.extend_from_slice(&(acc as u64).to_le_bytes());
+            acc >>= 64;
+            filled -= 64;
         }
     }
-    if filled > 0 {
-        out.push(acc);
-    }
+    out.extend_from_slice(&acc.to_le_bytes()[..filled.div_ceil(8) as usize]);
     out
 }
 
@@ -129,6 +134,60 @@ mod tests {
     //! the bound, of padding and of short or long inputs, by proptest on any values and bytes.
     use super::*;
     use proptest::prelude::*;
+
+    /// The packing bit by bit, the definition that `pack` computes 64 bits at a time.
+    fn pack_bitwise(values: &[i128], bound: u128) -> Vec<u8> {
+        let w = width(bound);
+        let mut bits = Vec::new();
+        for &x in values {
+            let v = (x + bound as i128) as u128;
+            bits.extend((0..w).map(|i| (v >> i) & 1 == 1));
+        }
+        bits.chunks(8)
+            .map(|c| {
+                c.iter()
+                    .enumerate()
+                    .fold(0u8, |b, (i, s)| b | (u8::from(*s) << i))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pack_is_the_bitwise_packing_at_every_width() {
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for w in 0..=127u32 {
+            let bound = if w <= 1 { 0 } else { (1u128 << (w - 1)) - 1 };
+            assert_eq!(width(bound), if bound == 0 { 0 } else { w });
+            for count in [0usize, 1, 2, 3, 7, 8, 9, 63, 64, 65, 130] {
+                let values: Vec<i128> = (0..count)
+                    .map(|i| {
+                        let r = (u128::from(next()) << 64) | u128::from(next());
+                        let v = if bound == 0 {
+                            0
+                        } else {
+                            (r % (2 * bound + 1)) as i128
+                        };
+                        match i % 4 {
+                            0 => -(bound as i128),
+                            1 => bound as i128,
+                            _ => v - bound as i128,
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    pack(&values, bound),
+                    pack_bitwise(&values, bound),
+                    "w {w}, {count}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn widths() {

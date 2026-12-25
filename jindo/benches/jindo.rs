@@ -15,7 +15,10 @@
 //!
 //! `level` is 100 or 128 bits and `field` names the field of the set: `p128k4` is $b^4 + 1$ with
 //! $b = 2^{32} - 80$ (128 bits) at 100 bits, and `p255k8` is $b^8 + 1$ with $b = 3611623616$ (255
-//! bits) at 128 bits. The polynomials and points are uniform from a fixed seed, and the matrices
+//! bits) at 128 bits. `level` `ref` is the parameter set of the reference implementation
+//! (ringo-snark 3067427, `NewParameters(2^vars, 1)`) as explicit values ([`reference`]), with the
+//! field `p255k8`, whose times `docs/performance.md` compares with the reference's own. The
+//! polynomials and points are uniform from a fixed seed, and the matrices
 //! come from 32 zero bytes. The random source of commitments and of `prove` is ChaCha20 from a
 //! fixed seed, which runs on from one iteration to the next, so that the number of attempts of a
 //! proof varies as in use, and a sample's time with it. `prove-1` and `prove-2` start ChaCha20
@@ -26,7 +29,7 @@
 //! default, or `RAYON_NUM_THREADS`.
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use kafes_jindo::{Fp, JindoParams, JindoPcs, PresetField, Security, Zp};
+use kafes_jindo::{Choices, Fp, JindoParams, JindoPcs, PresetField, Security, Zp};
 use kafes_sampling::ShakePrg;
 use rand::SeedableRng;
 use rand_chacha::ChaCha20Rng;
@@ -43,13 +46,81 @@ fn uniform(field: &Zp, count: usize, index: u64) -> Vec<Fp> {
         .collect()
 }
 
-fn case(c: &mut Criterion, level: Security, field: PresetField, name: &str) {
+/// The parameter set of the reference implementation (ringo-snark 3067427) for $2^{\mathrm{vars}}$
+/// coefficients and one polynomial, as explicit values: $d = 1024$, its split, rows and columns as
+/// $m_0, m_1, n_0$, its ranks $\mu = 4$, $\kappa = 3$, $\nu = 4$, its rounding divisors and mask
+/// width, its weight 35 and $\ln M = 0.183$ ($M = 1.2008$, the reference's 1.2), and primes of $q$
+/// and $q_o$ of the reference's sizes or, where this crate's relations need more, the fewest bits
+/// more (`docs/performance.md`).
+fn reference(vars: usize) -> Choices {
+    let b = 3611623616;
+    let (m0, m1, n0, log_bt, q, q_o, sigma): (usize, usize, usize, u32, [u64; 2], [u64; 2], u64) =
+        match vars {
+            16 => (
+                8,
+                16,
+                4,
+                41,
+                [1125899906826241, 1125899906820097],
+                [4398046504961, 4398046486529],
+                24848518976998016,
+            ),
+            18 => (
+                16,
+                32,
+                4,
+                41,
+                [1125899906826241, 1125899906820097],
+                [4398046504961, 4398046486529],
+                63643261650370416,
+            ),
+            20 => (
+                16,
+                64,
+                8,
+                40,
+                [2251799813640193, 2251799813632001],
+                [17592186028033, 17592185997313],
+                120098318869921632,
+            ),
+            _ => panic!("no reference parameters for {vars} variables"),
+        };
+    Choices {
+        b,
+        k: 8,
+        d: 1024,
+        m0,
+        m1,
+        n0,
+        mu: 4,
+        kappa: 3,
+        nu: 4,
+        q: q.to_vec(),
+        q_o: q_o.to_vec(),
+        log_bt,
+        log_bu: 49,
+        chi: b,
+        weight: 35,
+        sigma,
+        log_m: (183, 1000),
+        attempts: 128,
+        batch: 1,
+    }
+}
+
+fn case(c: &mut Criterion, level: Option<Security>, field: PresetField, name: &str) {
     let mut group = c.benchmark_group("jindo");
     group.sample_size(10);
     group.measurement_time(Duration::from_secs(20));
-    let lambda = level.lambda();
+    let lambda = level.map_or("ref".to_string(), |l| l.lambda().to_string());
+    let label = level.map_or("the reference's parameters".to_string(), |l| {
+        format!("{} bits", l.lambda())
+    });
     for vars in VARS {
-        let params = JindoParams::preset(field, vars, level).unwrap();
+        let params = match level {
+            Some(level) => JindoParams::preset(field, vars, level).unwrap(),
+            None => JindoParams::new(reference(vars)).unwrap(),
+        };
         let pcs = JindoPcs::new(params, &[0; 32]).unwrap();
         let f = pcs.field().clone();
         let coeffs = uniform(&f, 1 << vars, vars as u64);
@@ -85,7 +156,7 @@ fn case(c: &mut Criterion, level: Security, field: PresetField, name: &str) {
         let p = pcs.params();
         let ch = p.choices();
         eprintln!(
-            "{lambda} bits, {name}, {vars} variables: d {} m0 {} m1 {} n0 {} mu {} kappa {} nu {} \
+            "{label}, {name}, {vars} variables: d {} m0 {} m1 {} n0 {} mu {} kappa {} nu {} \
              q of {} bits, q_o of {} bits, w {}, sigma 2^{:.1}, knowledge error 2^-{} at most, \
              commitment {} B, proof {} B, attempts of 8 proofs {:?} (mean {:.2}), seeds of one \
              and two attempts {:?}",
@@ -141,8 +212,9 @@ fn jindo(c: &mut Criterion) {
         "vector instructions of kafes-math's transforms in this process: {}",
         kafes_math::fma::vector_instructions()
     );
-    case(c, Security::bits100(), PresetField::P128K4, "p128k4");
-    case(c, Security::bits128(), PresetField::P255K8, "p255k8");
+    case(c, Some(Security::bits100()), PresetField::P128K4, "p128k4");
+    case(c, Some(Security::bits128()), PresetField::P255K8, "p255k8");
+    case(c, None, PresetField::P255K8, "p255k8");
 }
 
 criterion_group!(benches, jindo);

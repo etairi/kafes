@@ -100,9 +100,9 @@ let pcs = JindoPcs::new(params, &[0u8; 32])?;
   ([docs/encodings.md](https://github.com/etairi/kafes/blob/main/jindo/docs/encodings.md)).
 - The feature `parallel`, on by default: Rayon's threads. Without it everything runs on the
   calling thread, with the same results.
-- Vector instructions chosen at run time (kafes-simd): the transforms and the sums of products of
-  the rings run with AVX2 or AVX-512 where the processor has them, and the masks' streams are
-  squeezed eight at a time, with the same results
+- Vector instructions chosen at run time (kafes-simd): the rings' transforms run on doubles with
+  AVX2, AVX-512 or NEON, or with AVX-512 IFMA, their sums of products with AVX2, AVX-512, IFMA or
+  NEON, and the masks' streams are squeezed 24 at a time by Keccak kernels, with the same results
   ([docs/performance.md](https://github.com/etairi/kafes/blob/main/jindo/docs/performance.md)).
 - Not yet: parameters at a level for other fields and sizes and for batches of several
   polynomials, which take explicit values without a level, and fuzz targets.
@@ -151,25 +151,32 @@ assumptions, what the paper proves and what this crate adds and leaves out.
 
 ## Performance
 
-On one thread of an AMD EPYC Milan (AVX2), at the parameter sets, for 2<sup>16</sup> and
-2<sup>20</sup> coefficients:
+On one thread of an AMD EPYC Milan (AVX2), the rest of the machine loaded by other jobs, at the
+parameter sets, for 2<sup>16</sup> and 2<sup>20</sup> coefficients:
 
 | level | field | *N* | commit | prove | verify | commitment | proof |
 |---|---|---|---|---|---|---|---|
-| 100 | `P128K4` | 2<sup>16</sup> | 21.35 ms | 47.05 ms | 6.740 ms | 76,801 B | 277,141 B |
-| 100 | `P128K4` | 2<sup>20</sup> | 432.9 ms | 371.7 ms | 16.07 ms | 159,745 B | 685,077 B |
-| 128 | `P255K8` | 2<sup>16</sup> | 52.59 ms | 90.45 ms | 9.790 ms | 100,353 B | 399,781 B |
-| 128 | `P255K8` | 2<sup>20</sup> | 736.2 ms | 746.9 ms | 24.77 ms | 212,993 B | 1,063,461 B |
+| 100 | `P128K4` | 2<sup>16</sup> | 17.6 ms | 27.3 ms | 3.88 ms | 76,801 B | 277,141 B |
+| 100 | `P128K4` | 2<sup>20</sup> | 404 ms | 180 ms | 10.1 ms | 159,745 B | 685,077 B |
+| 128 | `P255K8` | 2<sup>16</sup> | 43.9 ms | 56.0 ms | 6.07 ms | 100,353 B | 399,781 B |
+| 128 | `P255K8` | 2<sup>20</sup> | 702 ms | 397 ms | 15.5 ms | 212,993 B | 1,063,461 B |
 
 A proof takes 2.40 attempts of Π<sub>Agg</sub> on average, and its time here is the expected one,
-from two measurements: a proof of one attempt plus 1.40 times the time of an attempt (at
-2<sup>20</sup> coefficients about two fifths of a one-attempt proof with `P128K4` and a third with
-`P255K8`). The transforms and the sums of products
-in *R*<sub>*q*</sub> run with the processor's widest vector instructions, chosen at run time (AVX2
-here).
+from two measurements: a proof of one attempt plus 1.40 times the time of an attempt.
+
+At the parameters of the authors' reference implementation (ringo-snark at `3067427`, in Go:
+*d* = 1024 and the same field of 255 bits, with *q* and *q*<sub>*o*</sub> 2 and 3 bits larger
+here), on one thread of this machine and of four others, kafes-jindo verified 1.6 to 2.5 times
+faster than the reference, proved 1.02 to 1.49 times faster (the expected time) and committed 1.34
+to 2.00 times faster, but for two machines with AVX-512 IFMA: on a Xeon Sapphire Rapids its
+commitment took 1.09 times as long as the reference's (282 against 259 ms), and on an EPYC Genoa
+its commitment 1.09 times as long and its proof 1.24 times (97 against 78 ms). There the
+reference's transforms with IFMA are faster, its opening is reused rather than allocated, and its
+masks are rounded Gaussians from AES-CTR, cheaper to draw than kafes-jindo's exact ones from
+SHAKE128, which keep its proofs those of 0.1.0.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/jindo/docs/performance.md) gives
-every measurement, at 2<sup>18</sup> coefficients and on processors with AVX-512 (Sapphire
-Rapids, Genoa) and NEON (Neoverse V2, N1) too, against 0.1.0, and the method.
+every measurement, at 2<sup>18</sup> coefficients too, the method, and what makes the comparison
+with the reference inexact.
 
 ## Testing
 

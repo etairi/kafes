@@ -163,6 +163,50 @@ fn arithmetic_matches_big_integers() {
     }
 }
 
+/// [`Zp::combine`] and [`Zp::combine_i64`] against big integers, with the edges among the
+/// elements and the extreme words among the factors, for every width of the fields: the sums
+/// whose reductions carry the most.
+#[test]
+fn combinations_match_big_integers() {
+    let mut rng = ChaCha20Rng::seed_from_u64(4);
+    for field in fields() {
+        let p = field.modulus();
+        let xs = samples(field, &mut rng, 8);
+        let len = xs.len();
+        let words = [i64::MIN, i64::MAX, -1, 0, 1, i64::MIN + 1];
+        for terms in [1usize, 2, 3, 5, 9, 17] {
+            let c: Vec<&(Fp, BigUint)> = (0..terms).map(|j| &xs[(3 * j + 7) % len]).collect();
+            let cs: Vec<Fp> = c.iter().map(|x| x.0).collect();
+            let rows: Vec<Vec<Fp>> = (0..terms)
+                .map(|j| (0..len).map(|u| xs[(u + j) % len].0).collect())
+                .collect();
+            let refs: Vec<&[Fp]> = rows.iter().map(Vec::as_slice).collect();
+            let got = field.combine(&cs, &refs);
+            let signed: Vec<Vec<i64>> = (0..terms)
+                .map(|j| (0..len).map(|u| words[(u + 2 * j) % words.len()]).collect())
+                .collect();
+            let signed_refs: Vec<&[i64]> = signed.iter().map(Vec::as_slice).collect();
+            let got_signed = field.combine_i64(&cs, &signed_refs);
+            for u in 0..len {
+                let want = (0..terms)
+                    .fold(BigUint::ZERO, |acc, j| acc + &c[j].1 * &xs[(u + j) % len].1)
+                    % p;
+                assert_eq!(field.to_biguint(&got[u]), want, "{terms} terms, index {u}");
+                let want_signed = (0..terms).fold(BigInt::ZERO, |acc, j| {
+                    acc + BigInt::from(c[j].1.clone()) * BigInt::from(signed[j][u])
+                });
+                let p_signed = BigInt::from(p.clone());
+                let want_signed = ((want_signed % &p_signed) + &p_signed) % &p_signed;
+                assert_eq!(
+                    BigInt::from(field.to_biguint(&got_signed[u])),
+                    want_signed,
+                    "{terms} terms of words, index {u}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn powers_and_inverses_match_big_integers() {
     let mut rng = ChaCha20Rng::seed_from_u64(2);

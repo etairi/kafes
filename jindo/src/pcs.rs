@@ -159,10 +159,11 @@
 use crate::bits;
 use crate::celpc::Encoding;
 use crate::error::{Check, Error, Result, VerifyError};
+use crate::mask::MaskSampler;
 use crate::params::JindoParams;
+use crate::rns::Eval;
 use crate::setup::Setup;
 use crate::zp::{Fp, Zp};
-use kafes_sampling::gauss::WideGaussian;
 
 /// The version of the encodings, their first byte.
 pub const VERSION: u8 = 1;
@@ -187,7 +188,8 @@ pub struct Commitment {
 }
 
 /// What the prover keeps of a commitment: the coefficients, the blinders, the randomness and
-/// $\hat{\mathbf t}$ of every sub-polynomial, and the commitment.
+/// $\hat{\mathbf t}$ of every sub-polynomial, the commitment, and the transforms that the
+/// aggregates of a proof take.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {
     pub(crate) commitment: Commitment,
@@ -198,6 +200,26 @@ pub struct Opening {
     pub(crate) r: Vec<Vec<i64>>,
     /// $\hat{\mathbf t}_i$ column $k$ row $j$ at $i \mu n_0 + k \mu + j$.
     pub(crate) t_hat: Vec<Vec<i128>>,
+    /// The transforms of the aggregates, where the set-up's bases are first primes of the moduli
+    /// (`crate::setup::Setup::cached`).
+    pub(crate) hats: Option<Hats>,
+}
+
+/// The transforms that the aggregates of $\Pi_{\mathrm{Agg}}$ take (`crate::prove`), which a
+/// commitment computes for its own products and keeps: the entries of $\hat{\mathbf F}^*_i$ and
+/// $\mathbf R_i$ modulo the primes of the set-up's `ring_agg`, the first primes of $q$, and
+/// $\hat{\mathbf t}_i$ modulo those of `ring_agg_t`, the first primes of $q_o$, with the digest of
+/// the parameters they were made for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Hats {
+    /// [`JindoParams::digest`] of the parameters of the commitment.
+    pub(crate) digest: [u8; 32],
+    /// $\hat{\mathbf F}^*_i$ column $k$ row $j$ at $(i n_0 + k)(m_1 + 1) + j$.
+    pub(crate) f: Vec<Eval>,
+    /// $\mathbf R_i$ in the order of [`Opening`]'s.
+    pub(crate) r: Vec<Eval>,
+    /// $\hat{\mathbf t}_i$ in the order of [`Opening`]'s.
+    pub(crate) t: Vec<Eval>,
 }
 
 impl Opening {
@@ -242,7 +264,8 @@ pub struct JindoPcs {
     pub(crate) params: JindoParams,
     pub(crate) setup: Setup,
     pub(crate) encoding: Encoding,
-    pub(crate) gauss: WideGaussian,
+    /// The sampler of the masks, kafes-sampling's `WideGaussian` of $\sigma$ ([`crate::mask`]).
+    pub(crate) mask: MaskSampler,
 }
 
 /// The evaluation vectors $\mathbf v_0, \mathbf v_1, \mathbf w_0, \mathbf w_1$ of a point.
@@ -283,12 +306,12 @@ impl JindoPcs {
     pub fn new(params: JindoParams, seed: &[u8; 32]) -> Result<Self> {
         let setup = Setup::new(&params, seed)?;
         let encoding = Encoding::new(params.field(), params.degree())?;
-        let gauss = WideGaussian::new(params.choices().sigma)?;
+        let mask = MaskSampler::new(params.choices().sigma)?;
         Ok(Self {
             params,
             setup,
             encoding,
-            gauss,
+            mask,
         })
     }
 
@@ -339,16 +362,14 @@ impl JindoPcs {
         let field = self.field();
         let (_, _, n0) = self.shape3();
         let g = self.params.slots();
+        // The sums over j of whole rows, which lie one after the other: entry k g + l is column k's.
+        let rows: Vec<&[Fp]> = (0..v.v1.len())
+            .map(|j| &coeffs[j * n0 * g..(j + 1) * n0 * g])
+            .collect();
+        let columns = field.combine(&v.v1, &rows);
         let mut out = vec![field.zero(); g];
-        for (k, w) in v.w0.iter().enumerate() {
-            let mut column = vec![field.zero(); g];
-            for (j, x) in v.v1.iter().enumerate() {
-                let base = (j * n0 + k) * g;
-                for (o, f) in column.iter_mut().zip(&coeffs[base..base + g]) {
-                    *o = field.add(o, &field.mul(x, f));
-                }
-            }
-            for (o, y) in out.iter_mut().zip(&column) {
+        for (w, column) in v.w0.iter().zip(columns.chunks_exact(g)) {
+            for (o, y) in out.iter_mut().zip(column) {
                 *o = field.add(o, &field.mul(w, y));
             }
         }
@@ -389,18 +410,24 @@ impl JindoPcs {
 
     /// Check $N$ coefficients of this field.
     pub(crate) fn check_coefficients(&self, coeffs: &[Fp]) -> Result<()> {
+        self.check_len(coeffs)?;
+        let field = self.field();
+        if coeffs.iter().any(|x| !field.is_valid(x)) {
+            return Err(Error::Range(
+                "a coefficient is not an element of the field".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Check that there are $N$ coefficients.
+    pub(crate) fn check_len(&self, coeffs: &[Fp]) -> Result<()> {
         if coeffs.len() != self.params.len() {
             return Err(Error::Shape(format!(
                 "a polynomial of {} coefficients, not {}",
                 self.params.len(),
                 coeffs.len()
             )));
-        }
-        let field = self.field();
-        if coeffs.iter().any(|x| !field.is_valid(x)) {
-            return Err(Error::Range(
-                "a coefficient is not an element of the field".into(),
-            ));
         }
         Ok(())
     }

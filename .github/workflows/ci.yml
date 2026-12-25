@@ -113,21 +113,30 @@ jobs:
       - run: 'cargo test --locked -p kafes-jindo --lib -- ntt:: rns::'
       - run: 'cargo test --locked -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32'
       # Intel's SDE (its license applies), in SDE_PATH. It runs without address randomization
-      # (`setarch -R`): with randomization, SDE 10.17 sometimes aborted on a memory mapping of the test
+      # (`setarch -R`): with randomization, SDE 10.17 often aborted on a memory mapping of the test
       # that overlapped one of its own ("Non-fixed application mmap request overlapping with existing
-      # Pin mapping"), the same test binary passing on another run.
+      # Pin mapping"), the same test binary passing on another run. It still does now and then, so
+      # a test binary that aborts so runs again, at most twice, and any other failure fails the step.
       - uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
       - name: The AVX-512 kernels under SDE
         run: |
           grep -m1 'model name' /proc/cpuinfo
           echo "AVX-512 of the runner: $(grep -o -w 'avx512[a-z0-9_]*' /proc/cpuinfo | sort -u | tr '\n' ' ')"
           export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="setarch x86_64 -R $SDE_PATH/sde64 -spr --"
-          cargo test --locked -p kafes-simd --lib
-          cargo test --locked -p kafes-math --lib -- fma lanes nodes
-          cargo test --locked -p kafes-sampling --test matrix
-          cargo test --locked -p kafes-hachi --lib -- sumcheck::tests::rows_in_lanes
-          cargo test --locked -p kafes-jindo --lib -- ntt::tests rns::tests::split_sums rns::tests::ifma_sums
-          cargo test --locked -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32
+          under_sde() {
+            for attempt in 1 2 3; do
+              if cargo test --locked "$@" 2>&1 | tee sde.log; then return 0; fi
+              grep -q 'overlapping with existing Pin mapping' sde.log || return 1
+              echo "SDE aborted on its mapping conflict (attempt $attempt)"
+            done
+            return 1
+          }
+          under_sde -p kafes-simd --lib
+          under_sde -p kafes-math --lib -- fma lanes nodes
+          under_sde -p kafes-sampling --test matrix
+          under_sde -p kafes-hachi --lib -- sumcheck::tests::rows_in_lanes
+          under_sde -p kafes-jindo --lib -- ntt::tests rns::tests::split_sums rns::tests::ifma_sums arith::tests::sparse_combinations_match_the_sums
+          under_sde -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32
 
   # Without the default feature `parallel` (no Rayon), everything runs on the calling thread and
   # returns the same results, pinned proofs included.

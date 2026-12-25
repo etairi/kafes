@@ -1,111 +1,29 @@
 //! The prover of the evaluation proof, [`JindoPcs::prove`]: $\Pi_{\mathrm{Split}}$,
 //! $\Pi_{\mathrm{Agg}}$ with its masks and attempts, and $\Pi_{\mathrm{Quad}}$ (`crate::pcs`).
 
-use crate::arith::{SumSq, dense, digits_acc, lift_i64, lift_i128, scalar_digits, sparse_acc_wide};
+use crate::arith::{SumSq, dense, digits_acc, lift_i64, lift_i128, scalar_digits, sparse_combine};
 use crate::bits;
 use crate::error::{Error, Result};
 use crate::fs::{self, Fs};
+use crate::mask::LaneWords;
 use crate::pcs::{
-    Commitment, DOMAIN_ATTEMPT, DOMAIN_MASK, DOMAIN_REJ, JindoPcs, Opening, Proof, Vectors, inner,
+    Commitment, DOMAIN_ATTEMPT, DOMAIN_MASK, DOMAIN_REJ, Hats, JindoPcs, Opening, Proof, Vectors,
+    inner,
 };
 use crate::rej;
 use crate::rns::{Eval, Prepared, Ring};
 use crate::zp::Fp;
-use core::convert::Infallible;
 use kafes_math::par::loops::*;
 use kafes_sampling::{ShakePrg, ShakePrgLanes};
 use num_bigint::BigUint;
-use rand::{CryptoRng, Rng, TryRng};
+use rand::{CryptoRng, Rng};
 
-/// The masks of an attempt whose streams are squeezed together, [`ShakePrgLanes`]' lanes: eight,
-/// the states of the widest Keccak kernel of kafes-simd (AVX-512F), which two calls of the
-/// four-state kernel of AVX2 or four of the two-state kernel of NEON cover.
-const MASK_LANES: usize = 8;
-
-/// The streams of a [`ShakePrgLanes`], each read in order as a [`ShakePrg`] of the same seed,
-/// domain and index reads its own: a squeeze gives every stream its next block, which waits in
-/// that stream's buffer until it is read.
-struct LaneStreams {
-    prg: ShakePrgLanes,
-    buffers: Vec<Vec<u8>>,
-    read: Vec<usize>,
-    blocks: Vec<[u8; ShakePrgLanes::BLOCK]>,
-}
-
-impl LaneStreams {
-    fn new(prg: ShakePrgLanes) -> Self {
-        let lanes = prg.lanes();
-        Self {
-            prg,
-            buffers: vec![Vec::new(); lanes],
-            read: vec![0; lanes],
-            blocks: vec![[0; ShakePrgLanes::BLOCK]; lanes],
-        }
-    }
-
-    /// The next `dst.len()` bytes of stream `lane`.
-    fn take(&mut self, lane: usize, dst: &mut [u8]) {
-        let mut filled = 0;
-        while filled < dst.len() {
-            if self.read[lane] == self.buffers[lane].len() {
-                self.prg.squeeze(&mut self.blocks);
-                for ((buffer, read), block) in self
-                    .buffers
-                    .iter_mut()
-                    .zip(self.read.iter_mut())
-                    .zip(&self.blocks)
-                {
-                    // Drop what the stream has read, keep what it has not.
-                    buffer.drain(..*read);
-                    *read = 0;
-                    buffer.extend_from_slice(block);
-                }
-            }
-            let available = &self.buffers[lane][self.read[lane]..];
-            let n = available.len().min(dst.len() - filled);
-            dst[filled..filled + n].copy_from_slice(&available[..n]);
-            self.read[lane] += n;
-            filled += n;
-        }
-    }
-}
-
-/// One stream of [`LaneStreams`] as a random source, read as [`ShakePrg`] reads: `next_u64` the
-/// next 8 bytes little-endian, `next_u32` the next 4, `fill_bytes` the next `dst.len()`.
-struct Lane<'a> {
-    streams: &'a mut LaneStreams,
-    lane: usize,
-}
-
-impl TryRng for Lane<'_> {
-    type Error = Infallible;
-
-    fn try_next_u32(&mut self) -> core::result::Result<u32, Infallible> {
-        let mut bytes = [0u8; 4];
-        self.streams.take(self.lane, &mut bytes);
-        Ok(u32::from_le_bytes(bytes))
-    }
-
-    fn try_next_u64(&mut self) -> core::result::Result<u64, Infallible> {
-        let (buffer, read) = (
-            &self.streams.buffers[self.lane],
-            self.streams.read[self.lane],
-        );
-        if let Some(bytes) = buffer.get(read..read + 8) {
-            let word = u64::from_le_bytes(bytes.try_into().expect("eight bytes"));
-            self.streams.read[self.lane] += 8;
-            return Ok(word);
-        }
-        let mut bytes = [0u8; 8];
-        self.streams.take(self.lane, &mut bytes);
-        Ok(u64::from_le_bytes(bytes))
-    }
-
-    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> core::result::Result<(), Infallible> {
-        self.streams.take(self.lane, dst);
-        Ok(())
-    }
-}
+/// The masks of an attempt whose streams are squeezed together, [`ShakePrgLanes`]' lanes: 24,
+/// which calls of the widest Keccak kernels of kafes-simd cover whole, three of the eight-state
+/// kernel of AVX-512F, six of the four-state kernel of AVX2, eight of the three-state kernel of
+/// AArch64 and twelve of the two-state ones. Each mask is that of its own stream, whatever the
+/// lanes.
+const MASK_LANES: usize = 24;
 
 /// The accepted attempt of $\Pi_{\mathrm{Agg}}$.
 struct Aggregate {
@@ -132,7 +50,8 @@ fn attempt_key(key: &[u8; 32], digest: &[u8; 32]) -> [u8; 32] {
 impl JindoPcs {
     /// The `elements` masks of an attempt of key `akey` (`crate::pcs`, "Randomness"): element $e$
     /// from kafes-sampling's `WideGaussian` on the stream `(akey, DOMAIN_MASK, e)`, the streams of
-    /// [`MASK_LANES`] consecutive elements squeezed together, each read in its order.
+    /// [`MASK_LANES`] consecutive elements squeezed together, each read in its order, and the
+    /// samples taken by [`crate::mask::MaskSampler`], which gives the same.
     fn masks(&self, akey: &[u8; 32], elements: usize) -> Result<Vec<Vec<i64>>> {
         let d = self.params.degree();
         let groups = (0..elements.div_ceil(MASK_LANES))
@@ -142,19 +61,8 @@ impl JindoPcs {
                 let indices: Vec<u64> = (first..elements.min(first + MASK_LANES))
                     .map(|e| e as u64)
                     .collect();
-                let mut streams = LaneStreams::new(ShakePrgLanes::new(akey, DOMAIN_MASK, &indices));
-                let mut out = vec![vec![0i64; d]; indices.len()];
-                // Coefficient by coefficient across the lanes, so that the buffers stay short.
-                for t in 0..d {
-                    for (lane, x) in out.iter_mut().enumerate() {
-                        let mut source = Lane {
-                            streams: &mut streams,
-                            lane,
-                        };
-                        x[t] = self.gauss.sample(&mut source)?;
-                    }
-                }
-                Ok(out)
+                let mut words = LaneWords::new(ShakePrgLanes::new(akey, DOMAIN_MASK, &indices));
+                self.mask.fill(&mut words, d)
             })
             .collect::<Result<Vec<Vec<Vec<i64>>>>>()?;
         Ok(groups.into_iter().flatten().collect())
@@ -182,8 +90,37 @@ impl JindoPcs {
         fs
     }
 
-    /// Check that an opening has the shape and the ranges of these parameters.
+    /// Whether `opening` keeps the transforms of the aggregates for these parameters: then
+    /// [`JindoPcs::commit`] made it with them, and its values lie in their ranges.
+    fn has_hats(&self, opening: &Opening) -> bool {
+        opening
+            .hats
+            .as_ref()
+            .is_some_and(|h| self.setup.cached && h.digest == self.params.digest())
+    }
+
+    /// Check that an opening has the shape and the ranges of these parameters: its shape alone
+    /// for an opening of [`JindoPcs::commit`] with them, which keeps their digest with its
+    /// transforms (`crate::pcs::Hats`), and every value otherwise.
     fn check_opening(&self, opening: &Opening) -> Result<()> {
+        if self.has_hats(opening) {
+            let c = self.params.choices();
+            let (m0, m1, n0) = self.shape3();
+            let width = c.nu + c.mu;
+            let hats = opening.hats.as_ref().expect("checked");
+            if opening.coeffs.len() != self.params.len()
+                || opening.blinders.len() != m0 * n0 * self.params.slots()
+                || opening.r.len() != m0 * n0 * width
+                || opening.t_hat.len() != m0 * c.mu * n0
+                || opening.commitment.u.len() != m0 * c.kappa
+                || hats.f.len() != m0 * n0 * (m1 + 1)
+                || hats.r.len() != m0 * n0 * width
+                || hats.t.len() != m0 * c.mu * n0
+            {
+                return Err(Error::Shape("an opening of other parameters".into()));
+            }
+            return Ok(());
+        }
         self.check_coefficients(&opening.coeffs)?;
         self.check_commitment(&opening.commitment)
             .map_err(|e| Error::Shape(format!("{e}")))?;
@@ -264,15 +201,21 @@ impl JindoPcs {
         // Pi_Split: the values, the blinded values, then x*, then the sub-evaluations.
         let mut values = Vec::with_capacity(batch);
         let mut blinded = Vec::with_capacity(batch);
-        let mut parts = Vec::with_capacity(batch * m0);
-        for opening in openings {
+        let parts: Vec<(Vec<Fp>, Vec<Fp>)> = (0..batch * m0)
+            .into_par_iter()
+            .map(|e| {
+                let (opening, i) = (openings[e / m0], e % m0);
+                (
+                    self.row_sums(&opening.coeffs[i * size..(i + 1) * size], &v),
+                    self.blinder_sums(&opening.blinders[i * n0 * g..(i + 1) * n0 * g], &v),
+                )
+            })
+            .collect();
+        for subs in parts.chunks_exact(m0) {
             let (mut y, mut y_g) = (field.zero(), field.zero());
-            for i in 0..m0 {
-                let a = self.row_sums(&opening.coeffs[i * size..(i + 1) * size], &v);
-                let s = self.blinder_sums(&opening.blinders[i * n0 * g..(i + 1) * n0 * g], &v);
-                y = field.add(&y, &field.mul(&v.v0[i], &inner(field, &a, &v.w1)));
-                y_g = field.add(&y_g, &field.mul(&v.v0[i], &inner(field, &s, &v.w1)));
-                parts.push((a, s));
+            for ((a, s), v0) in subs.iter().zip(&v.v0) {
+                y = field.add(&y, &field.mul(v0, &inner(field, a, &v.w1)));
+                y_g = field.add(&y_g, &field.mul(v0, &inner(field, s, &v.w1)));
             }
             values.push(y);
             blinded.push(y_g);
@@ -325,11 +268,9 @@ impl JindoPcs {
             (0..rows)
                 .into_par_iter()
                 .map(|j| {
-                    let mut acc = vec![0i128; d];
-                    for (k, ck) in challenges.iter().enumerate() {
-                        sparse_acc_wide(&mut acc, ck, &entries[k * rows + j]);
-                    }
-                    acc
+                    let row: Vec<&[i64]> =
+                        (0..n0).map(|k| entries[k * rows + j].as_slice()).collect();
+                    sparse_combine(&challenges, &row)
                 })
                 .collect()
         };
@@ -349,6 +290,46 @@ impl JindoPcs {
         self.check_proof(&proof, batch)
             .map_err(|e| Error::Protocol(format!("the honest proof leaves its ranges: {e}")))?;
         Ok((values, proof))
+    }
+
+    /// The transforms of the aggregates (`crate::pcs::Hats`) of an opening that does not keep
+    /// them: the encodings of every sub-polynomial's columns, its randomness and its
+    /// $\hat{\mathbf t}$, transformed in the bases `ring_agg` and `ring_agg_t` of the set-up.
+    fn hats(&self, opening: &Opening) -> Result<Hats> {
+        let (m0, m1, n0) = self.shape3();
+        let g = self.params.slots();
+        let size = m1 * n0 * g;
+        let (ring_agg, ring_agg_t) = (&self.setup.ring_agg, &self.setup.ring_agg_t);
+        let f = (0..m0)
+            .into_par_iter()
+            .map(|i| {
+                self.columns(
+                    &opening.coeffs[i * size..(i + 1) * size],
+                    &opening.blinders[i * n0 * g..(i + 1) * n0 * g],
+                )
+                .iter()
+                .flatten()
+                .map(|x| Ok(ring_agg.ntt_owned(ring_agg.from_i64(x)?)))
+                .collect::<Result<Vec<Eval>>>()
+            })
+            .collect::<Result<Vec<_>>>()?
+            .concat();
+        let r = opening
+            .r
+            .par_iter()
+            .map(|x| Ok(ring_agg.ntt_owned(ring_agg.from_i64(x)?)))
+            .collect::<Result<Vec<Eval>>>()?;
+        let t = opening
+            .t_hat
+            .par_iter()
+            .map(|x| Ok(ring_agg_t.ntt_owned(ring_agg_t.from_i128(x)?)))
+            .collect::<Result<Vec<Eval>>>()?;
+        Ok(Hats {
+            digest: self.params.digest(),
+            f,
+            r,
+            t,
+        })
     }
 
     /// The attempts of $\Pi_{\mathrm{Agg}}$ (`crate::pcs`, "Evaluation proof" and "Randomness")
@@ -371,48 +352,44 @@ impl JindoPcs {
         let c = self.params.choices();
         let field = self.field();
         let (m0, m1, n0) = self.shape3();
-        let (d, g) = (c.d, self.params.slots());
+        let d = c.d;
         let width = c.nu + c.mu;
-        let size = m1 * n0 * g;
         let ranges = self.params.ranges();
         let (ring_agg, ring_agg_t) = (&self.setup.ring_agg, &self.setup.ring_agg_t);
         // The transforms of the columns of every sub-polynomial's matrix, its randomness and its
-        // t-hat, at index iota m0 + i.
-        let subs: Vec<(&Opening, usize)> = openings
+        // t-hat, at index iota m0 + i: an opening's own, or computed here.
+        let computed = openings
             .iter()
-            .flat_map(|o| (0..m0).map(move |i| (*o, i)))
+            .map(|o| {
+                if self.has_hats(o) {
+                    Ok(None)
+                } else {
+                    self.hats(o).map(Some)
+                }
+            })
+            .collect::<Result<Vec<Option<Hats>>>>()?;
+        let hats: Vec<&Hats> = openings
+            .iter()
+            .zip(&computed)
+            .map(|(o, h)| h.as_ref().or(o.hats.as_ref()).expect("kept or computed"))
             .collect();
-        let f_hat = subs
-            .par_iter()
-            .map(|(o, i)| {
-                self.columns(
-                    &o.coeffs[i * size..(i + 1) * size],
-                    &o.blinders[i * n0 * g..(i + 1) * n0 * g],
-                )
-                .iter()
-                .flatten()
-                .map(|x| Ok(ring_agg.ntt(&ring_agg.from_i64(x)?)))
-                .collect::<Result<Vec<Eval>>>()
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let r_hat = subs
-            .par_iter()
-            .map(|(o, i)| {
-                o.r[i * n0 * width..(i + 1) * n0 * width]
-                    .iter()
-                    .map(|x| Ok(ring_agg.ntt(&ring_agg.from_i64(x)?)))
-                    .collect::<Result<Vec<Eval>>>()
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let t_hat_hat = subs
-            .par_iter()
-            .map(|(o, i)| {
-                o.t_hat[i * c.mu * n0..(i + 1) * c.mu * n0]
-                    .iter()
-                    .map(|x| Ok(ring_agg_t.ntt(&ring_agg_t.from_i128(x)?)))
-                    .collect::<Result<Vec<Eval>>>()
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let entries = (m1 + 1) * n0;
+        let subs: Vec<(&Hats, usize)> = hats
+            .iter()
+            .flat_map(|h| (0..m0).map(move |i| (*h, i)))
+            .collect();
+        let f_hat: Vec<&[Eval]> = subs
+            .iter()
+            .map(|(h, i)| &h.f[i * entries..(i + 1) * entries])
+            .collect();
+        let r_hat: Vec<&[Eval]> = subs
+            .iter()
+            .map(|(h, i)| &h.r[i * n0 * width..(i + 1) * n0 * width])
+            .collect();
+        let t_hat_hat: Vec<&[Eval]> = subs
+            .iter()
+            .map(|(h, i)| &h.t[i * c.mu * n0..(i + 1) * c.mu * n0])
+            .collect();
         // The norms of Lemma 1 for a column of the mask: 2 sigma^2 n for n coefficients. An
         // attempt with a column above them restarts (`crate::pcs`, "Hiding", for what that costs).
         let sigma_sq = BigUint::from(c.sigma) * BigUint::from(c.sigma);
@@ -483,7 +460,7 @@ impl JindoPcs {
                     .collect()
             };
             let (alpha_f, alpha_t) = (prepared(ring_agg)?, prepared(ring_agg_t)?);
-            let aggregate = |hats: &[Vec<Eval>], count: usize| -> Result<Vec<Vec<i64>>> {
+            let aggregate = |hats: &[&[Eval]], count: usize| -> Result<Vec<Vec<i64>>> {
                 (0..count)
                     .into_par_iter()
                     .map(|e| {
@@ -538,5 +515,60 @@ impl JindoPcs {
             "no attempt of the aggregation was accepted in {}",
             c.attempts
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! A proof does not depend on where the transforms of its aggregates come from: an opening's
+    //! own, the prover's when the opening has none, or bases of 50-bit primes where the set-up
+    //! keeps none.
+    use super::*;
+    use crate::params::{JindoParams, tests::toy};
+    use crate::setup::Setup;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha20Rng;
+
+    #[test]
+    fn proofs_do_not_depend_on_the_kept_transforms() {
+        let params = JindoParams::new(toy(4294967276, 8, 2)).unwrap();
+        let seed = [1; 32];
+        let pcs = JindoPcs::new(params.clone(), &seed).unwrap();
+        assert!(pcs.setup.cached);
+        let mut uncached = pcs.clone();
+        uncached.setup = Setup::with_cache(&params, &seed, false).unwrap();
+        assert!(!uncached.setup.cached);
+        let field = pcs.field().clone();
+        let n = params.len();
+        let mut openings = Vec::new();
+        let mut plain = Vec::new();
+        for i in 0..2u64 {
+            let coeffs: Vec<Fp> = (0..n as u64).map(|j| field.from_u64(7 * j + i)).collect();
+            let (c, o) = pcs
+                .commit(&coeffs, &mut ChaCha20Rng::seed_from_u64(i + 30))
+                .unwrap();
+            let (c2, o2) = uncached
+                .commit(&coeffs, &mut ChaCha20Rng::seed_from_u64(i + 30))
+                .unwrap();
+            assert_eq!(c, c2);
+            assert!(o.hats.is_some() && o2.hats.is_none());
+            let mut stripped = o.clone();
+            stripped.hats = None;
+            assert_eq!(stripped, o2);
+            openings.push(o);
+            plain.push(o2);
+        }
+        let point: Vec<Fp> = (0..params.vars() as u64)
+            .map(|j| field.from_u64(j + 3))
+            .collect();
+        let prove = |pcs: &JindoPcs, openings: &[Opening]| {
+            let refs: Vec<&Opening> = openings.iter().collect();
+            pcs.prove(&refs, &point, &[0; 32], &mut ChaCha20Rng::seed_from_u64(40))
+                .unwrap()
+        };
+        let kept = prove(&pcs, &openings);
+        assert_eq!(prove(&pcs, &plain), kept);
+        assert_eq!(prove(&uncached, &plain), kept);
+        assert_eq!(prove(&uncached, &openings), kept);
     }
 }

@@ -26,7 +26,7 @@
 //!   ring, not slot by slot.
 
 use crate::error::{Error, Result};
-use crate::zp::{Fp, Integer, Zp};
+use crate::zp::{Fp, Integer, MAX_LIMBS, Zp};
 
 /// Division of a multi-limb integer by a word $b \ge 2$ with a precomputed reciprocal: Möller and
 /// Granlund, *Improved division by invariant integers* (IEEE Trans. Computers 60(2), 2011),
@@ -91,6 +91,36 @@ impl Divisor {
         (q, r >> s)
     }
 
+    /// [`Divisor::div_rem`] on the first `len` limbs of `M` numbers at once, limb by limb, so that
+    /// the chains of dependent divisions of the numbers interleave.
+    #[inline(always)]
+    fn div_rem_many<const M: usize>(&self, x: &mut [[u64; MAX_LIMBS]; M], len: usize) -> [u64; M] {
+        let s = self.shift;
+        let mut r = [0u64; M];
+        if len == 0 {
+            return r;
+        }
+        if s != 0 {
+            for (r, x) in r.iter_mut().zip(x.iter()) {
+                *r = x[len - 1] >> (64 - s);
+            }
+        }
+        for i in (0..len).rev() {
+            for (r, x) in r.iter_mut().zip(x.iter_mut()) {
+                let limb = if s == 0 {
+                    x[i]
+                } else {
+                    let low = if i > 0 { x[i - 1] >> (64 - s) } else { 0 };
+                    (x[i] << s) | low
+                };
+                let (q, rem) = self.div_2by1(*r, limb);
+                x[i] = q;
+                *r = rem;
+            }
+        }
+        r.map(|r| r >> s)
+    }
+
     /// $x \leftarrow \lfloor x / b \rfloor$ on the limbs of $x$ (least significant first), and return
     /// $x \bmod b$. The dividend is divided as $x 2^s$ by $D = b 2^s$, which has the same quotient
     /// and the remainder $(x \bmod b) 2^s$.
@@ -127,6 +157,9 @@ pub(crate) struct Encoding {
     divisor: Divisor,
     /// The divisor $b^2$ when it is below $2^{64}$, for the digits two at a time.
     pairs: Option<Divisor>,
+    /// With `pairs`, the limbs of the dividend of each division by $b^2$: those of $\lfloor (p -
+    /// 1)/b^{2j} \rfloor$, the largest quotient of $j$ divisions of a value below $p$.
+    pair_limbs: Vec<usize>,
     /// $b^j$ for $j < k$, as elements: $X^{i + \gamma j} \equiv b^j X^i \pmod{X^\gamma - b}$.
     b_powers: Vec<Fp>,
 }
@@ -151,13 +184,22 @@ impl Encoding {
             b_powers.push(power);
             power = field.mul(&power, &field.base_elem());
         }
+        let pairs = field.base().checked_mul(field.base()).map(Divisor::new);
+        let b2 = num_bigint::BigUint::from(field.base()) * field.base();
+        let mut top = field.modulus() - 1u32;
+        let mut pair_limbs = Vec::with_capacity(k / 2);
+        for _ in 0..k / 2 {
+            pair_limbs.push((top.bits() as usize).div_ceil(64).max(1));
+            top /= &b2;
+        }
         Ok(Self {
             field: field.clone(),
             d,
             gamma: d / k,
             k,
             divisor: Divisor::new(field.base()),
-            pairs: field.base().checked_mul(field.base()).map(Divisor::new),
+            pairs,
+            pair_limbs,
             b_powers,
         })
     }
@@ -208,10 +250,49 @@ impl Encoding {
             )));
         }
         out.fill(0);
-        for (i, a) in v.iter().enumerate() {
-            self.digits_into(a, i, out);
+        let (groups, rest) = v.as_chunks::<4>();
+        let paired = self.pairs.is_some() && self.k >= 2;
+        for (g, group) in groups.iter().enumerate() {
+            if paired {
+                self.digit_pairs_many(group, 4 * g, out);
+            } else {
+                for (i, a) in group.iter().enumerate() {
+                    self.digits_into(a, 4 * g + i, out);
+                }
+            }
+        }
+        for (i, a) in rest.iter().enumerate() {
+            self.digits_into(a, 4 * groups.len() + i, out);
         }
         Ok(())
+    }
+
+    /// [`Encoding::digits_into`] by pairs of digits for `M` slots from slot `first` on, their
+    /// divisions by $b^2$ interleaved ([`Divisor::div_rem_many`]) on the limbs that the values
+    /// below $p$ can have ([`Encoding::pair_limbs`]).
+    #[inline(always)]
+    fn digit_pairs_many<const M: usize>(&self, a: &[Fp; M], first: usize, out: &mut [u64]) {
+        let pairs = self.pairs.as_ref().expect("b^2 below 2^64");
+        let g = self.gamma;
+        let mut x = [[0u64; MAX_LIMBS]; M];
+        for (x, a) in x.iter_mut().zip(a) {
+            *x = self.field.canonical(a);
+        }
+        for j in 0..self.k / 2 - 1 {
+            let r = pairs.div_rem_many(&mut x, self.pair_limbs[j]);
+            for (m, r) in r.iter().enumerate() {
+                let (high, low) = self.divisor.div_word(*r);
+                out[first + m + g * 2 * j] = low;
+                out[first + m + g * (2 * j + 1)] = high;
+            }
+        }
+        for (m, x) in x.iter().enumerate() {
+            debug_assert!(x[1..].iter().all(|l| *l == 0));
+            debug_assert!(x[0] <= self.field.base() * self.field.base());
+            let (high, low) = self.divisor.div_word(x[0]);
+            out[first + m + g * (self.k - 2)] = low;
+            out[first + m + g * (self.k - 1)] = high;
+        }
     }
 
     /// $\mathrm{Ecd}(a) = \mathrm{Ecd}(a, 0, \dots, 0)$ for a scalar $a$: its digits at
@@ -389,8 +470,9 @@ impl Encoding {
     /// $c x$ in $\mathbb Z_p\[X\]/(X^\gamma - b)$ for $c = \sum_m s_m X^{t_m} \in \mathcal R$ given by
     /// its terms $(t_m, s_m)$, $t_m < d$ and $s_m = \pm 1$ (a sparse ternary challenge, in which
     /// repeated exponents add up). With $t = i + \gamma j$, $X^t \equiv b^j X^i$, and $X^i x$ is $x$ shifted
-    /// by $i$ with the coefficients that pass $X^{\gamma - 1}$ multiplied by $b$: $(w + 1) \gamma$
-    /// products for $w$ terms.
+    /// by $i$ with the coefficients that pass $X^{\gamma - 1}$ multiplied by $b$. The terms of one
+    /// $j$ are summed as signed shifts of $x$ and $b x$, additions only, and each sum multiplied by
+    /// $b^j$ once: at most $(k + 1) \gamma$ products and $w \gamma$ additions for $w$ terms.
     ///
     /// # Errors
     /// [`Error::Shape`] for an exponent $t \ge d$ or a sign other than $\pm 1$.
@@ -404,20 +486,28 @@ impl Encoding {
         let g = self.gamma;
         let b = field.base_elem();
         let bx: Vec<Fp> = x.iter().map(|a| field.mul(a, &b)).collect();
-        let mut out = vec![Fp::ZERO; g];
+        // The sum of the signed shifts of the terms of each j.
+        let mut sums: Vec<Option<Vec<Fp>>> = vec![None; self.k];
         for &(t, sign) in c {
             let (i, j) = (t % g, t / g);
-            let factor = if sign < 0 {
-                field.neg(&self.b_powers[j])
-            } else {
-                self.b_powers[j]
-            };
-            for (s, o) in out.iter_mut().enumerate() {
+            let sum = sums[j].get_or_insert_with(|| vec![Fp::ZERO; g]);
+            for (s, o) in sum.iter_mut().enumerate() {
                 let term = if s >= i { &x[s - i] } else { &bx[s + g - i] };
-                let term = if j == 0 {
-                    if sign < 0 { field.neg(term) } else { *term }
+                *o = if sign < 0 {
+                    field.sub(o, term)
                 } else {
-                    field.mul(term, &factor)
+                    field.add(o, term)
+                };
+            }
+        }
+        let mut out = vec![Fp::ZERO; g];
+        for (j, sum) in sums.iter().enumerate() {
+            let Some(sum) = sum else { continue };
+            for (o, y) in out.iter_mut().zip(sum) {
+                let term = if j == 0 {
+                    *y
+                } else {
+                    field.mul(y, &self.b_powers[j])
                 };
                 *o = field.add(o, &term);
             }

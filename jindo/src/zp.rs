@@ -506,8 +506,16 @@ impl Zp {
     /// The canonical value of $a$, in $[0, p)$, as limbs (least significant first, the limbs from
     /// [`Zp::limbs`] on zero): Montgomery's reduction of the limbs of $a$, $a R^{-1} \bmod p$, the
     /// product by one without its multiplications.
+    #[inline]
     pub(crate) fn canonical(&self, a: &Fp) -> [u64; MAX_LIMBS] {
-        self.redc_wide(&a.0[..self.n])
+        // The limbs sliced to a constant length in each case, so that they are copied in place.
+        match self.n {
+            2 => self.redc_n(&a.0[..2], 2),
+            3 => self.redc_n(&a.0[..3], 3),
+            4 => self.redc_n(&a.0[..4], 4),
+            8 => self.redc_n(&a.0[..8], 8),
+            n => self.redc_n(&a.0[..n], n),
+        }
     }
 
     /// Montgomery's reduction $x R^{-1} \bmod p$ in $[0, p)$ of an integer $x < p R$ given by at
@@ -528,9 +536,26 @@ impl Zp {
     #[inline(always)]
     fn redc_n(&self, x: &[u64], n: usize) -> Limbs {
         debug_assert!(x.len() <= 2 * n);
+        let mut t = [0u64; 2 * MAX_LIMBS + 2];
+        copy_limbs(&mut t, x, 2 * n);
+        self.redc_steps(&mut t, n);
+        let mut out = [0u64; MAX_LIMBS];
+        out[..n].copy_from_slice(&t[n..2 * n]);
+        if t[2 * n] != 0 || !less(&out, &self.p, n) {
+            sub_assign(&mut out, &self.p, n);
+        }
+        out
+    }
+
+    /// The $n$ steps of Montgomery's reduction on $t$ (of at most $2n + 1$ limbs, the last below
+    /// $2^{63}$): step $i$ adds $m p$ at limb $i$, with $m = t_i (-p^{-1}) \bmod 2^{64}$, which
+    /// clears limb $i$. The carry out of limb $i + n$ (at most 1) is held and added with the next
+    /// step's at limb $i + n + 1$, the last into limb $2n$, which leaves $(t + M p)/R$ in limbs
+    /// $n$ to $2n$.
+    #[inline(always)]
+    fn redc_steps(&self, t: &mut [u64; 2 * MAX_LIMBS + 2], n: usize) {
         let p = &self.p;
-        let mut t = [0u64; 2 * MAX_LIMBS + 1];
-        t[..x.len()].copy_from_slice(x);
+        let mut high = 0u64;
         for i in 0..n {
             let m = u128::from(t[i].wrapping_mul(self.neg_inv));
             let mut carry = 0u64;
@@ -539,20 +564,11 @@ impl Zp {
                 t[i + j] = s as u64;
                 carry = (s >> 64) as u64;
             }
-            let mut k = i + n;
-            while carry != 0 {
-                let s = u128::from(t[k]) + u128::from(carry);
-                t[k] = s as u64;
-                carry = (s >> 64) as u64;
-                k += 1;
-            }
+            let s = u128::from(t[i + n]) + u128::from(carry) + u128::from(high);
+            t[i + n] = s as u64;
+            high = (s >> 64) as u64;
         }
-        let mut out = [0u64; MAX_LIMBS];
-        out[..n].copy_from_slice(&t[n..2 * n]);
-        if t[2 * n] != 0 || !less(&out, p, n) {
-            sub_assign(&mut out, p, n);
-        }
-        out
+        t[2 * n] += high;
     }
 
     /// $\sum_j c_j m_{j,u}$ for every index $u$, for elements $c_j$ and vectors $m_j$ of signed
@@ -596,6 +612,150 @@ impl Zp {
                 self.sub(&Fp(self.redc_wide(pos)), &Fp(self.redc_wide(neg)))
             })
             .collect()
+    }
+
+    /// $\sum_j c_j x_{j,u}$ for every index $u$, for elements $c_j$ and vectors $x_j$ of elements
+    /// of one length: for fields of 2, 3, 4 and 8 limbs the products $c_j x_{j,u}$ of the
+    /// Montgomery forms are summed without reduction in $2n + 1$ limbs, and each sum is reduced
+    /// once ([`Zp::reduce_sum`]), else each product is reduced. The same elements either way.
+    ///
+    /// # Panics
+    /// Unless there are as many vectors as elements, all of one length.
+    pub(crate) fn combine(&self, c: &[Fp], x: &[&[Fp]]) -> Vec<Fp> {
+        assert_eq!(c.len(), x.len(), "one vector per element");
+        let len = x.first().map_or(0, |v| v.len());
+        assert!(x.iter().all(|v| v.len() == len), "vectors of one length");
+        match self.n {
+            2 => self.combine_n::<2>(c, x, len),
+            3 => self.combine_n::<3>(c, x, len),
+            4 => self.combine_n::<4>(c, x, len),
+            8 => self.combine_n::<8>(c, x, len),
+            _ => {
+                let mut out = vec![self.zero(); len];
+                for (cj, xj) in c.iter().zip(x) {
+                    for (o, e) in out.iter_mut().zip(xj.iter()) {
+                        *o = self.add(o, &self.mul(cj, e));
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    /// [`Zp::combine`] on `N` limbs: each product $c_j x_{j,u}$ of two values below $p < R$
+    /// written in $2N$ limbs by the schoolbook method and added to the sum of its index in $2N +
+    /// 1$ limbs, which holds $J p^2 < J R^2$ for $J < 2^{64}$ terms.
+    #[allow(clippy::needless_range_loop)] // limb i of one factor and limb j of the other
+    fn combine_n<const N: usize>(&self, c: &[Fp], x: &[&[Fp]], len: usize) -> Vec<Fp> {
+        /// The indices whose sums a pass over the vectors updates: 256, sums of 18 KiB for four
+        /// limbs, which stay in the first-level cache while the vectors stream.
+        const CHUNK: usize = 256;
+        let w = 2 * N + 1;
+        let mut sums = vec![0u64; len * w];
+        for (chunk, sums) in sums.chunks_mut(CHUNK * w).enumerate() {
+            let span = chunk * CHUNK..(chunk * CHUNK + CHUNK).min(len);
+            self.combine_chunk::<N>(c, x, span, sums);
+        }
+        sums.chunks_exact(w)
+            .map(|sum| Fp(self.reduce_sum(sum, c.len() as u64)))
+            .collect()
+    }
+
+    /// The sums of [`Zp::combine_n`] at the indices `span`, into `sums`.
+    #[allow(clippy::needless_range_loop)] // limb i of one factor and limb j of the other
+    #[inline(always)]
+    fn combine_chunk<const N: usize>(
+        &self,
+        c: &[Fp],
+        x: &[&[Fp]],
+        span: core::ops::Range<usize>,
+        sums: &mut [u64],
+    ) {
+        let w = 2 * N + 1;
+        for (cj, xj) in c.iter().zip(x) {
+            let a = &cj.0;
+            for (sum, e) in sums.chunks_exact_mut(w).zip(xj[span.clone()].iter()) {
+                let mut t = [0u64; 2 * MAX_LIMBS];
+                for i in 0..N {
+                    let ai = u128::from(a[i]);
+                    let mut carry = 0u64;
+                    for j in 0..N {
+                        let s = u128::from(t[i + j]) + ai * u128::from(e.0[j]) + u128::from(carry);
+                        t[i + j] = s as u64;
+                        carry = (s >> 64) as u64;
+                    }
+                    t[i + N] = carry;
+                }
+                let mut carry = false;
+                for i in 0..2 * N {
+                    let (s1, c1) = sum[i].overflowing_add(t[i]);
+                    let (s2, c2) = s1.overflowing_add(u64::from(carry));
+                    sum[i] = s2;
+                    carry = c1 | c2;
+                }
+                sum[2 * N] += u64::from(carry);
+            }
+        }
+    }
+
+    /// $x R^{-1} \bmod p$ in $[0, p)$ for a sum $x < J p^2$ of $J \ge 1$ products of Montgomery
+    /// forms, given by $2n + 1$ limbs: Montgomery's reduction, $u = (x + M p)/R$ for the $M < R$
+    /// that clears the low $n$ limbs, is below $J p^2 / R + p < (J + 1) p$, so subtracting $2^s p$
+    /// where it is at most $u$, for $s$ from $\lceil \log_2 (J + 1) \rceil - 1$ down to 0, reduces
+    /// it.
+    fn reduce_sum(&self, x: &[u64], terms: u64) -> Limbs {
+        match self.n {
+            2 => self.reduce_sum_n(x, terms, 2),
+            3 => self.reduce_sum_n(x, terms, 3),
+            4 => self.reduce_sum_n(x, terms, 4),
+            8 => self.reduce_sum_n(x, terms, 8),
+            n => self.reduce_sum_n(x, terms, n),
+        }
+    }
+
+    /// [`Zp::reduce_sum`] on `n` limbs, inlined into each case of a constant `n`.
+    #[inline(always)]
+    fn reduce_sum_n(&self, x: &[u64], terms: u64, n: usize) -> Limbs {
+        debug_assert_eq!(x.len(), 2 * n + 1);
+        let p = &self.p;
+        let mut t = [0u64; 2 * MAX_LIMBS + 2];
+        copy_limbs(&mut t, x, 2 * n + 1);
+        self.redc_steps(&mut t, n);
+        // u in n + 1 limbs, below (J + 1) p.
+        let mut u = [0u64; MAX_LIMBS + 1];
+        u[..=n].copy_from_slice(&t[n..=2 * n]);
+        let bits = u64::BITS - terms.leading_zeros();
+        for shift in (0..bits).rev() {
+            // 2^shift p in n + 1 limbs.
+            let mut ps = [0u64; MAX_LIMBS + 1];
+            for i in 0..=n {
+                let low = if i < n { p[i] << shift } else { 0 };
+                let high = if i > 0 && shift > 0 {
+                    p[i - 1] >> (64 - shift)
+                } else {
+                    0
+                };
+                ps[i] = low | high;
+            }
+            let at_least = (0..=n)
+                .rev()
+                .find(|&i| u[i] != ps[i])
+                .is_none_or(|i| u[i] > ps[i]);
+            if at_least {
+                let mut borrow = false;
+                for i in 0..=n {
+                    let (d1, b1) = u[i].overflowing_sub(ps[i]);
+                    let (d2, b2) = d1.overflowing_sub(u64::from(borrow));
+                    u[i] = d2;
+                    borrow = b1 | b2;
+                }
+            }
+        }
+        debug_assert_eq!(u[n], 0);
+        let mut out = [0u64; MAX_LIMBS];
+        out[..n].copy_from_slice(&u[..n]);
+        debug_assert!(less(&out, p, n));
+        out
     }
 
     /// The element of canonical little-endian bytes, exactly [`Zp::byte_len`] of them.
@@ -657,6 +817,15 @@ impl Zp {
             }
         }
         Err(kafes_sampling::Error::RejectionLimit(kafes_sampling::uniform::MAX_TRIES).into())
+    }
+
+    /// A try of [`Zp::random`] on the words `x` of its draw, its first $n$ limbs: the element of
+    /// those limbs with the top one masked, if it lies below $p$.
+    pub(crate) fn random_try(&self, x: &mut [u64; MAX_LIMBS]) -> Option<Fp> {
+        let n = self.n;
+        x[n - 1] &= u64::MAX >> (64 * n as u64 - self.bits);
+        x[n..].fill(0);
+        less(x, &self.p, n).then(|| self.to_mont(x))
     }
 
     /// A uniform nonzero element: $1 + {}$[`uniform_below_big`] of $p - 1$.
@@ -726,6 +895,16 @@ impl Zp {
             sub_assign(&mut out, p, n);
         }
         out
+    }
+}
+
+/// The first `count` limbs of `t` from `x`, zero past its end: a loop of `count` steps, which
+/// the compiler unrolls for a constant `count`, where a copy of `x.len()` limbs would call
+/// `memcpy`.
+#[inline(always)]
+fn copy_limbs(t: &mut [u64], x: &[u64], count: usize) {
+    for (j, tj) in t[..count].iter_mut().enumerate() {
+        *tj = x.get(j).copied().unwrap_or(0);
     }
 }
 

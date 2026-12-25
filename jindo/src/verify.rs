@@ -1,6 +1,8 @@
 //! The verifier of the evaluation proof, [`JindoPcs::verify`] (`crate::pcs`, "Verifier").
 
-use crate::arith::{SumSq, dense, roots_at_most};
+use crate::arith::{
+    SumSq, dense, digits_acc_wrapping, roots_at_most, scalar_digits, sparse_acc_wrapping,
+};
 use crate::bits;
 use crate::error::{Check, VerifyError};
 use crate::fs;
@@ -220,7 +222,58 @@ impl JindoPcs {
             return Err(failed(Check::OuterNorm));
         }
 
-        // 4. Line 9 over the integers, in a basis above twice both sides' bound.
+        // 4. Line 9 over the integers: in i128 where both sides lie below 2^126 (their partial
+        // sums too, so the arithmetic modulo 2^128 is exact), else in a basis above twice their
+        // bound.
+        let bound: &BigUint = self.params.consistency_bound();
+        if bound.bits() <= 126 {
+            let mut left = vec![0i128; d];
+            for (x, f) in v.v1.iter().chain(core::iter::once(x_star)).zip(&proof.f) {
+                let digits = scalar_digits(&self.encoding.ecd_scalar(x), g);
+                digits_acc_wrapping(&mut left, &digits, g, f);
+            }
+            let mut right = vec![0i128; d];
+            for (ck, zk) in challenges.iter().zip(&proof.z) {
+                sparse_acc_wrapping(&mut right, ck, zk);
+            }
+            if left != right {
+                return Err(failed(Check::Consistency));
+            }
+        } else {
+            self.consistency_in_basis(proof, &v, x_star, challenges)?;
+        }
+
+        // 5. Line 10 on the decodings: sum_k w0_k Dcd(z_k) = Dcd(y*).
+
+        let mut left = vec![field.zero(); g];
+        for (k, zk) in proof.z.iter().enumerate() {
+            let decoded = self.encoding.dcd(zk)?;
+            for (o, x) in left.iter_mut().zip(&decoded) {
+                *o = field.add(o, &field.mul(&v.w0[k], x));
+            }
+        }
+        let mut right = proof.mask_evaluation.clone();
+        for (alpha, y) in alphas.iter().zip(&proof.sub_evaluations) {
+            right = self
+                .encoding
+                .add(&right, &self.encoding.mul_sparse(y, alpha)?);
+        }
+        if left != right {
+            return Err(failed(Check::QuadraticForm));
+        }
+        Ok(())
+    }
+
+    /// Line 9 of Fig. 7 over the integers in the basis `ring_exact`, above twice the bound of both
+    /// sides ([`crate::JindoParams::consistency_bound`]): exact products by the transforms.
+    fn consistency_in_basis(
+        &self,
+        proof: &Proof,
+        v: &crate::pcs::Vectors,
+        x_star: &Fp,
+        challenges: &[Vec<(usize, i8)>],
+    ) -> Verdict {
+        let d = self.params.degree();
         let ring = &self.setup.ring_exact;
         let bound: &BigUint = self.params.consistency_bound();
         let v1_hat =
@@ -246,24 +299,6 @@ impl JindoPcs {
             != ring.exact_inner(&c_exact, &z_exact, bound)?
         {
             return Err(failed(Check::Consistency));
-        }
-
-        // 5. Line 10 on the decodings: sum_k w0_k Dcd(z_k) = Dcd(y*).
-        let mut left = vec![field.zero(); g];
-        for (k, zk) in proof.z.iter().enumerate() {
-            let decoded = self.encoding.dcd(zk)?;
-            for (o, x) in left.iter_mut().zip(&decoded) {
-                *o = field.add(o, &field.mul(&v.w0[k], x));
-            }
-        }
-        let mut right = proof.mask_evaluation.clone();
-        for (alpha, y) in alphas.iter().zip(&proof.sub_evaluations) {
-            right = self
-                .encoding
-                .add(&right, &self.encoding.mul_sparse(y, alpha)?);
-        }
-        if left != right {
-            return Err(failed(Check::QuadraticForm));
         }
         Ok(())
     }
@@ -502,6 +537,19 @@ mod tests {
         let mut changed = proof.clone();
         changed.r[nu][5] += i128::try_from(&pcs.params().bounds().quad).unwrap();
         assert_eq!(check(&changed), Err(VerifyError::Check(Check::InnerNorm)));
+
+        // Line 9 in the basis of exact products, as where the bound leaves i128: the honest proof
+        // holds there, and a change of z by q or by one does not.
+        assert!(pcs.params().consistency_bound().bits() <= 126);
+        let v = pcs.vectors(&point).unwrap();
+        let basis = |p: &Proof| pcs.consistency_in_basis(p, &v, &coins.x_star, &coins.challenges);
+        assert_eq!(basis(&proof), Ok(()));
+        let mut changed = proof.clone();
+        changed.z[0][3] += q;
+        assert_eq!(basis(&changed), Err(VerifyError::Check(Check::Consistency)));
+        let mut changed = proof.clone();
+        changed.z[1][0] -= 1;
+        assert_eq!(basis(&changed), Err(VerifyError::Check(Check::Consistency)));
 
         // A value changed: the split check of that polynomial.
         let mut values2 = values.clone();
