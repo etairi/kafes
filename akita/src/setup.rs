@@ -128,6 +128,11 @@ impl<'a> View<'a> {
         self.d
     }
 
+    /// The coefficients of every entry, row by row: the prefix of the stream that the view reads.
+    pub(crate) fn coefficients(&self) -> &'a [u64] {
+        self.data
+    }
+
     /// The coefficients of entry $(i, j)$.
     pub(crate) fn entry(&self, i: usize, j: usize) -> &'a [u64] {
         let at = (i * self.cols + j) * self.d;

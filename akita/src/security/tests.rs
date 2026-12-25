@@ -324,7 +324,7 @@ fn the_presets_have_the_documented_sizes() {
 const DOCUMENTED: [(usize, usize, u32, u32, u64); 4] = [
     (16, 71_987, 116, 101, 355),
     (20, 75_300, 116, 101, 454),
-    (22, 78_020, 116, 101, 533),
+    (22, 78_020, 115, 100, 533),
     (24, 78_916, 115, 100, 558),
 ];
 
@@ -370,6 +370,62 @@ fn the_maps_of_32_rows_reach_the_level_where_the_estimator_answers() {
     assert_eq!(widths.0, grid(rows, cols.min(16 * rows)));
     assert_eq!(widths.1, grid(rows, cols));
     assert!(least >= 100.0, "{least}");
+}
+
+/// A JSON line of the estimator's scripts, whose Python JSON writes `Infinity` and `-Infinity`
+/// for the costs it cannot give: strings here, which are not costs.
+fn estimator_line(line: &str) -> serde_json::Value {
+    let line = line
+        .replace("-Infinity", "\"-inf\"")
+        .replace("Infinity", "\"inf\"");
+    serde_json::from_str(&line).unwrap()
+}
+
+/// The instance of a JSON line of the estimator's scripts.
+fn instance_of(v: &serde_json::Value) -> Key {
+    (
+        v["rows"].as_u64().unwrap(),
+        v["bound"].as_u64().unwrap(),
+        v["cols"].as_u64().unwrap(),
+    )
+}
+
+/// The instances whose infinity-norm calls of `tools/lgsa_actual.py` come back infinite or raise at
+/// some widths of its grids (`tools/sis_overflow.jsonl`, every call of both grids, from
+/// `tools/sis_small.py`): **B** and **D** of the roots, of 256 rows and bound 7. Each is an
+/// instance of a preset, and its cost in the Euclidean norm at the bound β √*m*, for β its bound
+/// and *m* its columns (`tools/sis_euclid.jsonl`, from `tools/sis_euclid.py`), a lower bound on
+/// its cost, reaches the level (the crate's `docs/parameters.md`).
+#[test]
+fn the_instances_that_overflow_have_a_euclidean_bound() {
+    let costed = costed();
+    let mut overflow = std::collections::BTreeSet::new();
+    for line in include_str!("../../tools/sis_overflow.jsonl").lines() {
+        let v = estimator_line(line);
+        if v["cost"].as_f64().is_none() {
+            overflow.insert(instance_of(&v));
+        }
+    }
+    let mut bounded = std::collections::BTreeMap::new();
+    for line in include_str!("../../tools/sis_euclid.jsonl").lines() {
+        let v = estimator_line(line);
+        if let Some(least) = v.get("least") {
+            assert!(
+                bounded
+                    .insert(instance_of(&v), least.as_f64().unwrap())
+                    .is_none()
+            );
+        }
+    }
+    assert!(!overflow.is_empty());
+    assert_eq!(
+        overflow.iter().collect::<Vec<_>>(),
+        bounded.keys().collect::<Vec<_>>()
+    );
+    for (key, least) in &bounded {
+        assert!(costed.contains_key(key), "{key:?} is no preset's instance");
+        assert!(*least >= 100.0, "{key:?} costs 2^{least}");
+    }
 }
 
 /// An opening at the smallest preset verifies, encodes to the preset's sizes and is rejected for

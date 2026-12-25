@@ -3,6 +3,62 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+The presets of 2<sup>22</sup> and 2<sup>24</sup> evaluations are new (below), so their commitments
+and proofs differ from those of 0.1.1. For every other schedule, the other presets included,
+commitments, proofs and their encodings are those of 0.1.0 and 0.1.1, byte for byte, and so are
+the verifier's verdicts, whatever the number of threads, the feature `parallel` and the vector
+instructions (`tests/pinned.rs`). It needs kafes-math 0.1.3.
+
+### Changed
+
+- **Breaking**: new parameter sets at 2<sup>22</sup> and 2<sup>24</sup> evaluations
+  (`Schedule::preset`), with the roots of the paper's reference implementation: four digits of
+  base 2<sup>8</sup> in the ring of degree 2048 with **A** of rank 1, where 0.1.0's took eight
+  digits of base 16 in degree 512 with rank 3, with the reference's blocks, range
+  *b*<sup>⋆</sup> = 8, subring packing and **B** and **D** of rank 1 at degree 256, **B** in 8
+  slices. The folds after the root are those of the smallest proof, and at 2<sup>24</sup> the first
+  of them is the reference's too. The proofs keep 0.1.0's sizes (78,020 and 78,916 bytes) and the
+  least margins of 0.1.0 (1.91 and 0.45 bits), with commitments of 128 bytes and a Fiat-Shamir
+  error for 2<sup>15</sup> queries of 2<sup>−100.32</sup> and 2<sup>−100.08</sup>. Every
+  Module-SIS instance of the four presets was costed again with the Lattice Estimator
+  (`tools/sis_instances.jsonl`). **B** and **D** of the new roots, where the estimator's
+  infinity-norm calls overflow at the wider widths, rest on their Euclidean cost at the bound
+  β√*m*, a lower bound, of 168.48 bits at least (`tools/sis_euclid.jsonl`). The presets of
+  2<sup>16</sup> and 2<sup>20</sup> are 0.1.0's, byte for byte: with the reference's roots there,
+  commitments, proofs and verifications were slower on the EPYC Milan. The pinned digests of the
+  presets of 2<sup>22</sup> and 2<sup>24</sup> are new
+  ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
+- On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
+  `par::loops`).
+- A commitment keeps one scratch of kafes-math's products per worker
+  (`Ring::mat_vec_prepared_pieces_many_with`) in place of allocating the transforms of every group
+  of four blocks.
+- The verifier evaluates the matrices of a fold at α together (`relation::matrices_at`): they are
+  prefixes of one stream, so the chunks of the least degree are evaluated once over the longest
+  matrix and those of each larger degree derived from them, α<sup>*d*</sup> times the odd chunk plus
+  the even one, where each matrix was evaluated on its own.
+- Faster commitments and verifications. On one thread of an AMD EPYC Milan (AVX2), at
+  2<sup>22</sup> evaluations with the new preset, a commitment takes 394.3 ms, a proof 2.275 s
+  and a verification 15.06 ms, against 814.8 ms, 2.357 s and 22.11 ms for 0.1.1 at its preset,
+  and at 2<sup>16</sup>, whose preset keeps its bytes, 4.822 ms, 331.4 ms and 6.067 ms, where
+  0.1.0 took 13.50 ms, 3.482 s and 165.3 ms (means of three runs on a loaded machine, in different
+  sessions). Against the paper's reference implementation, run the same way on five machines,
+  alternately, it is faster at 31 of the 60 points (commit, prove and verify at four sizes on
+  each), against 25 for 0.1.1: every proof at 2<sup>16</sup> and 2<sup>20</sup>, and on the
+  x86-64 machines all proofs but one and all verifications but one, while its commitments at
+  2<sup>22</sup> and 2<sup>24</sup> take 1.28 to 2.89 times as long and its commitments and
+  verifications on the Neoverse cores, without NEON kernels of their own, are slower
+  ([docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md)).
+
+### Added
+
+- `tools/presets.py --reference-roots`, which gives the presets of this version, and
+  `tools/sis_euclid.py`, `tools/sis_overflow.jsonl` and `tools/sis_euclid.jsonl`: the estimator's
+  calls of the instances whose infinity-norm costs overflow and their Euclidean lower bounds, which
+  a test checks.
+
 ## [0.1.1] - 2026-12-24
 
 Commitments, proofs and their encodings are those of 0.1.0, byte for byte, and so are the

@@ -111,11 +111,13 @@ What the level of the presets rests on, in the paper's model:
    reduces collisions of the shared stream to ordinary Module-SIS instance by instance (Lemma
    10.20). The costs are the Lattice Estimator's under the classical core-SVP model, the lesser of
    its GSA and LGSA shapes ([docs/parameters.md](https://github.com/etairi/kafes/blob/main/akita/docs/parameters.md)).
-   For the compression maps it gives at least 273.9 bits for the first (64 rows, at most 8192
+   For the compression maps it gives at least 162.35 bits for the first (64 rows, at most 65,536
    columns in the presets) and 168.78 bits for the second (32 rows, 2048 columns, by direct calls,
    as the script cannot cost it), where the paper estimates 147.34 and 153.17 bits under the
-   quantum model with LGSA at the largest first map of Table 10 (App. G). The costs count
-   neither the ring nor the module structure, as the paper's do not.
+   quantum model with LGSA at the largest first map of Table 10 (App. G). For **B** and **D** of
+   the roots of 2<sup>22</sup> and 2<sup>24</sup> (256 rows, bound 7), where the estimator's infinity-norm calls overflow at the wider
+   widths, the costs rest on their Euclidean cost at the bound β√*m*, a lower bound, at least
+   168.48 bits. The costs count neither the ring nor the module structure, as the paper's do not.
 2. **The random oracle model** for SHAKE128: the challenges of the transcript (kafes-transcript,
    with kafes-sampling's streams for field elements and fold challenges) and the expansion of the
    setup ([docs/encodings.md](https://github.com/etairi/kafes/blob/main/akita/docs/encodings.md)).
@@ -145,9 +147,10 @@ ring switch once, at degree *d*<sub>car</sub>, and there is no tensor reduction 
 presets' level takes the paper's Fiat-Shamir budget (Eq. (195)): (*Q*<sub>max</sub> +
 1)ε<sub>int</sub> ≤ 2<sup>−100</sup> for *Q*<sub>max</sub> = 2<sup>15</sup>, where kafes-hachi's
 levels ask ε<sub>int</sub> ≤ 2<sup>−λ</sup> alone, the case *Q*<sub>max</sub> = 0. The presets
-have ε<sub>int</sub> of 2<sup>−115.99</sup> to 2<sup>−116.62</sup>, so the budget cannot grow
+have ε<sub>int</sub> of 2<sup>−115.08</sup> to 2<sup>−116.62</sup>, so the budget cannot grow
 much: with \|*E*\| ≈ 2<sup>128</sup>, the ring switch of the root alone costs 2 ·
-512/2<sup>128</sup> = 2<sup>−118</sup> (the presets' roots have *d*<sub>A</sub> = 512), and the
+2048/2<sup>128</sup> = 2<sup>−116</sup> at 2<sup>22</sup> and 2<sup>24</sup>, whose roots have
+*d*<sub>A</sub> = 2048, and 2<sup>−118</sup> at the others (*d*<sub>A</sub> = 512), and the
 paper's ceiling (its Eq. (215)) bounds λ<sub>FS</sub> by log<sub>2</sub>\|*E*\| − log<sub>2</sub>*c*
 − log<sub>2</sub>(*Q*<sub>max</sub> + 1) for any term *c*/\|*E*\|. A level of 128 bits, or one of 100
 bits for many more queries, needs a larger field (*k* = 8 over this *q*, outside the paper's *k* ∈
@@ -190,7 +193,7 @@ The crate documentation states each choice where it is made:
 
 - **Any security level for other schedules.** See the first paragraph.
 - **The level beyond 2<sup>15</sup> queries.** The Fiat-Shamir error grows linearly with the
-  queries to the random oracle: at 2<sup>40</sup> queries it is about 2<sup>−76</sup> for the
+  queries to the random oracle: at 2<sup>40</sup> queries it is about 2<sup>−75</sup> for the
   presets.
 - **The quantum random oracle model**, which the paper leaves to future work (its Section 14).
 - **Zero knowledge or hiding.** Commitments are deterministic, and the messages of an opening
@@ -204,7 +207,7 @@ The crate documentation states each choice where it is made:
   heavier challenge families above, and a rule that sizes or checks schedules other than the
   presets. The presets' costs take the lesser of the estimator's GSA and LGSA shapes: LGSA is the
   lesser for every instance (by 0.29 bits for the root's **A** at 2<sup>20</sup>, by more
-  elsewhere), and the compression map of 64 rows costs 779.51 bits under GSA against 273.9 to
+  elsewhere), and the compression map of 64 rows costs 779.51 bits under GSA against 162.35 to
   320.62 under LGSA. kafes-hachi's levels rate their instances under GSA alone, which this
   difference questions for its wide instances of small bounds.
 - The rest of the paper: the quotient-free check, the exact ℓ<sub>2</sub> route, setup

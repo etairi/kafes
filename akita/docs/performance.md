@@ -8,15 +8,14 @@ Part of the documentation of kafes-akita, whose
 `benches/akita.rs` (criterion 0.8) times the commitment, the proof and its verification at the
 four presets of `Schedule::preset` (100 bits), for polynomials of 2<sup>16</sup>, 2<sup>20</sup>,
 2<sup>22</sup> and 2<sup>24</sup> evaluations. It is built with
-`cargo bench -p kafes-akita --bench akita --no-run`, from this version and from 0.1.0, and run on
-one thread of each of five machines, on the EPYC Milan as
+`cargo bench -p kafes-akita --bench akita --no-run` and run on one thread of each of five
+machines, on the EPYC Milan as
 
 ```sh
 RAYON_NUM_THREADS=1 taskset -c 62 nice -n 19 <the bench binary> --bench
 ```
 
-and on the others pinned to vCPU 3 (`taskset -c 3`), 0.1.0 at 2<sup>16</sup> and 2<sup>20</sup>
-only (`--bench '/(16|20)$'`):
+and on the others pinned to vCPU 3 (`taskset -c 3`):
 
 | | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
 |---|---|---|---|---|---|
@@ -24,88 +23,30 @@ only (`--bench '/(16|20)$'`):
 | instructions | AVX2, FMA (no AVX-512) | AVX-512 with IFMA | AVX-512 with IFMA | NEON, SHA3, SVE2 | NEON |
 | system | Linux 7.0 (Ubuntu 24.04) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) | Linux 6.1 (Debian 12) |
 | compiler | rustc 1.100.0 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 | rustc 1.100.1 |
-| core | 62, pinned, at nice 19, with the machine's other jobs on other cores (a load average of about 240) | vCPU 3, the others idle | vCPU 3, the others idle | vCPU 3, the others idle | vCPU 3, the others idle |
+| core | 62, pinned, at nice 19, with the machine's other jobs on other cores | vCPU 3, the others idle | vCPU 3, the others idle | vCPU 3, the others idle | vCPU 3, the others idle |
 
 On x86-64 the build is for x86-64-v3 (`.cargo/config.toml`) and on AArch64 for the target's
 baseline, with the release profile (fat LTO, one codegen unit) and the default features. The
-products in the rings take kafes-math's transforms, and the crate's own kernels (below) run in
+products in the rings take kafes-math's transforms, and the crate's own kernels run in
 `kafes_simd::vectorize`. Both are compiled for several instruction sets and chosen at run time:
 AVX2 with FMA on the EPYC Milan, AVX-512 on the Sapphire Rapids and the Genoa, and the build's
-code, which has NEON, on the Neoverse cores (the bench prints the transforms' choice, `avx2+fma`,
-`avx512` or `neon`).
+code, which has NEON, on the Neoverse cores. With one thread in Rayon's pool, every loop runs on
+the calling thread (kafes-math's `par`).
 
 The evaluations and the point are uniform from a fixed seed, and the matrices come from 32 zero
 bytes. The setup (`Akita::new`, the expansion of the matrices) is not timed. Each proof of the
 bench is verified once before the measurements. A value is criterion's median of its 10 samples
 (the median in its `estimates.json`), and where a version ran several times, the mean of its
-medians. The reference and this version ran in turn (A, B, A, B) on every machine, and so did
-0.1.0 and this version on the four machines other than the EPYC Milan. There 0.1.0 ran first at
-every preset and once more at each size later on, and this version five times at every preset
-after the last change. The EPYC Milan ran other jobs on its other cores throughout, with a load
-average of about 240, so its values are those of a loaded machine, and they moved by up to 10%
-from one run to the next (below).
-
-## Results
-
-On every machine the commitments take 128 bytes and the proofs 71,987, 75,300, 78,020 and
-78,916 bytes at 2<sup>16</sup>, 2<sup>20</sup>, 2<sup>22</sup> and 2<sup>24</sup> evaluations
-(3, 4, 5 and 5 folds), the bytes of 0.1.0, and the tests find the digests that 0.1.0 pinned
-(`tests/pinned.rs`) with one thread and with several (three and eight, and eight and thirteen on
-the EPYC Milan), without the feature `parallel` and with `KAFES_SCALAR` set.
-
-On the EPYC Milan, 0.1.0 → this version (the factor of the means):
-
-| *N* | folds | commit | prove | verify |
-|---|---|---|---|---|
-| 2<sup>16</sup> | 3 | 13.50 ms → 4.688 ms (2.9×) | 3.482 s → 315.4 ms (11×) | 165.3 ms → 6.484 ms (25×) |
-| 2<sup>20</sup> | 4 | 187.0 ms → 59.45 ms (3.1×) | 8.914 s → 809.5 ms (11×) | 528.2 ms → 11.72 ms (45×) |
-| 2<sup>22</sup> | 5 | 2.113 s → 780.7 ms (2.7×) | 22.58 s → 2.304 s (9.8×) | 1.808 s → 21.39 ms (85×) |
-| 2<sup>24</sup> | 5 | 7.306 s → 3.220 s (2.3×) | 44.24 s → 4.589 s (9.6×) | 3.526 s → 26.80 ms (132×) |
-
-On the other machines, 0.1.0 → the version before the last two changes of this one (the
-matrices at α with AVX2 at most, and the matrices of the commitments kept in the transform
-domain), the first run of each:
-
-| | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
-|---|---|---|---|---|
-| commit, 2<sup>16</sup> | 11.58 ms → 5.738 ms (2.0×) | 8.027 ms → 3.819 ms (2.1×) | 12.96 ms → 6.165 ms (2.1×) | 24.06 ms → 11.42 ms (2.1×) |
-| commit, 2<sup>20</sup> | 162.8 ms → 67.85 ms (2.4×) | 109.5 ms → 43.96 ms (2.5×) | 185.1 ms → 68.03 ms (2.7×) | 346.6 ms → 134.2 ms (2.6×) |
-| prove, 2<sup>16</sup> | 2.551 s → 228.6 ms (11×) | 2.293 s → 179.4 ms (13×) | 2.234 s → 345.2 ms (6.5×) | 5.273 s → 780.6 ms (6.8×) |
-| prove, 2<sup>20</sup> | 6.431 s → 576.0 ms (11×) | 5.819 s → 427.7 ms (14×) | 5.747 s → 866.2 ms (6.6×) | 13.60 s → 1.967 s (6.9×) |
-| verify, 2<sup>16</sup> | 103.5 ms → 5.236 ms (20×) | 93.78 ms → 4.349 ms (22×) | 89.05 ms → 6.741 ms (13×) | 221.3 ms → 12.42 ms (18×) |
-| verify, 2<sup>20</sup> | 348.0 ms → 9.585 ms (36×) | 303.9 ms → 8.134 ms (37×) | 290.8 ms → 12.79 ms (23×) | 722.2 ms → 25.34 ms (28×) |
-
-The second run of each version came within 0.15 to 2.6% of the first for 0.1.0 and within 1.3
-to 4.6% for this version, at every benchmark of every machine.
-
-**What the times show.** The presets minimize the proof, not the time. On the EPYC Milan proving
-gains 9.6 to 11 times, and at 2<sup>16</sup> and 2<sup>20</sup> on the other machines 11 to 14
-times with AVX-512 and 6.5 to 6.9 times on the Neoverse cores, whose kernels are the build's code.
-Committing gains 2.3 to 3.1 times on the EPYC Milan, and 2.0 to 2.7 times on the others before the
-matrices were kept in the transform domain, which made the commitments 12 to 34% faster at
-2<sup>16</sup> and 2<sup>20</sup> in two pairs of runs on the EPYC Milan (at 2<sup>22</sup> and
-2<sup>24</sup> the two pairs disagree, by 17% and 0% faster against 10% and 8% slower, within the
-machine's spread). Verifying gains the most, 25 to 132 times on the EPYC Milan, where it takes 21.4
-and 26.8 ms at 2<sup>22</sup> and 2<sup>24</sup>: 0.1.0 built the tables of the weights,
-2<sup>μ′</sup> entries of *E* for each fold, and bound them. The paper reports 0.039 s to commit,
-0.510 s to open and 6.1 ms to verify at 2<sup>22</sup> coefficients on one thread of an AMD Ryzen 9
-9950X with AVX-512 (its Table 5), with its own presets, against which the next section compares.
-
-**Run to run.** On the EPYC Milan the least and the largest of this version's five medians of a
-benchmark differ by 12 to 34%, and 0.1.0's two runs by up to 24% (a verification at
-2<sup>20</sup> took 471.3 and 585.1 ms, and its release measured 590.8 ms). One run of this
-version with `KAFES_SCALAR` set came out 16 to 21% faster at 2<sup>16</sup> than the runs around
-it, and two more pairs of runs with and without it differed by at most 1.7%: a single run on this
-machine can be that far off, and the tables take the means of several. On the other machines the
-runs of each version came within 0.15 to 4.6% of each other.
+medians. The EPYC Milan ran other jobs on its other cores throughout, so its values are those of a
+loaded machine.
 
 ## Against the reference implementation
 
 **How the two ran.** The reference is the paper's implementation at commit c0cb822f
 (Apache-2.0 OR MIT), its `examples/profile` in the mode `dense_fp32`, the same field and
 extension of degree 4, built as its workspace builds it (rustc 1.95.0 from its toolchain file, its
-default features `parallel` and `transcript-blake2b`, the release profile) with
-`-C target-cpu=x86-64-v3` on x86-64, as kafes-akita is, and run on one thread:
+default features `parallel` and `transcript-blake2b` with `profile-ci-fp32`, the release profile)
+with `-C target-cpu=x86-64-v3` on x86-64, as kafes-akita is, and run on one thread:
 
 ```sh
 AKITA_MODE=dense_fp32 AKITA_NUM_VARS=<v> AKITA_PROFILE_PROVE_THREADS=1 RAYON_NUM_THREADS=1 \
@@ -119,195 +60,187 @@ the other three sizes, the existing rows unchanged. The profile commits, proves 
 A patch for the measurement, not part of either crate, repeats the commitment and the proof
 `AKITA_REPEAT` times after them, warm as criterion's samples are, and the verification on one
 thread as many times: 10 times, 6 at 2<sup>24</sup>, and a value is the median of the repetitions
-of all rounds. kafes-akita's values are criterion's medians as above, the mean of the rounds. On
-each machine the two ran in turn, the reference, kafes-akita, the reference, kafes-akita (three
-rounds on the EPYC Milan, two on the others, there pinned to vCPU 3 without nice). On the EPYC
-Milan the rest of the machine ran other jobs throughout (a load average of about 240), so the
-values there are those of a loaded machine.
+of all rounds. On each machine the two ran in turn, the reference, kafes-akita, the reference,
+kafes-akita: three rounds on the EPYC Milan, two on the others.
 
 In each table the factor after a value of kafes-akita is how many times faster than the
-reference it is, or how many times slower. On the EPYC Milan:
+reference it is, or how many times slower.
+
+On the EPYC Milan:
 
 | *N* | commit, reference | commit, kafes-akita | prove, reference | prove, kafes-akita | verify, reference | verify, kafes-akita |
 |---|---|---|---|---|---|---|
-| 2<sup>16</sup> | 9.040 ms | 4.921 ms (1.84×) | 990.7 ms | 333.5 ms (2.97×) | 9.005 ms | 6.746 ms (1.33×) |
-| 2<sup>20</sup> | 69.22 ms | 61.86 ms (1.12×) | 1.841 s | 838.9 ms (2.19×) | 13.74 ms | 12.08 ms (1.14×) |
-| 2<sup>22</sup> | 239.2 ms | 814.8 ms (3.41× slower) | 2.605 s | 2.357 s (1.11×) | 15.12 ms | 22.11 ms (1.46× slower) |
-| 2<sup>24</sup> | 901.6 ms | 3.272 s (3.63× slower) | 3.984 s | 4.697 s (1.18× slower) | 18.19 ms | 27.21 ms (1.50× slower) |
+| 2<sup>16</sup> | 9.276 ms | 4.822 ms (1.92×) | 992.8 ms | 331.4 ms (3.00×) | 8.941 ms | 6.067 ms (1.47×) |
+| 2<sup>20</sup> | 69.25 ms | 63.79 ms (1.09×) | 1.876 s | 849.6 ms (2.21×) | 14.02 ms | 11.07 ms (1.27×) |
+| 2<sup>22</sup> | 238.1 ms | 394.3 ms (1.66× slower) | 2.634 s | 2.275 s (1.16×) | 15.18 ms | 15.06 ms (1.01×) |
+| 2<sup>24</sup> | 925.3 ms | 1.656 s (1.79× slower) | 4.094 s | 4.340 s (1.06× slower) | 18.37 ms | 14.42 ms (1.27×) |
 
 On the Xeon Sapphire Rapids:
 
 | *N* | commit, reference | commit, kafes-akita | prove, reference | prove, kafes-akita | verify, reference | verify, kafes-akita |
 |---|---|---|---|---|---|---|
-| 2<sup>16</sup> | 7.119 ms | 4.717 ms (1.51×) | 679.9 ms | 219.3 ms (3.10×) | 6.469 ms | 5.306 ms (1.22×) |
-| 2<sup>20</sup> | 53.93 ms | 58.12 ms (1.08× slower) | 1.293 s | 560.7 ms (2.31×) | 10.13 ms | 9.320 ms (1.09×) |
-| 2<sup>22</sup> | 185.9 ms | 605.7 ms (3.26× slower) | 1.817 s | 1.490 s (1.22×) | 11.09 ms | 17.18 ms (1.55× slower) |
-| 2<sup>24</sup> | 690.6 ms | 2.524 s (3.65× slower) | 2.795 s | 2.825 s (1.01× slower) | 12.86 ms | 22.18 ms (1.72× slower) |
+| 2<sup>16</sup> | 7.134 ms | 4.371 ms (1.63×) | 679.8 ms | 216.0 ms (3.15×) | 6.464 ms | 4.952 ms (1.31×) |
+| 2<sup>20</sup> | 53.84 ms | 57.05 ms (1.06× slower) | 1.292 s | 551.3 ms (2.34×) | 10.13 ms | 8.444 ms (1.20×) |
+| 2<sup>22</sup> | 186.2 ms | 283.7 ms (1.52× slower) | 1.817 s | 1.388 s (1.31×) | 11.08 ms | 11.78 ms (1.06× slower) |
+| 2<sup>24</sup> | 689.9 ms | 1.143 s (1.66× slower) | 2.793 s | 2.597 s (1.08×) | 12.91 ms | 11.22 ms (1.15×) |
 
 On the EPYC Genoa:
 
 | *N* | commit, reference | commit, kafes-akita | prove, reference | prove, kafes-akita | verify, reference | verify, kafes-akita |
 |---|---|---|---|---|---|---|
-| 2<sup>16</sup> | 6.260 ms | 2.931 ms (2.14×) | 701.0 ms | 176.0 ms (3.98×) | 6.042 ms | 4.265 ms (1.42×) |
-| 2<sup>20</sup> | 46.26 ms | 35.49 ms (1.30×) | 1.338 s | 405.2 ms (3.30×) | 9.617 ms | 7.793 ms (1.23×) |
-| 2<sup>22</sup> | 157.7 ms | 404.4 ms (2.56× slower) | 1.890 s | 1.068 s (1.77×) | 10.59 ms | 14.24 ms (1.34× slower) |
-| 2<sup>24</sup> | 585.3 ms | 1.606 s (2.74× slower) | 2.913 s | 2.049 s (1.42×) | 12.57 ms | 17.56 ms (1.40× slower) |
+| 2<sup>16</sup> | 6.245 ms | 2.809 ms (2.22×) | 702.1 ms | 168.5 ms (4.17×) | 6.079 ms | 3.850 ms (1.58×) |
+| 2<sup>20</sup> | 46.11 ms | 35.14 ms (1.31×) | 1.340 s | 401.0 ms (3.34×) | 9.776 ms | 7.037 ms (1.39×) |
+| 2<sup>22</sup> | 157.5 ms | 213.0 ms (1.35× slower) | 1.892 s | 985.2 ms (1.92×) | 10.67 ms | 9.930 ms (1.07×) |
+| 2<sup>24</sup> | 586.5 ms | 752.8 ms (1.28× slower) | 2.921 s | 1.867 s (1.56×) | 12.71 ms | 9.496 ms (1.34×) |
 
 On the Neoverse V2:
 
 | *N* | commit, reference | commit, kafes-akita | prove, reference | prove, kafes-akita | verify, reference | verify, kafes-akita |
 |---|---|---|---|---|---|---|
-| 2<sup>16</sup> | 4.614 ms | 4.879 ms (1.06× slower) | 699.5 ms | 351.7 ms (1.99×) | 5.541 ms | 6.832 ms (1.23× slower) |
-| 2<sup>20</sup> | 34.49 ms | 62.28 ms (1.81× slower) | 1.324 s | 868.5 ms (1.52×) | 8.695 ms | 12.95 ms (1.49× slower) |
-| 2<sup>22</sup> | 118.7 ms | 633.7 ms (5.34× slower) | 1.849 s | 2.123 s (1.15× slower) | 9.489 ms | 24.79 ms (2.61× slower) |
-| 2<sup>24</sup> | 435.7 ms | 2.487 s (5.71× slower) | 2.816 s | 3.894 s (1.38× slower) | 11.21 ms | 33.04 ms (2.95× slower) |
+| 2<sup>16</sup> | 4.665 ms | 5.030 ms (1.08× slower) | 701.3 ms | 350.5 ms (2.00×) | 5.729 ms | 6.207 ms (1.08× slower) |
+| 2<sup>20</sup> | 34.75 ms | 63.42 ms (1.82× slower) | 1.327 s | 869.9 ms (1.53×) | 8.819 ms | 10.93 ms (1.24× slower) |
+| 2<sup>22</sup> | 118.7 ms | 333.5 ms (2.81× slower) | 1.853 s | 2.021 s (1.09× slower) | 9.580 ms | 14.48 ms (1.51× slower) |
+| 2<sup>24</sup> | 441.6 ms | 1.278 s (2.89× slower) | 2.821 s | 3.629 s (1.29× slower) | 11.39 ms | 13.30 ms (1.17× slower) |
 
 On the Neoverse N1:
 
 | *N* | commit, reference | commit, kafes-akita | prove, reference | prove, kafes-akita | verify, reference | verify, kafes-akita |
 |---|---|---|---|---|---|---|
-| 2<sup>16</sup> | 8.323 ms | 9.489 ms (1.14× slower) | 1.261 s | 772.6 ms (1.63×) | 9.249 ms | 12.50 ms (1.35× slower) |
-| 2<sup>20</sup> | 68.11 ms | 120.2 ms (1.77× slower) | 2.413 s | 1.933 s (1.25×) | 14.34 ms | 25.53 ms (1.78× slower) |
-| 2<sup>22</sup> | 237.8 ms | 1.147 s (4.82× slower) | 3.390 s | 4.789 s (1.41× slower) | 15.70 ms | 51.51 ms (3.28× slower) |
-| 2<sup>24</sup> | 887.2 ms | 4.660 s (5.25× slower) | 5.194 s | 8.737 s (1.68× slower) | 18.92 ms | 68.36 ms (3.61× slower) |
+| 2<sup>16</sup> | 8.323 ms | 9.218 ms (1.11× slower) | 1.260 s | 771.1 ms (1.63×) | 9.235 ms | 11.26 ms (1.22× slower) |
+| 2<sup>20</sup> | 68.24 ms | 117.7 ms (1.72× slower) | 2.415 s | 1.938 s (1.25×) | 14.39 ms | 21.64 ms (1.50× slower) |
+| 2<sup>22</sup> | 237.1 ms | 584.0 ms (2.46× slower) | 3.391 s | 4.573 s (1.35× slower) | 15.76 ms | 29.82 ms (1.89× slower) |
+| 2<sup>24</sup> | 883.0 ms | 2.267 s (2.57× slower) | 5.186 s | 8.216 s (1.58× slower) | 18.90 ms | 26.66 ms (1.41× slower) |
 
-The values of the two rounds of each machine (three on the EPYC Milan, where the version above ran
-five times) came within, at the most: EPYC Milan 10.7% for the reference and 14.3% for kafes-akita,
-Xeon Sapphire Rapids 2.1% for the reference and 4.2% for kafes-akita, EPYC Genoa 0.9% for the
-reference and 2.6% for kafes-akita, Neoverse V2 1.5% for the reference and 1.8% for kafes-akita,
-Neoverse N1 1.3% for the reference and 1.6% for kafes-akita.
+The values of the rounds of each machine came within, at the most: EPYC Milan 12.4% for the
+reference and 6.6% for kafes-akita, Xeon Sapphire Rapids 1.9% and 6.0%, EPYC Genoa 1.6% and 5.5%,
+Neoverse V2 0.9% and 0.6%, Neoverse N1 2.1% and 10.4%. On every machine the tests found the pinned
+digests of kafes-akita (`tests/pinned.rs`) with one, three and eight threads, without the feature
+`parallel` and with `KAFES_SCALAR` set, and the tests of the workspace passed on one thread, the
+pinned digests of kafes-greyhound, kafes-hachi and kafes-jindo included.
 
 **The parameters differ.** The reference's presets target 128 bits against a quantum adversary in
 the ADPS16 model with the ℓ<sub>∞</sub> route of its SIS tables, and kafes-akita's 100 bits against
-a classical one (`docs/parameters.md`), with other schedules and features. At 2<sup>22</sup>
-evaluations the reference's root commits to 4 digits of base 2<sup>8</sup> in a ring of degree
-2048 with a matrix of rank 1, 64 blocks of 32 elements, and its proof takes 61,285 bytes in 5
-folds and a terminal whose response is Golomb-coded. kafes-akita's root commits to 8 digits of base
-16 in a ring of degree 512 with **A** of rank 3, 64 blocks of 128 elements, and its proof takes
-78,020 bytes in 5 folds and a terminal of fixed-width coefficients. Both draw their root's fold
-challenges with 31 coefficients ±1 and 10 coefficients ±2.
+a classical one (`docs/parameters.md`). At 2<sup>22</sup> and 2<sup>24</sup> kafes-akita's roots
+are the reference's: four digits of base 2<sup>8</sup> in the ring of degree 2048 with a matrix of
+rank 1, 64 and 128 blocks of 32 and 64 elements, packing in the subring of degree 64 with the
+challenges (31, 10), and **B** and **D** of rank 1 at degree 256, **B** in 8 slices. After the root
+the schedules differ: the reference's sizes are not powers of two and its last folds and terminal
+take the Euclidean route with a Golomb-coded response, where kafes-akita's witnesses are powers of
+two, its folds are those of the smallest proof under its model and its terminal sends fixed-width
+coefficients. Its proofs take 78,020 and 78,916 bytes at 2<sup>22</sup> and 2<sup>24</sup>, the
+reference's 61,285 and 61,783. At 2<sup>16</sup> and 2<sup>20</sup> kafes-akita keeps 0.1.0's
+presets (roots of degree 512, of rank 2 and 3 on 4 and 3 digits), whose proofs take 71,987 and
+75,300 bytes, the reference's 57,005 and 60,476.
 
-**What stands in the way.** kafes-akita is faster than the reference at 25 of these 60 points. It
-proves faster at 2<sup>16</sup> and 2<sup>20</sup> on every machine (1.25 to 3.98 times), at
-2<sup>22</sup> on the three x86-64 machines (1.11 to 1.77 times) and at 2<sup>24</sup> on the Genoa
-(1.42 times), and it commits and verifies faster at 2<sup>16</sup> and 2<sup>20</sup> on the x86-64
-machines (1.09 to 2.14 times) but for the commitment at 2<sup>20</sup> on the Sapphire Rapids (1.08
-times slower). It is slower in every commitment and verification at 2<sup>22</sup> and
-2<sup>24</sup> (1.34 to 5.71 times), in those at 2<sup>16</sup> and 2<sup>20</sup> on the Neoverse
-cores (1.06 to 1.81 times), and in the proofs at 2<sup>24</sup> on the EPYC Milan (1.18 times), the Sapphire Rapids (1.01) and the Neoverse cores (1.38 and 1.68), and at
-2<sup>22</sup> on the Neoverse cores (1.15 and 1.41). The gaps at 2<sup>22</sup> and 2<sup>24</sup>
-come from the presets' work, which this version keeps (its bytes are those of 0.1.0):
+**What stands in the way.** kafes-akita is faster than the reference at 31 of these 60 points,
+against 25 for the first optimization pass: 9 on the EPYC Milan, 8 on the Sapphire Rapids, 10 on
+the Genoa and 2 on each Neoverse core. It proves faster at every size on the x86-64 machines but
+at 2<sup>24</sup> on the EPYC Milan (1.06 times slower), and at 2<sup>16</sup> and 2<sup>20</sup>
+on the Neoverse cores. It commits faster at 2<sup>16</sup> on the x86-64 machines and at
+2<sup>20</sup> on the EPYC Milan and the Genoa, and verifies faster on the x86-64 machines but at
+2<sup>22</sup> on the Sapphire Rapids (1.06 times slower), where the EPYC Milan's 1.01 times is
+within the spread of its rounds. Where it is slower, the profiles say why (`perf record -g` of
+whole runs as in the next section, with `-e cpu-clock` on the instances, whose virtual machines
+expose no counters, and the shares are of the cycles of the run):
 
-- **The commitment.** At 2<sup>22</sup> kafes-akita's root commits to 64 blocks of 128 · 8 =
-  1024 digit elements of degree 512 with a matrix of rank 3, and the reference's to 64 blocks of
-  32 · 4 = 128 digit elements of degree 2048 with a matrix of rank 1. Both take the products in
-  two primes (kafes-math's of 50 bits, the reference's of 30 bits in 32-bit words), so that per
-  prime kafes-akita transforms 65,536 elements of degree 512 against 8,192 of degree 2048, 1.6
-  times the butterflies, and multiplies 3 · 65,536 · 512 = 100,663,296 coefficients pointwise
-  against 8,192 · 2048 = 16,777,216, six times as many. These products took 51% of the cycles of a
-  run that set up and committed four times at 2<sup>22</sup> on the EPYC Milan
-  (`commit::products`, `perf`, before the matrices were kept). The reference's transforms of
-  32-bit words also take eight lanes of AVX2 where kafes-math's of doubles take four.
-- **The verifier.** It evaluates the matrices of the setup at α, in time linear in the setup (App.
-  C.4): the root's **A** has 3 · 1024 · 512 = 1,572,864 coefficients at 2<sup>22</sup> and
-  3,145,728 at 2<sup>24</sup>, against the reference's 262,144 and 524,288, and these evaluations
-  take 34% of a verification at 2<sup>22</sup> on the EPYC Milan (`relation::matrix_at`).
-- **The response.** At 2<sup>24</sup> it sums the sparse products of 128 challenges of 41 terms
-  over blocks of 256 · 8 · 512 = 1,048,576 coefficients, against the reference's 64 · 4 · 2048 =
-  524,288, and takes 0.62 s of a proof on the EPYC Milan (13%).
-- **The Neoverse cores.** The reference has NEON kernels of its own for its transforms of 32-bit
-  and 16-bit words and for its decompositions (`ntt/neon`, `decompose_fold_neon.rs`). kafes-math's
-  transforms and kafes-akita's kernels run the build's code there, NEON as the compiler
-  vectorizes it, and the commitments and verifications are 1.06 to 1.81 times slower even at
-  2<sup>16</sup> and 2<sup>20</sup>.
-
-kafes-akita's search (`tools/presets.py`, `docs/parameters.md`) covers roots of degree 64 to
-2048 and keeps the schedule of the smallest proof under its model at 100 bits, with its own
-features (a terminal of fixed-width coefficients, among others), and weighs no time. A search that
-weighs the work of the commitment and of the verifier is the way to presets that match the
-reference there, for a later version with new bytes. Within these presets, two measured costs
-remain: with the feature
-`parallel` on one thread a commitment at 2<sup>22</sup> took 774 and 836 ms in two runs on the
-EPYC Milan against 579 and 644 ms for a build without it, part of it the allocator's page faults
-on the pool's thread (715 ms with glibc's thresholds raised), and the response could sum its
-blocks in 16-bit lanes, flushed to 32 bits every 64 blocks, which would halve its vector
-operations.
-
+- **The commitments at 2<sup>22</sup> and 2<sup>24</sup>** (1.28 to 1.79 times slower on the
+  x86-64 machines, 2.46 to 2.89 on the Neoverse cores), **at 2<sup>20</sup> on the Sapphire
+  Rapids (1.06) and on the Neoverse cores, and at 2<sup>16</sup> on the Neoverse cores (1.08 and
+  1.11).** The roots of 2<sup>22</sup> and 2<sup>24</sup> do the reference's work, four digits a
+  coefficient in degree 2048, and the transforms take most of it: kafes-math transforms in
+  doubles, two primes of 50 bits, four lanes with AVX2, eight with AVX-512 and two with NEON,
+  where the reference transforms 32-bit words, eight lanes with AVX2, sixteen with AVX-512 and four
+  with its own NEON kernels. The forward transforms and the conversions into their lanes
+  (`TransformLanes`) take 35 and 40% of the cycles of three commitments at 2<sup>22</sup> on the
+  Genoa and the Sapphire Rapids, and the products, transforms included, 69 and 72% on the Neoverse
+  V2 and N1. A commitment also writes the digits of its blocks as 64-bit words to fresh memory,
+  128 MiB at 2<sup>22</sup> and 512 MiB at 2<sup>24</sup>, and the kernel's page faults take 38%
+  of the cycles of three commitments at 2<sup>22</sup> on the EPYC Milan, 20 and 25% on the
+  Sapphire Rapids and the Genoa (`asm_exc_page_fault`, with its callees). At 2<sup>16</sup> and
+  2<sup>20</sup> 0.1.0's roots take 4 and 3 digits in degree 512 with **A** of rank 2 and 3.
+- **The proofs at 2<sup>24</sup> on the EPYC Milan (1.06 times slower) and at 2<sup>22</sup> and
+  2<sup>24</sup> on the Neoverse cores (1.09 to 1.58).** On the EPYC Milan page faults
+  (`do_anonymous_page`) take 20% of the cycles of a commitment and a proof at 2<sup>24</sup> and
+  memmove 12%: kafes-akita keeps its
+  digits and witnesses in 64-bit words and its tables of *E* in four 64-bit words an element, and
+  its bench peaked at a resident set of 1.95 GB against 259 MB for the reference's profile at
+  2<sup>24</sup>. On the Neoverse cores the commitments inside the proof take 22 and 20% of a
+  commitment and a proof at 2<sup>24</sup>, and the rounds of the fused sum-check and of the range
+  check 26 and 29%, in the build's code.
+- **The verifications on the Neoverse cores (1.08 to 1.89 times slower) and at 2<sup>22</sup> on
+  the Sapphire Rapids (1.06).** The matrices at α take 21% of the cycles of 60 verifications at
+  2<sup>22</sup> on the Sapphire Rapids and the Genoa (`matrices_at`, its two loops), and at least
+  28% on both Neoverse cores, whose 32-bit products into 64-bit sums run the build's code there.
+  The structured evaluation of the weights takes 10 and 13% on the x86-64 instances and the
+  evaluation of the public rows 9.5 and 10.5%. The reference's setup has 524,288 elements at
+  2<sup>22</sup> (its log), where kafes-akita's verifier evaluates 2.26 million coefficients of its
+  folds' matrices.
+- **The Neoverse cores** run kafes-math's transforms and kafes-akita's kernels in the build's
+  code, NEON as the compiler vectorizes it: this version has no NEON kernels through kafes-simd's
+  dispatch, while the reference has its own for its transforms and decompositions.
 
 ## Where the time goes
 
-Measured on the EPYC Milan at 2<sup>22</sup> evaluations, one run each, with a build of the crate
-without `parallel` that adds timers around the phases (a patch for the measurement, not part of
-the crate), on core 62 (the timers of the prover take every fold's phases together):
+`perf record -g` at 999 Hz on core 62, with a profiling driver (not part of the crate) built with
+frame pointers, gives the shares of the cycles of whole runs on the EPYC Milan, each of which
+also sets up the context and draws the inputs (the expansion of the setup, the uniform
+evaluations and the value at the point take the rest of a run):
 
-| prover | 0.1.0 | this version |
-|---|---|---|
-| range check (the product tree and its stages) | 14.31 s | 544 ms |
-| fused relation sum-check | 6.185 s | 665 ms |
-| batched row of the relation (its table) | 684 ms | 233 ms |
-| range weights and the summand's tables | 840 ms | 39 ms |
-| partials | 421 ms | 148 ms |
-| nonces, fold challenges and response | 407 ms | 166 ms |
-| quotients | 388 ms | 358 ms |
-| commitments to the successor witnesses | 444 ms | 124 ms |
-| terminal and the rest | 45 ms | 13 ms |
-| proof | 23.75 s | 2.298 s |
+| run | shares of its cycles |
+|---|---|
+| three commitments at 2<sup>22</sup> | the products by the prepared matrix 44% (kafes-math's forward transforms 23%), the decomposition of the blocks into digits 17%, memmove 13%, and the kernel's page faults 38% across them |
+| a commitment at 2<sup>24</sup> | the products 36% (forward transforms 19%), the digits 15%, memmove 15%, page faults (`do_anonymous_page`) 25% |
+| a commitment and a proof at 2<sup>22</sup> | the fused sum-check's rounds 25%, the stages of the range check 15%, the bindings 13%, the commitments 16%, page faults 32% |
+| a commitment and a proof at 2<sup>24</sup> | the fused sum-check's rounds 16%, the stages of the range check 11%, the bindings 11%, the response 5.5%, the commitments 22%, memmove 12%, page faults (`do_anonymous_page`) 20% |
+| 60 verifications at 2<sup>22</sup>, 61% of the run | the matrices at α 16%, the structured evaluation of the weights 9.5%, the evaluation of the public rows 8.2% |
 
-| verifier | 0.1.0 | this version |
-|---|---|---|
-| batched row: its table (0.1.0), its targets and the matrices at α (this version) | 649.7 ms | 8.86 ms |
-| batched row at the point: binding the table (0.1.0), the structured evaluation | 545.8 ms | 5.00 ms |
-| range weights at the point | 777.5 ms | 0.10 ms |
-| terminal | 5.37 ms | 3.50 ms |
-| openings, range check and sum-checks | 1.49 ms | 1.21 ms |
-| verification | 1.982 s | 18.99 ms |
-
-`perf record -g`, one thread on core 62, gives the shares of the cycles of whole runs at
-2<sup>22</sup>: a run that sets up, commits once and proves once, one that sets up and commits
-four times, and one that sets up and verifies a stored proof 200 times. With 0.1.0 the products
-of *E* (`Fqk::mul`, one call a product) took 59% of the run that proves and the generic
-sum-check engine 16%, and kafes-math's forward transforms took 58% of the run that commits, as
-each block of the source transformed the matrix again. With this version the products by the
-prepared matrices, kafes-math's code inlined into `commit::products`, take 51% of the run that
-commits and 13% of the run that proves (its commitment included), the fused sum-check's rounds in
-lanes 8%, the dense rounds of the range check 6% and the bindings 5% of that run, and the
-matrices at α (`relation::matrix_at`) take 34% of the run that verifies, the structured
-evaluation 23%, SHAKE128 7% and kafes-math's transforms 6%.
+The page faults are those of fresh memory: a commitment writes the digits of its blocks as 64-bit
+words, 4 · 2<sup>22</sup> of them at 2<sup>22</sup> (128 MiB) and 4 · 2<sup>24</sup> at
+2<sup>24</sup> (512 MiB), and a proof its tables of *E* as four 64-bit words an element, each time
+in memory that the allocator takes from the system anew. A bench run of every preset peaked at a
+resident set of 1.95 GB, and the reference's profile at 2<sup>24</sup> (a commitment, a proof and a
+verification, repeated) at 259 MB (`/usr/bin/time -v`).
 
 ## What changed
 
-The largest first:
+Against the first optimization pass (the previous version of this file), on the EPYC Milan:
 
-- **The range check by digit classes.** The stages of the product tree held one table per factor
-  in *E* and took a generic product of degree up to 5 per pair. They now hold their tables as
-  functions of the witness's digits while few classes of digits meet many pairs, sum the
-  equality weights of the pairs of each pair of classes, and evaluate the summand once per pair
-  of classes, then go on with dense tables in lanes.
-- **The fused sum-check by structure.** Its rounds evaluate *w*(*m* + (*w* + 1)*k*), two products
-  a node, its first round sums over pairs of digits exactly in `i128`, and its range weights
-  *k* are never written out (`src/fused.rs`).
-- **The structured verifier** (`src/structured.rs`, the paper's Section 7.5 and Appendices B and
-  C), in place of the tables of the weights.
-- **Arithmetic of *E* on words and in lanes.** The hot loops reduce products of *E* with
-  2<sup>32</sup> ≡ 99 on 64-bit words, and the dense rounds, the bindings, the equality tables,
-  the batched row and the matrices at α take eight elements side by side (`src/lanes.rs`), whose
-  32-bit products compile to `vpmuludq` with AVX2 or AVX-512.
-- **Prepared matrices.** Commitments, compressions and the opening image multiply four source
-  vectors at a time by the matrix in the transform domain (kafes-math's `Ring::prepare_short`),
-  which the context keeps after its first use, as the reference's setup prepares its matrices. The
-  response sums the sparse products of the fold challenges in `i32` blocks, the quotients
-  transform each vector once for all the rows of a matrix, and the partials of the evaluation
-  trace multiply by embedded weights of seven coefficients as sparse elements.
+- **The presets of 2<sup>22</sup> and 2<sup>24</sup>** take the reference's roots
+  (`docs/parameters.md`): six times fewer pointwise products and 44 against 72 levels of
+  butterflies per coefficient in a commitment, half the response's work, and a matrix **A** six
+  times smaller to evaluate at α. The first pass measured, alternating with the reference in its
+  own session, commitments of 814.8 ms and 3.272 s, proofs of 2.357 and 4.697 s and verifications
+  of 22.11 and 27.21 ms at 2<sup>22</sup> and 2<sup>24</sup>, against 394.3 ms and 1.656 s,
+  2.275 and 4.340 s, and 15.06 and 14.42 ms here.
+- **One thread runs on the calling thread** (kafes-math's `par::dispatch`): with Rayon's pool of
+  one thread, every loop runs as the sequential loop where it is called, without Rayon's jobs and
+  the hand-over to the pool's thread, which allocates from its own arena. The first pass measured a
+  commitment at 2<sup>22</sup> without the feature `parallel` at 579 and 644 ms against 774 and
+  836 ms with it on one thread.
+- **A scratch for the products** (kafes-math's `Ring::mat_vec_prepared_pieces_many_with`): one
+  per worker for every group of four blocks of a commitment, where each group allocated 16 MiB of
+  transforms anew.
+- **The matrices of a fold at α from shared chunks** (`relation::matrices_at`): the matrices are
+  prefixes of one stream, so the chunks of the least degree are evaluated once over the longest and
+  those of each larger degree derived from them, 2.26 million coefficients over the folds at
+  2<sup>22</sup> where the matrices one by one took 4.03 million.
 
-Tried and not kept, one run each: binding the fused tables in the pass that evaluates the next
-round, which saved no time that the runs could tell from their spread at 2<sup>22</sup>, tables of
-*E* as four arrays of coordinates, whose binding took 9.8 against 10.4 ns an entry in a
-micro-benchmark (bounded by memory), too little for a second layout, and blocks of 32 or 128
-entries for the response in `i32`, which took 153 and 155 ms at 2<sup>22</sup> against 134 ms for
-blocks of 64. A build without the feature `parallel` proved in 919.8 ms and 2.742 s at
-2<sup>20</sup> and 2<sup>22</sup>, against 909.4 ms and 2.573 s for the default build on one
-thread in the run after it, with a standard deviation over its samples of 98 ms at
-2<sup>22</sup> against 20 ms: no gain from leaving Rayon out.
+Tried and not kept:
 
-No other number of threads was measured. Both versions divide their work among Rayon's threads,
-and this file measures one.
+- **The reference's roots at 2<sup>16</sup> and 2<sup>20</sup>.** With them (the build before the
+  scratch and the shared chunks), the EPYC Milan measured, in one round alternated with the
+  reference, commitments of 9.433 and 71.65 ms, proofs of 585.1 ms and 1.432 s and verifications of
+  8.981 and 13.72 ms, and the Sapphire Rapids, in two rounds, 7.638 and 78.82 ms, 401.9 and 989.1 ms,
+  and 7.218 and 11.34 ms (the first round's medians), all slower than with 0.1.0's presets in the
+  tables above. Four digits of degree 2048 take 44 levels of butterflies per coefficient against
+  36 and 27 for 0.1.0's roots, and the reference's roots double the successor witness there.
+- **The reference's folds after its root**, as far as kafes-akita can run them, for which the model of
+  `tools/presets.py` gave larger proofs or larger successor witnesses, except the first fold of
+  2<sup>24</sup>, which the preset takes (`docs/parameters.md`).
+
+The first pass, from 0.1.0: the range check by digit classes, the fused sum-check by structure,
+the structured verifier (the paper's Section 7.5 and Appendices B and C), arithmetic of *E* on
+words and in lanes of eight elements, and prepared matrices kept in the transform domain by the
+context. 0.1.0's commitments, proofs and verifications at 2<sup>16</sup> and 2<sup>20</sup>, whose
+presets this version keeps, took 13.50 and 187.0 ms, 3.482 and 8.914 s, and 165.3 and 528.2 ms on
+the EPYC Milan in that pass.

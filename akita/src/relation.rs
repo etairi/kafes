@@ -81,7 +81,7 @@ use crate::setup::View;
 use crate::trace;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly, Ring, Subfield};
 
 /// The public data of one fold's relation (module documentation).
@@ -303,6 +303,114 @@ pub(crate) fn matrix_at(_field: &Fqk<DEGREE>, alpha: &[E], m: &View<'_>) -> Vec<
         .collect()
 }
 
+/// The entries at $\alpha$ of several views of the setup's stream ([`matrix_at`] of each), with
+/// the work of the longest: the views are prefixes of one stream, row by row (Eq. (35)), so entry
+/// $(i, j)$ of a view of degree $d$ is the chunk $i m + j$ of the stream cut into runs of $d$, and
+/// a chunk of degree $2d$ at $\alpha$ is the chunk $2c$ of degree $d$ plus $\alpha^d$ times the
+/// chunk $2c + 1$. The chunks of the least degree are evaluated once over the longest view, those
+/// of each larger degree derived from them, exactly, so each view gets the values of
+/// [`matrix_at`]. Views that are not prefixes of the longest one's stream take [`matrix_at`].
+/// `alpha` holds the powers of $\alpha$ up to the largest degree.
+pub(crate) fn matrices_at(
+    field: &Fqk<DEGREE>,
+    alpha: &[E],
+    views: &[&View<'_>],
+) -> Vec<Vec<Vec<E>>> {
+    let longest = views
+        .iter()
+        .map(|v| v.coefficients())
+        .max_by_key(|c| c.len());
+    let shared = |v: &View<'_>| {
+        longest.is_some_and(|l| {
+            let c = v.coefficients();
+            c.is_empty() || (c.len() <= l.len() && core::ptr::eq(c.as_ptr(), l.as_ptr()))
+        })
+    };
+    let (Some(stream), Some(low), Some(high)) = (
+        longest,
+        views.iter().map(|v| v.d()).min(),
+        views.iter().map(|v| v.d()).max(),
+    ) else {
+        return Vec::new();
+    };
+    if !views.iter().all(|v| shared(v)) || alpha.len() <= high / 2 {
+        return views.iter().map(|v| matrix_at(field, alpha, v)).collect();
+    }
+    // The chunks of degree `d` that the views of degree `d` or more need.
+    let reach = |d: usize| {
+        views
+            .iter()
+            .filter(|v| v.d() >= d)
+            .map(|v| v.coefficients().len() / d)
+            .max()
+            .unwrap_or(0)
+    };
+    let mut kernels = kafes_simd::kernels();
+    kernels.vectorize_avx512 = false;
+    let mut base = vec![Ext([0u64; DEGREE]); reach(low)];
+    base.par_chunks_mut(64).enumerate().for_each(|(c, out)| {
+        kafes_simd::vectorize_with(
+            kernels,
+            ChunksAt {
+                alpha,
+                stream,
+                d: low,
+                first: 64 * c,
+                out,
+            },
+        );
+    });
+    let mut chunks = vec![(low, base)];
+    let mut d = low;
+    while d < high {
+        let previous = &chunks[chunks.len() - 1].1;
+        let shift = &alpha[d];
+        let next: Vec<E> = (0..reach(2 * d))
+            .into_par_iter()
+            .map(|c| field::add(&previous[2 * c], &field::mul(shift, &previous[2 * c + 1])))
+            .collect();
+        d *= 2;
+        chunks.push((d, next));
+    }
+    views
+        .iter()
+        .map(|v| {
+            let values = &chunks
+                .iter()
+                .find(|(d, _)| *d == v.d())
+                .expect(
+                    "every degree of the views is a power of two between the least and the largest",
+                )
+                .1;
+            (0..v.rows())
+                .map(|i| values[i * v.cols()..(i + 1) * v.cols()].to_vec())
+                .collect()
+        })
+        .collect()
+}
+
+/// The chunks of `d` residues of a stream at $\alpha$ ([`dot`]) from chunk `first` on, in
+/// `kafes_simd::vectorize`.
+struct ChunksAt<'a> {
+    alpha: &'a [E],
+    stream: &'a [u64],
+    d: usize,
+    first: usize,
+    out: &'a mut [E],
+}
+
+impl kafes_simd::Vectorize for ChunksAt<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        for (j, out) in self.out.iter_mut().enumerate() {
+            let at = (self.first + j) * self.d;
+            *out = dot(&self.stream[at..at + self.d], self.alpha);
+        }
+    }
+}
+
 /// $\sum_r w_r x_{r,j}$ for every column $j$ of the rows $x_r$.
 fn combine_rows(weights: &[E], rows: &[Vec<E>], width: usize) -> Vec<E> {
     (0..width)
@@ -508,15 +616,19 @@ impl Public<'_> {
         let top = lay.rows.iter().map(|r| r.degree).max().unwrap_or(d_a);
         let apow = powers(field, alpha, top.max(d_a) + 1);
         let factors = self.factors(field, &apow);
+        // Every matrix of the fold at alpha, from the shared prefixes of the setup's stream.
+        let mut views = vec![&self.a, &self.d, &self.b];
+        if let Some(maps) = &self.chains {
+            views.extend(maps.iter().flatten());
+        }
+        let mut at = matrices_at(field, &apow, &views).into_iter();
+        let mut next = || at.next().expect("one value per view");
+        let (a_at, d_at, outer) = (next(), next(), next());
+        let maps = self.chains.map(|_| [[next(), next()], [next(), next()]]);
         let inner: Vec<E> = (0..g.n_a).map(|a| row(Row::Inner(a))).collect();
-        let columns = combine_rows(&inner, &matrix_at(field, &apow, &self.a), g.width);
+        let columns = combine_rows(&inner, &a_at, g.width);
         let opening: Vec<E> = (0..f.n_d).map(|r| row(Row::Opening(r))).collect();
-        let openings = combine_rows(&opening, &matrix_at(field, &apow, &self.d), f.d_width);
-        let outer = matrix_at(field, &apow, &self.b);
-        let maps = self.chains.map(|maps| {
-            maps.each_ref()
-                .map(|m| m.each_ref().map(|m| matrix_at(field, &apow, m)))
-        });
+        let openings = combine_rows(&opening, &d_at, f.d_width);
 
         // The targets: the scalar row's, and the payloads, as the outer and opening rows' targets
         // or, at a compressed level, as the targets of the chains' last rows.
@@ -985,4 +1097,49 @@ pub(crate) fn quotient_digits(
             Ok(digits)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::field::P32;
+    use crate::setup::Setup;
+
+    /// [`matrices_at`] gives every view the values of [`matrix_at`]: views of degrees 8 to 128 of
+    /// one stream, of several shapes, at a random point, the shortest views of the least degree,
+    /// a degree that no view has between two that some have, and an empty view.
+    #[test]
+    fn shared_chunks_give_the_matrices_at_alpha() {
+        let field = field::p32().unwrap();
+        let setup = Setup::new(&[7u8; 32], P32, 1 << 14).unwrap();
+        let rings: Vec<Ring> = [8usize, 16, 64, 128]
+            .iter()
+            .map(|d| Ring::new(P32, *d).unwrap())
+            .collect();
+        let alpha = crate::testing::points(3, 1)[0];
+        let apow = powers(&field, &alpha, 129);
+        let shapes = [
+            (0usize, 2usize, 3usize),
+            (1, 4, 5),
+            (2, 3, 7),
+            (3, 2, 33),
+            (0, 1, 1),
+        ];
+        let mut views: Vec<View<'_>> = shapes
+            .iter()
+            .map(|(r, rows, cols)| setup.view(&rings[*r], *rows, *cols).unwrap())
+            .collect();
+        views.push(setup.view(&rings[1], 0, 9).unwrap());
+        let refs: Vec<&View<'_>> = views.iter().collect();
+        let got = matrices_at(&field, &apow, &refs);
+        for (view, values) in views.iter().zip(&got) {
+            assert_eq!(
+                values,
+                &matrix_at(&field, &apow, view),
+                "{} x {}",
+                view.rows(),
+                view.cols()
+            );
+        }
+    }
 }

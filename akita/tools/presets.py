@@ -386,7 +386,10 @@ def least_digits(bz, V, ncoef):
     return None
 
 
-def make_level(ell, h, smax, base, d_a, d_car, bstar, lb, compressed):
+def make_level(ell, h, smax, base, d_a, d_car, bstar, lb, compressed, outer_shape=None):
+    """One level: the least digits and ranks of the given shape. `outer_shape` = (d_B, d_D,
+    slices) fixes the degrees of B and D and the slices (the reference's roots), else d_B and d_D
+    are 128 at most and the slices the ones of the least outer image."""
     fam = FAMS[d_car if d_car else d_a]
     B = 2**lb
     M = 2**ell // (B * d_a)
@@ -401,8 +404,12 @@ def make_level(ell, h, smax, base, d_a, d_car, bstar, lb, compressed):
         return None
     d_op = K * d_car if d_car else d_a
     d_b, d_d, delta_open = min(128, d_a), min(128, d_op), num_digits(P32, bstar)
+    slice_options = (1, 2, 4)
+    if outer_shape is not None:
+        d_b, d_d, fixed = outer_shape
+        slice_options = (fixed,)
     outer = None
-    for slices in (1, 2, 4):
+    for slices in slice_options:
         if slices <= B:
             n_b = least_rank_small(d_b, bstar - 1, (B // slices) * n_a * d_a * delta_open)
             if n_b is not None and (outer is None or slices * n_b < outer[0] * outer[1]):
@@ -481,6 +488,82 @@ def search(nv):
     return out
 
 
+# The reference's roots: the rows of its planner for p32, dense, at 2^16, 2^20, 2^22 and 2^24 (the
+# reference implementation at commit c0cb822f, its `gen_schedule_artifacts` with these sizes added
+# to FP32_DENSE_KEYS). Every one is of degree 2048 and rank 1 on four digits of base 2^8, with
+# b* = 8, packing in the subring of degree 64 with the challenges (31, 10), and B and D of rank 1
+# at degree 128 (2^16) or 256 (the others), B in 8 slices: here the ring elements M of one block
+# and the degree of B and D at each size.
+REFERENCE_ROOTS = {16: (4, 128), 20: (16, 256), 22: (32, 256), 24: (64, 256)}
+# The sizes whose presets take the reference's root (0.2.0): at 2^16 and 2^20 its four digits of
+# degree 2048 cost more transforms than 0.1.0's roots (44 levels of butterflies per coefficient
+# against 36 and 27) and a successor witness twice as large, and a run on the EPYC Milan found
+# commitments, proofs and verifications slower than 0.1.0's presets there (docs/performance.md), so
+# those keep 0.1.0's.
+REFERENCE_ROOT_SIZES = (22, 24)
+
+
+def reference_root(nv):
+    """The reference's root at 2^nv as a level of this crate, with the least digits of the
+    presets' completeness and the least ranks of the model."""
+    M, d_bd = REFERENCE_ROOTS[nv]
+    lb = nv - 11 - int(math.log2(M))
+    return make_level(nv, 0, 128, 256, 2048, 64, 8, lb, True, (d_bd, d_bd, 8))
+
+
+# The reference's first fold after its root at each size, in the same rows: d_A, d_car, M, b* and
+# (d_B, d_D, slices), its ranks and digits left to the model.
+REFERENCE_FIRST_FOLDS = {16: (256, 64, 256, 32, (128, 128, 1)), 20: (1024, 256, 64, 8, (256, 256, 4)),
+                         22: (512, 128, 256, 8, (256, 256, 4)), 24: (512, 64, 256, 8, (256, 256, 2))}
+
+
+def successors(s):
+    """The entries of every successor witness, 2^mu' for each fold: the prover's work grows with
+    them."""
+    return sum(2**f["mu"] for f in plan(s)[0])
+
+
+def search_reference_root(nv):
+    """The smallest proof whose root is the reference's (`reference_root`), the folds after it
+    found by `best` as in `search`, unless the reference's first fold after its root, then the
+    folds of `best`, gives a proof and successor witnesses no larger."""
+    root = reference_root(nv)
+    mu = fold_geometry(root, nv, 0, 256)["mu"]
+    sub = best(mu, 1, root.b_range, True, 1)
+    found = Schedule(nv, 256, [root] + sub[1], sub[2])
+    d_a, d_car, M, bstar, outer = REFERENCE_FIRST_FOLDS[nv]
+    lb = mu - int(math.log2(d_a)) - int(math.log2(M))
+    first = make_level(mu, 1, root.b_range // 2 if d_car else root.b_range, 2, d_a, d_car, bstar, lb,
+                       True, outer) if lb >= 0 and outer[2] <= 2**lb else None
+    if first is not None:
+        nxt = best(fold_geometry(first, mu, 1, 256)["mu"], 2, bstar, True, 2)
+        if nxt is not None:
+            other = Schedule(nv, 256, [root, first] + nxt[1], nxt[2])
+            if proof_bytes(other) <= proof_bytes(found) and successors(other) <= successors(found):
+                return other
+    return found
+
+
+def setup_size(s):
+    """The coefficients of every matrix of the setup (n m d for a matrix of n by m over R_{q,d}),
+    which the verifier evaluates at alpha in time linear in their number."""
+    folds, term = plan(s)
+    total = 0
+    for f in folds:
+        l = f["l"]
+        total += l.n_a * f["width"] * l.d_a + l.n_b * f["m_b"] * l.d_b + l.n_d * f["m_d"] * l.d_d
+        for c in f["chains"] or []:
+            total += sum(rank * width * deg for _, deg, rank, width in c)
+    t = term["t"]
+    return total + t.n_a * t.block * t.d_a
+
+
+def root_products(s):
+    """The pointwise products of the root's commitment: n_A m_A d_A per block, for every block."""
+    f = plan(s)[0][0]
+    return f["l"].n_a * f["width"] * f["l"].d_a * f["blocks"]
+
+
 def reference_scaled(nv):
     """The reference's decoded schedule for 2^30 (its ranks, ring degrees and ranges), scaled to
     2^nv with power-of-two blocks, every response's digits the least of the presets' completeness,
@@ -544,7 +627,8 @@ def to_json(s, name):
 def show(s, name):
     folds, term = plan(s)
     print(f"{name}: base {s.base}, {proof_bytes(s)} bytes, epsilon_int 2^{knowledge_error(s):.2f}, completeness per "
-          f"nonce 2^{max(completeness(s)):.1f} at most")
+          f"nonce 2^{max(completeness(s)):.1f} at most, setup {setup_size(s)} coefficients, root products "
+          f"{root_products(s)}")
     for f in folds:
         l = f["l"]
         print(f"  fold {f['h']}: 2^{f['variables']} -> 2^{f['mu']}, d_A {l.d_a}, d_car {l.d_car}, n_A {l.n_a}, "
@@ -559,10 +643,16 @@ def show(s, name):
 if __name__ == "__main__":
     out = []
     for nv in (16, 20, 22, 24):
+        if "--reference-roots" in sys.argv and nv in REFERENCE_ROOT_SIZES:
+            s = search_reference_root(nv)
+            show(s, f"the reference's root at 2^{nv}, then the smallest proof")
+            out.append(to_json(s, f"100-v{nv}"))
+            continue
         cands = search(nv)
         show(cands[0][1], f"best of 2^{nv}")
         out.append(to_json(cands[0][1], f"100-v{nv}"))
-    show(reference_scaled(24), "the reference's shapes scaled to 2^24")
+    if "--reference-roots" not in sys.argv:
+        show(reference_scaled(24), "the reference's shapes scaled to 2^24")
     if "--json" in sys.argv:
         with open(sys.argv[sys.argv.index("--json") + 1], "w") as fh:
             fh.write("\n".join(out) + "\n")

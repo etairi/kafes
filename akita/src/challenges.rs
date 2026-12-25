@@ -90,7 +90,7 @@ mod norm;
 pub(crate) use norm::Filter;
 
 use crate::{Error, Result};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_sampling::ShakePrg;
 use kafes_sampling::uniform::uniform_below;
 use num_bigint::BigUint;

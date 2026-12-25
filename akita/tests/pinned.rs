@@ -1,9 +1,10 @@
 //! Pinned bytes and verdicts: the SHA-256 of the commitment, the value and the proof of an opening
 //! at fixed inputs, and the SHA-256 of the verifier's verdicts on that proof, on the opening with a
 //! changed value, point, context or commitment, and on copies of the proof with one bit flipped at
-//! spread positions, for the schedules of the unit tests and for the four presets. They were
-//! recorded with kafes-akita 0.1.0, before its arithmetic was optimized, and an optimized prover or
-//! verifier must not change a byte or a verdict. These are regression values of this
+//! spread positions, for the schedules of the unit tests and for the four presets. Those of the
+//! test schedules and of the presets of 2^16 and 2^20 were recorded with kafes-akita 0.1.0, before
+//! its arithmetic was optimized, those of the presets of 2^22 and 2^24 with their presets of 0.2.0,
+//! and an optimized prover or verifier must not change a byte or a verdict. These are regression values of this
 //! implementation, not independent known answers. They do not depend on the number of threads, on
 //! the feature `parallel` or on the vector instructions (`KAFES_SCALAR`), and the tests run every
 //! way (docs/testing.md). With `KAFES_AKITA_VERDICTS` set, every verdict is printed.
@@ -411,8 +412,8 @@ fn the_preset_of_22_variables_is_pinned() {
         22,
         222,
         (
-            "b3168dbe356667c83d09cbcfbeed258a09386264e9a989519c7ad14e38d13239",
-            "843114ce6953a3f72be3809297c1b6dfdfccbcdae7e0a818bbe9f2c3e35ddd86",
+            "af7a1401216c252c36a04913cec3fe9d90c49db2cc540d30cebe3809b04411b4",
+            "379679ac0d5523d3ae648a27111331eff531c5a8b653890d372d0c6e25f55dac",
         ),
     );
 }
@@ -424,8 +425,8 @@ fn the_preset_of_24_variables_is_pinned() {
         24,
         224,
         (
-            "880b5bf62c6b3265c87ef4265c6e9389209a0a32193bbbd099074cab9015eb7d",
-            "ad9cd5ff608aa338a8c69f1f24bb13748e8c03fc042fb93ed3ac284664e17c91",
+            "35f58b01e9c8cb8aed69cd918ca8c1ef349790182cfef381a6f2f5f539bfe042",
+            "d7498b51ddb8a5a5a15740d377f87074528f16f69cfa60d7e933c41a6ffcc125",
         ),
     );
 }

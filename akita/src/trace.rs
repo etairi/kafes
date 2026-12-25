@@ -21,7 +21,7 @@ use crate::field::{DEGREE, E};
 use crate::mle;
 use crate::schedule::Geometry;
 use crate::{Error, Result};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly, Ring, Sparse, Subfield};
 
 /// The weights of a reduced point on one commitment (module documentation).

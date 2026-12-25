@@ -56,7 +56,7 @@ use crate::field::{self, DEGREE, E};
 use crate::mle::{self, PARALLEL_FROM};
 use crate::{Error, Result};
 use kafes_math::fqk::LazySum;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Zq};
 
 /// The largest degree $\ell$ of a [`Shape`]. Akita's sum-checks have degree at most 5, and with

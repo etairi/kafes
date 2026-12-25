@@ -50,7 +50,7 @@ use crate::sumcheck::{self, Rounds, Shape};
 #[cfg(test)]
 use crate::sumcheck::{Summand, Term};
 use crate::{Error, Result};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk};
 use kafes_simd::Kernels;
 

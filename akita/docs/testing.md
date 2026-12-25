@@ -114,6 +114,9 @@ but for the pinned bytes and verdicts of `tests/pinned.rs`.
     reaches 100 bits under both shapes, and the maps of 32 rows, which the script cannot cost,
     reach it at every width of the script's grids where the estimator answers
     (`tools/sis_small.jsonl`),
+  - the instances whose infinity-norm calls overflow at some width (`tools/sis_overflow.jsonl`,
+    **B** and **D** of the roots) are exactly those of `tools/sis_euclid.jsonl`, each a preset's
+    instance whose Euclidean lower bound reaches 100 bits,
   - the proof sizes and the whole bits of both errors are those of docs/parameters.md,
   - an opening at the smallest preset verifies, encodes to its sizes and is rejected for another
     value (the larger presets run in the benchmarks),
@@ -128,13 +131,16 @@ but for the pinned bytes and verdicts of `tests/pinned.rs`.
   proof of an opening at fixed inputs, and the SHA-256 of the verifier's verdicts on that proof
   (accepted), on the opening with a changed value, point, context or commitment, and on copies of
   the proof with one bit flipped at 128 (test schedules) or 48 (presets) spread positions, each
-  rejected, by the decoder or at a check that it names. They were recorded with 0.1.0, before
-  its arithmetic was optimized, and every later version must give the same digests: the same
-  bytes, and the same verdicts from the structured evaluation of the verifier's weights as from
-  0.1.0's evaluation of their tables. The presets of 2<sup>20</sup>, 2<sup>22</sup> and
-  2<sup>24</sup> evaluations are ignored by default. These are regression values of this
-  implementation, not independent known answers. With `KAFES_AKITA_VERDICTS` set, every verdict
-  is printed.
+  rejected, by the decoder or at a check that it names. Those of the test schedules and of the
+  presets of 2<sup>16</sup> and 2<sup>20</sup> were recorded with 0.1.0, before its arithmetic
+  was optimized, and those of the presets of 2<sup>22</sup> and 2<sup>24</sup>, which are new in
+  0.2.0, with 0.2.0. The code of 0.1.0 with the presets of 0.2.0 gives these digests too (the
+  commit of 0.1.0's pinned tests with `src/security/presets.rs` and `tests/pinned.rs` of 0.2.0).
+  Every later version must give the same digests: the same bytes, and the same verdicts from the
+  structured evaluation of the verifier's weights as from 0.1.0's evaluation of their tables.
+  The presets of 2<sup>20</sup>, 2<sup>22</sup> and 2<sup>24</sup> evaluations are ignored by
+  default. These are regression values of this implementation, not independent known answers.
+  With `KAFES_AKITA_VERDICTS` set, every verdict is printed.
 * **The structured evaluation** (`src/structured.rs`): the verifier's evaluation of the batched
   row from the factors of its weights is the extension of the prover's table at random points,
   at folds of both opening methods, with and without compression, at the folds of the smallest

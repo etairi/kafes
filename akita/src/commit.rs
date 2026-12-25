@@ -33,7 +33,7 @@ use crate::schedule::{Geometry, OpeningMethod, Outer};
 use crate::setup::View;
 use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Poly, Ring, Subfield};
 
 /// The prover's side of one commitment (module documentation).
@@ -188,11 +188,14 @@ pub(crate) fn products(
     }
     let (prepared, _) = ctx.prepared(ring, m, norm)?;
     let step = kafes_math::rns::NADDS;
+    // One scratch per worker: the transforms of a group take megabytes, which every group would
+    // otherwise allocate and fault in anew.
     let groups = vectors
         .par_chunks(GROUP)
-        .map(|group| {
+        .map_init(kafes_math::rns::Scratch::default, |scratch, group| {
             let pieces = (0..width).step_by(step).map(|e| e..(e + step).min(width));
-            Ok(ring.mat_vec_prepared_pieces_many(
+            Ok(ring.mat_vec_prepared_pieces_many_with(
+                scratch,
                 &prepared,
                 group.len(),
                 pieces,

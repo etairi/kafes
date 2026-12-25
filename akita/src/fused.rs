@@ -25,7 +25,7 @@ use crate::field::{self, DEGREE, E, P32};
 use crate::lanes::{LANES, Lanes, Sums};
 use crate::mle::{self, CHUNK, EqAt, PARALLEL_FROM};
 use crate::sumcheck::Rounds;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk};
 use kafes_simd::Kernels;
 

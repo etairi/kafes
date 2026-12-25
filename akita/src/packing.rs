@@ -42,7 +42,7 @@ use crate::mle;
 use crate::schedule::Geometry;
 use crate::{Error, Result};
 use kafes_math::fqk::LazySum;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly};
 
 /// The weights of a point on a commitment packed by coefficients (module documentation).

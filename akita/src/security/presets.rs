@@ -85,9 +85,9 @@ pub(crate) fn schedule(variables: usize, lambda: u32) -> Option<Schedule> {
             terminal(64, 14, 256, D64, 8032),
         ),
         22 => (
-            16,
+            256,
             vec![
-                shape(512, Packing { d_car: 64 }, 3, 128, 8, (128, 2), 1, D64, 5, (128, 1), true),
+                shape(2048, Packing { d_car: 64 }, 1, 32, 8, (256, 1), 8, D64, 6, (256, 1), true),
                 shape(256, Packing { d_car: 64 }, 4, 512, 8, (128, 1), 1, D64, 4, (128, 1), true),
                 shape(64, Trace, 13, 1024, 8, (64, 2), 1, D64, 4, (64, 2), true),
                 shape(64, Trace, 13, 512, 16, (64, 4), 1, D64, 3, (64, 2), true),
@@ -96,10 +96,10 @@ pub(crate) fn schedule(variables: usize, lambda: u32) -> Option<Schedule> {
             terminal(64, 14, 256, D64, 8032),
         ),
         24 => (
-            16,
+            256,
             vec![
-                shape(512, Packing { d_car: 64 }, 3, 256, 8, (128, 2), 1, D64, 5, (128, 1), true),
-                shape(256, Packing { d_car: 64 }, 4, 1024, 8, (128, 1), 1, D64, 4, (128, 1), true),
+                shape(2048, Packing { d_car: 64 }, 1, 64, 8, (256, 1), 8, D64, 6, (256, 1), true),
+                shape(512, Packing { d_car: 64 }, 2, 256, 8, (256, 1), 2, D64, 4, (256, 1), true),
                 shape(128, Trace, 6, 512, 16, (128, 2), 1, D128, 3, (128, 1), true),
                 shape(256, Trace, 3, 128, 16, (128, 1), 1, D256, 3, (128, 1), true),
                 shape(128, Trace, 6, 256, 64, (128, 2), 1, D128, 2, (128, 2), false),

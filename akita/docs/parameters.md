@@ -19,20 +19,43 @@ release.
 |---|---|---|---|---|---|---|---|
 | 16 | 3 | 128 B | 71,987 B | 1.91 bits, **A**<sub>term</sub> | 2<sup>−116.62</sup> | 2<sup>−101.62</sup> | 355 |
 | 20 | 4 | 128 B | 75,300 B | 1.91 bits, **A**<sub>term</sub> | 2<sup>−116.40</sup> | 2<sup>−101.40</sup> | 454 |
-| 22 | 5 | 128 B | 78,020 B | 1.91 bits, **A**<sub>term</sub> | 2<sup>−116.23</sup> | 2<sup>−101.23</sup> | 533 |
-| 24 | 5 | 128 B | 78,916 B | 0.45 bits, **A** of fold 2 | 2<sup>−115.99</sup> | 2<sup>−100.99</sup> | 558 |
+| 22 | 5 | 128 B | 78,020 B | 1.91 bits, **A**<sub>term</sub> | 2<sup>−115.32</sup> | 2<sup>−100.32</sup> | 533 |
+| 24 | 5 | 128 B | 78,916 B | 0.45 bits, **A** of fold 2 | 2<sup>−115.08</sup> | 2<sup>−100.08</sup> | 558 |
 
 The least margin is the least cost of the preset's Module-SIS instances less 100 bits, over the
-instances that the estimator costs (the maps of 32 rows below are the exception). The knowledge
+instances that the estimator costs (the maps of 32 rows below are the exception, and **B** and
+**D** of the roots, of 256 rows and bound 7, rest on a Euclidean bound where the estimator
+overflows, below). The knowledge
 error ε<sub>int</sub> and the Fiat-Shamir error for *Q*<sub>max</sub> = 2<sup>15</sup> queries
 (`QUERY_BUDGET`) are the paper's Eqs. (194) and (195), as below, and the honest queries those of
 an honest prover that tries every nonce. The test `the_presets_have_the_documented_sizes` pins the
 proof sizes and the whole bits of both errors.
 
+**The roots of 2<sup>22</sup> and 2<sup>24</sup> are the reference implementation's** (version
+0.2.0 of this crate). They commit to four digits of base 2<sup>8</sup> in the ring of degree
+*d*<sub>A</sub> = 2048 with **A** of rank 1, as the rows of the reference's planner for this field
+at these sizes do (its commit c0cb822f, `gen_schedule_artifacts`), with its blocks, its range
+*b*<sup>⋆</sup> = 8, its packing in the subring of degree 64 and its **B** and **D** of rank 1 at
+degree 256, **B** in 8 slices. 0.1.0's roots there took 8 digits of base 16 in degree 512 with
+**A** of rank 3: a commitment at 2<sup>22</sup> took six times the pointwise products of these, and
+the verifier evaluated a matrix **A** six times as large at α. The folds after the root are those
+of the smallest proof (below), which at 2<sup>22</sup> are 0.1.0's, but at 2<sup>24</sup>, whose
+first fold after the root is the reference's too (degree 512, rank 2, its blocks, **B** and **D**
+at degree 256, **B** in 2 slices), as large a proof as 0.1.0's fold there, with half its products
+and a quarter of its matrix **A**. The presets of 2<sup>16</sup> and 2<sup>20</sup> are 0.1.0's:
+with the reference's roots there (its blocks of 4 and 16 elements, then the smallest proof, proofs of
+74,516 and 77,908 B), a run on one thread of the EPYC Milan found commitments, proofs and
+verifications slower than with 0.1.0's presets (`docs/performance.md`). Four digits of degree 2048
+take 44 levels of butterflies per coefficient against 36 and 27 for 0.1.0's roots of degree 512
+(four digits of base 2<sup>8</sup> and three of base 2<sup>11</sup>), the transforms of
+kafes-math take most of a commitment, and the successor witness of the reference's root is
+2<sup>19</sup> and 2<sup>21</sup> entries against 0.1.0's 2<sup>18</sup> and 2<sup>20</sup>.
+
 Each fold opens the commitment to the vector of 2<sup>ℓ</sup> entries before it and leaves a
 successor witness of 2<sup>μ′</sup> entries. Every carried base equals the fold's range
 *b*<sup>⋆</sup> (*b*<sub>1</sub> = *b*<sub>*z*</sub> = the quotient base = *b*<sup>⋆</sup>), the
-outer commitment has one slice (*S*<sub>B</sub> = 1), and every fold and the terminal have
+outer commitment has one slice (*S*<sub>B</sub> = 1) but at the roots of 2<sup>22</sup> and
+2<sup>24</sup> (8) and the next fold of 2<sup>24</sup> (2), and every fold and the terminal have
 *N*<sub>try</sub> = 32 nonces. The opening method is the paper's Eq. (127): packing at levels 0 and
 1, with challenges in the subring of degree *d*<sub>car</sub>, and the evaluation trace after them.
 
@@ -45,13 +68,13 @@ outer commitment has one slice (*S*<sub>B</sub> = 1), and every fold and the ter
 | | | 1 | 20 → 19 | 256 | packing, *d*<sub>car</sub> = 64 | `D64` | 4 | 256 | 16 | 8 | 4 | 128, 1 | 128, 1 | yes |
 | | | 2 | 19 → 18 | 64 | trace | `D64` | 13 | 512 | 16 | 16 | 3 | 64, 4 | 64, 2 | yes |
 | | | 3 | 18 → 17 | 128 | trace | `D128` | 6 | 256 | 8 | 64 | 2 | 128, 2 | 128, 2 | no |
-| 22 | 2<sup>4</sup> | 0 | 22 → 22 | 512 | packing, *d*<sub>car</sub> = 64 | `D64` | 3 | 128 | 64 | 8 | 5 | 128, 2 | 128, 1 | yes |
+| 22 | 2<sup>8</sup> | 0 | 22 → 22 | 2048 | packing, *d*<sub>car</sub> = 64 | `D64` | 1 | 32 | 64 | 8 | 6 | 256, 1, *S*<sub>B</sub> = 8 | 256, 1 | yes |
 | | | 1 | 22 → 20 | 256 | packing, *d*<sub>car</sub> = 64 | `D64` | 4 | 512 | 32 | 8 | 4 | 128, 1 | 128, 1 | yes |
 | | | 2 | 20 → 19 | 64 | trace | `D64` | 13 | 1024 | 16 | 8 | 4 | 64, 2 | 64, 2 | yes |
 | | | 3 | 19 → 18 | 64 | trace | `D64` | 13 | 512 | 16 | 16 | 3 | 64, 4 | 64, 2 | yes |
 | | | 4 | 18 → 17 | 128 | trace | `D128` | 6 | 256 | 8 | 64 | 2 | 128, 2 | 128, 2 | no |
-| 24 | 2<sup>4</sup> | 0 | 24 → 23 | 512 | packing, *d*<sub>car</sub> = 64 | `D64` | 3 | 256 | 128 | 8 | 5 | 128, 2 | 128, 1 | yes |
-| | | 1 | 23 → 21 | 256 | packing, *d*<sub>car</sub> = 64 | `D64` | 4 | 1024 | 32 | 8 | 4 | 128, 1 | 128, 1 | yes |
+| 24 | 2<sup>8</sup> | 0 | 24 → 23 | 2048 | packing, *d*<sub>car</sub> = 64 | `D64` | 1 | 64 | 128 | 8 | 6 | 256, 1, *S*<sub>B</sub> = 8 | 256, 1 | yes |
+| | | 1 | 23 → 21 | 512 | packing, *d*<sub>car</sub> = 64 | `D64` | 2 | 256 | 64 | 8 | 4 | 256, 1, *S*<sub>B</sub> = 2 | 256, 1 | yes |
 | | | 2 | 21 → 19 | 128 | trace | `D128` | 6 | 512 | 32 | 16 | 3 | 128, 2 | 128, 1 | yes |
 | | | 3 | 19 → 18 | 256 | trace | `D256` | 3 | 128 | 16 | 16 | 3 | 128, 1 | 128, 1 | yes |
 | | | 4 | 18 → 17 | 128 | trace | `D128` | 6 | 256 | 8 | 64 | 2 | 128, 2 | 128, 2 | no |
@@ -107,14 +130,15 @@ challenges *B*/\|*C*\| (Eq. (188)) and (2*d*<sub>max</sub> + *s*<sub>rel</sub> +
 2*d*<sub>max</sub> is the arity of the quotient lift for the largest ring row, β = 1 at a
 compressed fold, *a*<sub>*s*</sub> the arities of the range tree and *m*<sub>*s*</sub> the values
 between its stages. `Schedule::knowledge_error_bits` and `Schedule::fiat_shamir_bits` compute them
-exactly for any schedule. The terms over \|*E*\| dominate: at *v* = 24 they are 3951/*q*<sup>4</sup> ≈
-2<sup>−116.05</sup>, the fold challenges 2<sup>−120.57</sup> together. These sums fix how large
+exactly for any schedule. The terms over \|*E*\| dominate: at *v* = 24 they are 7535/*q*<sup>4</sup> ≈
+2<sup>−115.12</sup>, the fold challenges 2<sup>−120.33</sup> together. The largest single term is
+the root's quotient lift, 2*d*<sub>max</sub> = 4096 for its rows of degree 2048. These sums fix how large
 *Q*<sub>max</sub> can be, as the paper's ceiling (its Eq. (215)) says for a field of about
 2<sup>128</sup> elements: (*Q*<sub>max</sub> + 1)ε<sub>int</sub> ≤ 2<sup>−100</sup> holds up to
-*Q*<sub>max</sub> = 2<sup>15</sup> for every preset and not at 2<sup>16</sup> for *v* = 24, whose
-error would be 2<sup>−99.99</sup>. **The level's knowledge error therefore covers adversaries of at most
+*Q*<sub>max</sub> = 2<sup>15</sup> for every preset and not at 2<sup>16</sup> for *v* = 22 and
+24, whose errors would be 2<sup>−99.32</sup> and 2<sup>−99.08</sup>. **The level's knowledge error therefore covers adversaries of at most
 2<sup>15</sup> queries to the random oracle.** For more queries the bound grows linearly, so that,
-for example, 2<sup>40</sup> queries leave 2<sup>−75.99</sup> at *v* = 24. A larger budget needs a
+for example, 2<sup>40</sup> queries leave 2<sup>−75.08</sup> at *v* = 24. A larger budget needs a
 larger field (*k* = 8 over this *q*, outside the paper's *k* ∈ {1, 2, 4}).
 
 **(S2) Honest queries.** An honest prover queries the random oracle at most *Q*<sub>max</sub>
@@ -144,20 +168,37 @@ lesser of the two basis shapes. The paper prices its instances against quantum a
 
 ```sh
 cargo test -p kafes-akita --lib probe -- --ignored --nocapture | grep '^PROBE' > probe.txt
-PATH=<sage>/bin:$PATH python lgsa_actual.py <lattice-estimator> probe.txt --jobs 8
+PATH=<sage>/bin:$PATH python lgsa_actual.py <lattice-estimator> probe.txt --jobs 6
 ```
 
 `tools/probe.txt` holds the 107 instances of the four presets (`PROBE <preset> <level> <matrix>
-<rows> <bound> <columns> <q>`), and `tools/sis_instances.jsonl` the script's output, 35 distinct
+<rows> <bound> <columns> <q>`), and `tools/sis_instances.jsonl` the script's output, 36 distinct
 instances with their uses, after a first line that records the estimator's commit and the
 command. The least costs are 101.91 bits for **A**<sub>term</sub> (896 rows, bound 3,277,056,
 16,384 columns, the same in every preset) and 100.45 bits for **A** of the third fold at
-2<sup>24</sup> (768 rows, bound 507,780, 65,536 columns), both under LGSA. LGSA is the lesser
-shape for every instance, by 0.29 bits for the root's **A** at 2<sup>20</sup> and by more
-elsewhere. The test `the_presets_are_the_costed_instances` recomputes every preset's instances and
+2<sup>24</sup> (768 rows, bound 507,780, 65,536 columns), both under LGSA, instances of 0.1.0's
+presets that these keep. The new roots' **A** (2048 rows, bound 53,477,172, 262,144 and 524,288
+columns) costs 226.88 bits. LGSA is the lesser shape for every instance, by 0.29 bits for the
+root's **A** at 2<sup>20</sup> and by more elsewhere. The test `the_presets_are_the_costed_instances` recomputes every preset's instances and
 compares them, with their uses, with that file, so that a change to a preset or to a bound fails
 until it is costed again, and checks that every costed instance reaches 100 bits under both
 shapes.
+
+**Where the estimator overflows.** **B** and **D** of the roots of 2<sup>22</sup> and
+2<sup>24</sup> and of the next fold of 2<sup>24</sup> (rank one at degree 256, bound 7, 180,224 and
+360,448 columns) cost 536.40 bits in the script's output, its least at 4770 columns under LGSA. At the
+wider widths of both grids the estimator's infinity-norm call returns an infinite cost or raises
+`OverflowError` (`tools/sis_small.py` makes the script's calls at every width and records each,
+`tools/sis_overflow.jsonl`), so the script's least covers only the narrower widths. For these
+two instances the costs rest instead on a lower bound: a nonzero kernel vector of infinity norm
+at most β in at most *m* columns has Euclidean norm at most β√*m*, so the estimator's cost of SIS
+in the Euclidean norm at the bound β√*m*, with *m* the matrix's width, is at most the instance's.
+`tools/sis_euclid.py` takes it (`SIS.lattice.cost_euclidean`, ADPS16 classical) at every width of
+the script's grid and at the estimator's own optimal width, the least of which is 189.51 and
+168.48 bits (at the bounds 2971.7 and 4202.61, block sizes 649 and 577), in
+`tools/sis_euclid.jsonl`. The test `the_instances_that_overflow_have_a_euclidean_bound` checks
+that the instances with a call that overflows are exactly those of that file, that each is a
+preset's instance and that each bound reaches 100 bits.
 
 **The maps of 32 rows.** The second compression maps **F**<sub>2</sub> and **H**<sub>2</sub>
 (rank one at degree 32, 2048 columns, bound 1, the shapes of the paper's Table 10 that give
@@ -187,11 +228,32 @@ interpolates single-width calls of the estimator (`tools/cal.py`, `tools/cal_a.j
 matrices **A** and `tools/cal_small.jsonl` for **B** and **D**) and takes the larger of its own
 least rank and the one of `tools/rank.py` (`tools/ranks.jsonl`) where that exists. Then
 `tools/lgsa_actual.py` costed the instances of the four schedules found, and every one but the
-maps of 32 rows reached the level. `python3 tools/presets.py --json FILE` writes the four presets,
-which the test `explore` prints from FILE (`AKITA_CANDIDATES=FILE cargo test -p kafes-akita --lib
-explore -- --ignored --nocapture`).
+maps of 32 rows reached the level. `python3 tools/presets.py --json FILE` writes 0.1.0's four
+presets, which the test `explore` prints from FILE (`AKITA_CANDIDATES=FILE cargo test -p
+kafes-akita --lib explore -- --ignored --nocapture`).
 
-The attempts on the way, in order:
+**0.2.0.** The search weighs no time, and 0.1.0's roots of 2<sup>22</sup> and 2<sup>24</sup>,
+which minimize the proof, cost the commitment and the verifier the most (`docs/performance.md`).
+`python3 tools/presets.py --reference-roots --json FILE` writes 0.2.0's presets: at the sizes of
+`REFERENCE_ROOT_SIZES`, 2<sup>22</sup> and 2<sup>24</sup>, the root is the reference's
+(`reference_root`, the shapes of the first section, with the least digits of the completeness
+below and the least ranks of the model), and the folds after it are the search's smallest proof
+from its successor witness (`search_reference_root`), and at the other sizes the presets are
+0.1.0's search. The crate's instances of these presets are the script's model's (the output of
+`probe` equals the model's list), and `tools/lgsa_actual.py` costed all of them again: every one
+but the maps of 32 rows reached the level, **B** and **D** of the new roots by the Euclidean bound
+above. The reference's own folds after its root were tried too, as far as this crate can run them
+(power-of-two witnesses, its degrees, subrings, blocks and ranges with the model's least ranks,
+then the search): with its first fold the proofs come to 78,820, 78,692 and 78,804 B at
+2<sup>16</sup>, 2<sup>20</sup> and 2<sup>22</sup>, where the successor of 2<sup>21</sup> instead of
+2<sup>20</sup> doubles the next fold's witness at the two larger sizes, and the same 78,916 B at
+2<sup>24</sup>, with successors no larger, and with its second fold too, 96,148 to 101,475 B. The
+script keeps the reference's first fold where its proof and its successor witnesses are no larger
+than the search's, at 2<sup>24</sup> only (`REFERENCE_FIRST_FOLDS`). The reference's roots at
+2<sup>16</sup> and 2<sup>20</sup> (proofs of 74,516 and 77,908 B with the search's folds) were
+costed and measured and are not kept (the first section).
+
+The attempts on the way to 0.1.0's presets, in order:
 
 - The reference's decoded schedule for 2<sup>30</sup> evaluations (the paper's reference
   implementation, with the ranks of its 128-bit quantum policy and its six folds), scaled to each

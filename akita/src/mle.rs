@@ -7,7 +7,7 @@
 use crate::field::{self, DEGREE, E};
 use crate::lanes::{LANES, Lanes};
 use core::ops::Range;
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk};
 use kafes_simd::Kernels;
 

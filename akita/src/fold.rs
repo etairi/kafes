@@ -61,7 +61,7 @@ use crate::trace;
 use crate::{Error, Result};
 use core::ops::Range;
 use kafes_math::decompose::{g_inv_rows, j_inv_scalar, representable_range};
-use kafes_math::par::prelude::*;
+use kafes_math::par::loops::*;
 use kafes_math::{Fqk, Ring, Zq};
 use kafes_simd::Kernels;
 
