@@ -3,7 +3,7 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.1.2] - 2026-12-26
 
 Commitments, proofs, values and their encodings are those of 0.1.1, byte for byte, whatever the
 number of threads, the feature `parallel` and the vector instructions (`tests/pinned.rs`). It needs
