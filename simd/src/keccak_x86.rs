@@ -141,8 +141,18 @@ mod avx2 {
     }
 
     /// Keccak-f\[1600\] on four states.
+    ///
+    /// The 25 lanes and the values of θ and ρ do not fit the 16 registers of AVX2, so the rounds
+    /// spill to the stack. An uninitialized `__m256i` whose address `black_box` keeps makes the
+    /// compiler align the frame that runs them to 32 bytes, and the spills with it. Without it the
+    /// frame kept the 16-byte alignment of the caller's stack and the spills were unaligned
+    /// 32-byte moves (84 in a build for baseline x86-64), so the time depended on where the
+    /// process's stack began: on an EPYC 7B13, four states took 438 ns in some processes and up
+    /// to 968 ns in others.
     #[target_feature(enable = "avx2")]
     pub(crate) fn keccak_f1600_x4(states: &mut [[u64; 25]; 4]) {
+        let mut align = core::mem::MaybeUninit::<__m256i>::uninit();
+        core::hint::black_box(&mut align);
         let mut a = super::load_x4(states);
         keccak_f1600_lanes!(a);
         super::store_x4(states, &a);

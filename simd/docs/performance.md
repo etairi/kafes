@@ -65,6 +65,21 @@ for θ and χ of the two, 154 ns, four states with two in general-purpose regist
 pairs with NEON, 225 ns, and the two-state kernel with BCAX for χ alone, 260 ns. The kernel was
 not timed on the Neoverse N1, which keeps the portable code.
 
+**The frame of the AVX2 kernel (0.2.3).** Before 0.2.3 the spills of the AVX2 kernel took the
+16-byte alignment of the caller's stack, so its time depended on the process. On an idle EPYC 7B13
+(an EPYC Milan, a virtual machine with 8 vCPUs), a probe timed `keccak_f1600_with` on four states
+on one thread, the median of 7 rounds of 100,000 calls, each process a new run. In 26 processes of
+a build for x86-64-v3 it took 443 to 446 ns in 14, 565 to 574 ns in 10 and 730 to 732 ns in 2, and
+in 10 of a build for baseline x86-64 438 to 441, 559 to 565 or 903 to 968 ns. Without address
+randomization, moving the stack by 16 bytes moved the time between the two lower values. Since
+0.2.3 the frame is aligned to 32 bytes: 444 to 451 ns in 6 processes for x86-64-v3 and 438 to 446
+ns in 10 for baseline x86-64, against 1,346 to 1,353 ns for the portable code, so the kernel
+permutes four states 3.0 times faster than the portable code there. In six processes of each,
+before and after in turn, criterion's `keccak/4-states/kernels` took 495 to 744 ns before and 447
+to 448 ns after, `keccak/8-states/kernels` 970 to 1,450 ns and 871 to 876 ns, and kafes-greyhound's
+`setup/16/62`, which expands its matrices with `Shake128Lanes`, 10.47 to 14.80 ms and 10.49 to
+10.62 ms. The EPYC Milan column of the table predates the fix.
+
 **One state.** The transcript and every stream of `ShakePrg` permute one state at a time. The
 AVX-512VL kernel with one state of four is faster than the portable code on the Genoa (255
 against 313 ns) and a little slower on the Sapphire Rapids (320 against 303 ns), and the AVX2 and

@@ -3,6 +3,25 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.2.3] - 2026-12-27
+
+Every kernel returns the bits of the portable code, as before, and the API of 0.2.2 is unchanged.
+
+### Fixed
+
+- The AVX2 kernel of four Keccak-f[1600] states, which `keccak_f1600_many` and `Shake128Lanes` run
+  on the x86-64 processors with AVX2 and without AVX-512, took up to 2.2 times as long in some
+  processes as in others. Its 25 lanes do not fit the 16 registers of AVX2, and the compiler
+  spilled them with unaligned 32-byte moves in a frame of the caller's alignment, 16 bytes, so
+  their cost depended on where Linux placed the process's stack. An uninitialized `__m256i` whose
+  address `black_box` keeps now makes the compiler align the frame to 32 bytes, and the spills
+  with it. On an EPYC 7B13, four states took 438 to 441, 559 to 565 or 903 to 968 ns by the
+  process in a build for baseline x86-64, and 443 to 446, 565 to 574 or 730 to 732 ns in one for
+  x86-64-v3. They now take 438 to 446 and 444 to 451 ns in every process. In six processes of
+  each, kafes-greyhound's setup at degree 2<sup>16</sup> and a 62-bit modulus, which expands its
+  matrices with `Shake128Lanes`, took 10.47 to 14.80 ms before and 10.49 to 10.62 ms after
+  (`docs/performance.md`).
+
 ## [0.2.2] - 2026-12-26
 
 Every kernel returns the bits of the portable code, as before, and the API of 0.2.1 is unchanged.

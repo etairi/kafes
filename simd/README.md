@@ -98,11 +98,14 @@ details.
 On one thread, the kernels permute eight Keccak-f[1600] states 5.3 times faster than the portable
 code on a Xeon Sapphire Rapids and 4.9 times on an EPYC Genoa (AVX-512), 1.8 times on an EPYC
 Milan (AVX2) and 2.3 times on a Neoverse V2 (NEON, two states a register), and SHAKE128 of eight
-lanes gains 2.3 to 5.2 times. On the Neoverse V2 the kernel of three states, two with NEON and one
-in general-purpose registers, permutes a state 3.5 times faster than the portable code (149
-against 515 ns in the tests' timings). A process uses only the kernels that gain on its processor: none on a Neoverse N1, and for
-one state only the AVX-512VL kernel. The loops that `vectorize` compiles gain in kafes-math and
-kafes-hachi, whose performance notes give their numbers.
+lanes gains 2.3 to 5.2 times. Since 0.2.3 the AVX2 kernel takes the same time in every process, 3.0
+times faster than the portable code for four states on an idle EPYC 7B13, where before it took up
+to 2.2 times as long in some processes as in others. On the Neoverse V2 the kernel of three
+states, two with NEON and one in general-purpose registers, permutes a state 3.5 times faster than
+the portable code (149 against 515 ns in the tests' timings). A process uses only the kernels that
+gain on its processor: none on a Neoverse N1, and for one state only the AVX-512VL kernel. The
+loops that `vectorize` compiles gain in kafes-math and kafes-hachi, whose performance notes give
+their numbers.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/simd/docs/performance.md) gives
 every measurement and its method.
 
