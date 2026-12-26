@@ -104,7 +104,8 @@ pub use pcs::{BatchOpening, Commitment, FinalWitness, HachiPcs, Proof, State, VE
 pub use security::{Security, Shape};
 pub use tail::{Tail, TailMode};
 
-// The README's example, compiled and run as a doctest, so that CI checks it.
-#[cfg(doctest)]
+// The README's examples, compiled and run as doctests, so that CI checks them. One of them needs
+// Greyhound's tail, so they run with the feature `greyhound` only.
+#[cfg(all(doctest, feature = "greyhound"))]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;

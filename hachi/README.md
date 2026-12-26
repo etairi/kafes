@@ -146,25 +146,28 @@ nothing beyond its value is not proved here. The crate makes no claim of constan
 
 ## Performance
 
-On one thread of an AMD EPYC Milan (AVX2), for 2<sup>20</sup> coefficients over
-𝔽<sub>*q*<sup>*K*</sup></sub>, with the choices and the Greyhound tail of `GreyhoundTail::derive`,
-version 0.3.0's (the faster of two runs):
+On one thread of an AMD EPYC 7B13 (an EPYC Milan, with AVX2), a virtual machine with 8 vCPUs, for
+2<sup>20</sup> coefficients over 𝔽<sub>*q*<sup>*K*</sup></sub>, with the choices and the Greyhound
+tail of `GreyhoundTail::derive`, version 0.3.1's (the second of two runs):
 
 | level | *q*, *K* | rule | commit | prove | verify | proof |
 |---|---|---|---|---|---|---|
-| 128 | 2<sup>32</sup> − 99, 8 | 3.08 s | 969 ms | 10.26 s | 1.57 s | 87,560 B |
-| 128 | 2<sup>48</sup> − 59, 4 | 2.74 s | 1.11 s | 5.70 s | 1.38 s | 87,360 B |
-| 100 | 2<sup>32</sup> − 99, 4 | 2.29 s | 465 ms | 2.93 s | 740 ms | 72,472 B |
+| 128 | 2<sup>32</sup> − 99, 8 | 2.46 s | 709 ms | 6.89 s | 692 ms | 87,560 B |
+| 128 | 2<sup>48</sup> − 59, 4 | 2.20 s | 797 ms | 3.32 s | 498 ms | 87,360 B |
+| 100 | 2<sup>32</sup> − 99, 4 | 1.84 s | 331 ms | 1.73 s | 297 ms | 72,472 B |
 
 The rule runs once per size and modulus, the tail's matrices included, and in parallel over its
-candidates with more threads. The sumcheck runs several pairs at a time with the processor's
-widest vector instructions (AVX-512 IFMA, AVX2, NEON), chosen at run time, and an opening without
-the tail takes 1.2 to 2.8 times less time than in version 0.2.0 on one thread of the same
-processor, at the same choices. With the tail, proving 2<sup>20</sup> coefficients is faster than
-without it, and verifying slower.
+candidates with more threads. The sumcheck runs several pairs at a time with the processor's widest
+vector instructions (AVX-512 IFMA, AVX2, NEON), chosen at run time, and an opening without the tail
+takes 1.2 to 2.8 times less time than in version 0.2.0 on one thread of the same processor, at the
+same choices. The tail's LaBRADOR, from jali-labrador since version 0.3.1, chooses its kernels at
+run time too: with the tail, version 0.3.1 proves in 0.46 to 0.88 of version 0.3.0's time and
+verifies in 0.38 to 0.63 on processors without AVX-512, and in 0.92 to 1.00 and 0.81 to 0.99 on
+those with it, with the same proofs. On the EPYC 7B13, proving 2<sup>20</sup> coefficients with the
+tail takes 0.35 to 0.74 times as long as without it, and verifying 1.01 to 2.00 times.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/hachi/docs/performance.md) gives
-every measurement and its method, other processors among them for the choices that 0.3.0 keeps,
-and 0.3.0's choices against 0.2.0's.
+every measurement and its method, other processors among them, 0.3.1's tail against 0.3.0's, and
+0.3.0's choices against 0.2.0's.
 
 ## Testing
 
@@ -173,13 +176,14 @@ their rejection when a value, a point, a context or a word of the proof changes,
 and their sizes, the schedules, and the kernels of the sumchecks against direct computations.
 The levels are tested on their costed Module-SIS instances (the list against its JSON lines,
 the reductions that a costed instance covers and nothing more, every check reading the instances
-of its matrices) and their Module-LWE table (order, monotonicity, lookups),
-on the paper's parameters, and by openings with the choices of the three rules at 128 and 100
-bits, with and without the Greyhound tail and with masks. Property tests check that encodings round-trip and decode only from themselves,
-edge tests the moduli, sizes and choices at both ends of what the scheme takes, and fuzz targets
-the decoders, the verifier and the parameters (`fuzz/`, run for a minute each in CI). Outputs at
-fixed inputs are pinned by their SHA-256, as regression values. A Sage script recomputes the
-equations of the masked commitment and opening on one instance of each kind.
+of its matrices) and their Module-LWE table (order, monotonicity, lookups), on the paper's
+parameters, and by openings with the choices of the three rules at 128 and 100 bits, with and
+without the Greyhound tail and with masks. Property tests check that encodings round-trip and
+decode only from themselves, edge tests the moduli, sizes and choices at both ends of what the
+scheme takes, and fuzz targets the decoders, the verifier and the parameters (`fuzz/`, run for a
+minute each in CI). Outputs at fixed inputs are pinned by their SHA-256, as regression values. A
+Sage script recomputes the equations of the masked commitment and opening on one instance of each
+kind.
 [docs/testing.md](https://github.com/etairi/kafes/blob/main/hachi/docs/testing.md) lists what
 is tested.
 

@@ -157,6 +157,7 @@ jobs:
       - run: cargo test --locked -p kafes-math --no-default-features
       - run: cargo test --locked -p kafes-akita --no-default-features
       - run: cargo test --locked -p kafes-greyhound --no-default-features
+      - run: cargo test --locked -p kafes-hachi --no-default-features
       - run: cargo test --locked -p kafes-hachi --no-default-features --features greyhound
       - run: cargo test --locked -p kafes-jindo --no-default-features
 

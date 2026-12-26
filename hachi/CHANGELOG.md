@@ -3,14 +3,25 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-27
+
+The choices, commitments and proofs are those of 0.3.0, byte for byte, with the Greyhound tail too.
+It needs kafes-greyhound 0.3.0.
 
 ### Changed
 
 - The feature `greyhound` takes kafes-greyhound 0.3.0, whose LaBRADOR comes from jali-labrador
-  0.5.0 in place of jali 0.4.1, with the same proofs (kafes-greyhound pins the tail's). Its
-  kernels for AVX2 and NEON make the tail's proofs and verification about two to three times
-  faster on processors without AVX-512 (kafes-greyhound's `docs/performance.md`).
+  0.5.0 in place of jali 0.4.1 and chooses its kernels for AVX-512, AVX2 or NEON at run time. On one
+  thread, with the tail, proving takes 0.62 to 0.88 of 0.3.0's time and verifying 0.50 to 0.63 on an
+  EPYC Milan (AVX2), 0.46 to 0.84 and 0.38 to 0.57 on a Neoverse V2 and N1 (NEON), and 0.92 to 1.00
+  and 0.81 to 0.99 on a Xeon Sapphire Rapids and an EPYC Genoa (AVX-512), and committing and the
+  rule take the same time within the spread of the runs (`docs/performance.md`). On those five
+  processors an example finds the same commitments and proofs with the tail in both versions.
+
+### Fixed
+
+- The README's examples run as doctests only with the feature `greyhound`, which one of them
+  needs, so `cargo test --no-default-features` no longer fails on them, and CI now runs that test.
 
 ## [0.3.0] - 2026-12-26
 

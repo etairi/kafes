@@ -1,7 +1,7 @@
 //! Greyhound as the tail of the openings (feature `greyhound`, on by default): the tail of
-//! kafes-greyhound, Greyhound (Nguyen and Seiler, CRYPTO 2024) with the LaBRADOR proof of jali,
-//! behind the [`Tail`] trait ([`HachiPcs::with_tail`](crate::HachiPcs::with_tail), `pcs`,
-//! "Tail"). Like the tail itself, this is not in the paper.
+//! kafes-greyhound, Greyhound (Nguyen and Seiler, CRYPTO 2024) with the LaBRADOR proof of
+//! jali-labrador, behind the [`Tail`] trait ([`HachiPcs::with_tail`](crate::HachiPcs::with_tail),
+//! `pcs`, "Tail"). Like the tail itself, this is not in the paper.
 //!
 //! **Parameters.** Greyhound's [`TailParams`] are made for a fixed list of claim sizes, so a
 //! [`GreyhoundTail`] proves claims on tables of the sizes it was made for, in their order: one
