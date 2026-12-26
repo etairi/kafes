@@ -138,8 +138,10 @@ impl<const K: usize> Arith<K> for Fqk<K> {
         Ext(core::array::from_fn(|m| self.zq().reduce_u128(wide[m])))
     }
 
+    /// $2^{32}$, or $2^{32} - 1$ where `usize` has 32 bits: each product adds coordinates below
+    /// $q \lt 2^{64}$, so the sums stay below $2^{96}$.
     fn wide_capacity(&self) -> usize {
-        1 << 32
+        usize::try_from(1u64 << 32).unwrap_or(usize::MAX)
     }
 }
 

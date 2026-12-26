@@ -3,6 +3,20 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.1.5] - 2026-12-27
+
+Products, transforms and every value are those of 0.1.4, bit for bit, and the API of 0.1.4 is
+unchanged.
+
+### Fixed
+
+- The crate builds for 32-bit targets. `Arith::wide_capacity` of `Fqk`, 2<sup>32</sup> products,
+  overflowed a 32-bit `usize`, so a build for `i686-unknown-linux-gnu` failed with "this
+  arithmetic operation will overflow" (`cargo check` does not report it, a build does). It is
+  2<sup>32</sup> − 1 where `usize` has 32 bits, and 2<sup>32</sup> elsewhere as before. CI now
+  builds the crates for i686, kafes-hachi aside for now, and runs the tests of kafes-simd,
+  kafes-transcript, kafes-sampling and kafes-math there.
+
 ## [0.1.4] - 2026-12-26
 
 Products, transforms and every value are those of 0.1.3, bit for bit, and the API of 0.1.3 is

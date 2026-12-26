@@ -91,7 +91,7 @@ fn count_satisfies_the_delannoy_identities() {
     }
     // Edges: D(0, w) = D(d, 0) = 1 and D(1, w) = 2w + 1.
     assert_eq!(count(0, u64::MAX), BigUint::from(1u32));
-    assert_eq!(count(1 << 40, 0), BigUint::from(1u32));
+    assert_eq!(count(usize::MAX, 0), BigUint::from(1u32));
     assert_eq!(count(1, u64::MAX), BigUint::from(u64::MAX) * 2u32 + 1u32);
 }
 
