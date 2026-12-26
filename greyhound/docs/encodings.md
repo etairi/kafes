@@ -58,14 +58,14 @@ keeps it.
 | *u*<sub>2</sub> ∈ *R*<sub>*q*</sub><sup>κ<sub>1</sub></sup>, packed as a commitment | ⌈64κ<sub>1</sub>*L*/8⌉ |
 | β<sup>2</sup>, the squared norm of the witness and the bound of the reduced relation, `LE128` | 16 |
 | the attempt number *a* of the challenges, below 64 (`params::ATTEMPTS`) | 1 |
-| jali's proof (`jali::labrador::Proof::as_bytes`) | the rest |
+| jali's proof (`jali_labrador::Proof::as_bytes`) | the rest |
 
 `Proof::from_bytes` decodes the first three parts exactly (`FrontProof::from_bytes`, which
 refuses an attempt number of 64 or more), requires at least one more byte, and hands the rest to
-`jali::labrador::Proof::from_bytes`, which only bounds its length. jali's verifier parses it, and its format is jali's (`docs/labrador.md` in jali's
-repository). The front part has one encoding per value. `tests/encodings.rs` and the fuzz target
-`proof_mutation` change, cut and extend honest proofs and check that `verify` rejects every
-result that differs from the honest bytes.
+`jali_labrador::Proof::from_bytes`, which only bounds its length. jali's verifier parses it, and
+its format is jali's (`docs/labrador.md` in jali's repository). The front part has one encoding
+per value. `tests/encodings.rs` and the fuzz target `proof_mutation` change, cut and extend
+honest proofs and check that `verify` rejects every result that differs from the honest bytes.
 
 The reference counts as its "Proof size" *u*<sub>1</sub> and *u*<sub>2</sub> at *L* bits each
 (`Params::reference_proof_bytes`), the same packing.

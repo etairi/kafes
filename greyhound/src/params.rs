@@ -128,7 +128,7 @@ pub struct Security {
     /// commitments.
     pub delta: f64,
     /// jali's policy for the levels of its LaBRADOR proof.
-    pub labrador: jali::labrador::Policy,
+    pub labrador: jali_labrador::Policy,
     /// The challenges of the amortized opening.
     pub challenges: ChallengeSet,
 }
@@ -141,7 +141,7 @@ impl Security {
         lambda: 100,
         slack: 2.0,
         delta: REFERENCE_DELTA,
-        labrador: jali::labrador::Policy {
+        labrador: jali_labrador::Policy {
             min_block_size: 439,
         },
         challenges: ChallengeSet::REFERENCE,
@@ -163,7 +163,7 @@ impl Security {
             lambda,
             slack: (337.0f64 / 30.0).sqrt(),
             delta: Self::delta_for_block_size(block),
-            labrador: jali::labrador::Policy {
+            labrador: jali_labrador::Policy {
                 min_block_size: block.max(LABRADOR_MIN_BLOCK_SIZE),
             },
             challenges,
@@ -372,7 +372,7 @@ impl Params {
                 "no expansion factor up to 16 gives commitment ranks up to 32",
             ));
         }
-        let ring = jali::labrador::Rq::new(q, N)?;
+        let ring = jali_labrador::Rq::new(q, N)?;
         let mut best: Option<((usize, usize, usize), Self)> = None;
         for (params, bound) in candidates {
             if bound > smallest * PREDICTION_SPREAD * PREDICTION_SPREAD {
@@ -622,22 +622,22 @@ impl Params {
 
     /// The predicted size of an evaluation proof in bytes, the criterion of [`Params::derive`]:
     /// the front end's ([`crate::FrontProof::encoded_len`]) and jali's prediction of its
-    /// LaBRADOR proof (`jali::labrador::predicted_proof_bytes`) for the bound
+    /// LaBRADOR proof (`jali_labrador::predicted_proof_bytes`) for the bound
     /// [`Params::norm_bound_sq`] and the level's policy.
     ///
     /// # Errors
     /// [`Error::Parameter`] for a witness of more than $2^{24}$ coefficients, which jali's
     /// statements do not hold (its planner checks the levels after the first, and
-    /// `jali::labrador::Statement::new` the first). [`Error::Labrador`] for a modulus that jali
+    /// `jali_labrador::Statement::new` the first). [`Error::Labrador`] for a modulus that jali
     /// refuses or a statement for which its planner finds no levels.
     pub fn predicted_proof_bytes(&self, security: &Security) -> Result<usize> {
-        self.predicted_bytes(&jali::labrador::Rq::new(self.q, N)?, security)
+        self.predicted_bytes(&jali_labrador::Rq::new(self.q, N)?, security)
     }
 
     /// [`Params::predicted_proof_bytes`] over jali's ring of $q$.
     fn predicted_bytes(
         &self,
-        ring: &std::sync::Arc<jali::labrador::Rq>,
+        ring: &std::sync::Arc<jali_labrador::Rq>,
         security: &Security,
     ) -> Result<usize> {
         let layout = crate::relation::Layout::choose(&self.witness_lengths());
@@ -645,11 +645,11 @@ impl Params {
             .r
             .checked_mul(layout.n)
             .and_then(|x| x.checked_mul(N))
-            .is_none_or(|x| x > jali::labrador::MAX_WITNESS_COEFFICIENTS)
+            .is_none_or(|x| x > jali_labrador::MAX_WITNESS_COEFFICIENTS)
         {
             return Err(Error::Parameter("the witness exceeds jali's statements"));
         }
-        let labrador = jali::labrador::predicted_proof_bytes(
+        let labrador = jali_labrador::predicted_proof_bytes(
             ring,
             layout.r,
             layout.n,

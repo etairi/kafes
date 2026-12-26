@@ -7,7 +7,7 @@
 //! verifies it, `REPS` times (default 1), at 128 bits ([`Security::bits128`], the default), 100
 //! bits ([`Security::bits100`]) or with the reference's rule ([`Params::derive_first`] with
 //! [`Security::REFERENCE`]). Threads: Rayon's default, or `RAYON_NUM_THREADS`.
-//! For $q \ge 2^{62}$, which jali 0.3.1 does not take, it times the front end, the reduction and
+//! For $q \ge 2^{62}$, which jali-labrador does not take, it times the front end, the reduction and
 //! the check of the reduced relation instead of LaBRADOR. `GREYHOUND_R=r` lays the witness out
 //! in about $r$ vectors for jali ([`Layout::with_multiplicity`]) instead of [`Layout::choose`],
 //! and `GREYHOUND_F=f` fixes the expansion factor ([`Params::with_expansion`]).
@@ -119,7 +119,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
     let x = 43u64;
-    // Whether jali takes the modulus (jali 0.3.1: q < 2^62).
+    // Whether jali-labrador takes the modulus (q < 2^62).
     let labrador = pp.labrador_ring().is_ok();
 
     for rep in 0..reps {
@@ -165,7 +165,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let t_reduce = start.elapsed().as_secs_f64();
 
         let start = Instant::now();
-        let lab = jali::labrador::prove(
+        let lab = jali_labrador::prove(
             &statement,
             &witness,
             &pp.labrador_seed(),
@@ -190,7 +190,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let statement = relation.into_jali(&ring, &layout)?;
         let t_vreduce = start.elapsed().as_secs_f64();
         let start = Instant::now();
-        jali::labrador::verify(
+        jali_labrador::verify(
             &statement,
             &proof.labrador,
             &pp.labrador_seed(),

@@ -146,7 +146,7 @@ pub struct TailParams {
     seed: [u8; 32],
     ring: Ring,
     security: Security,
-    policy: jali::labrador::Policy,
+    policy: jali_labrador::Policy,
     shapes: Vec<ClaimShape>,
     keys: Vec<Arc<TailKey>>,
     /// The degree the parameters were chosen for, at least [`PARAM_K`]: $D$ has $K f_u n$
@@ -466,8 +466,8 @@ impl Plan {
         // jali's planner predicts its proof from the statement's shape and bound alone.
         let lengths: Vec<usize> = shapes.iter().flat_map(|s| s.lengths(degree)).collect();
         let layout = Layout::choose(&lengths);
-        let jring = jali::labrador::Rq::new(q, N)?;
-        let predicted_bytes = jali::labrador::predicted_proof_bytes(
+        let jring = jali_labrador::Rq::new(q, N)?;
+        let predicted_bytes = jali_labrador::predicted_proof_bytes(
             &jring,
             layout.r,
             layout.n,
@@ -621,7 +621,7 @@ impl TailParams {
     }
 
     /// jali's policy for its levels.
-    pub fn policy(&self) -> jali::labrador::Policy {
+    pub fn policy(&self) -> jali_labrador::Policy {
         self.policy
     }
 
@@ -1244,12 +1244,12 @@ impl TailParams {
             full,
             constant_term,
         };
-        let ring = jali::labrador::Rq::new(self.q, N)?;
+        let ring = jali_labrador::Rq::new(self.q, N)?;
         let layout = Layout::choose(&lengths);
         let statement = relation.into_jali(&ring, &layout)?;
         let witness = layout.jali_witness_of(&ring, &lengths, &slices)?;
         let ctx = labrador_context(&t);
-        let proof = jali::labrador::prove(
+        let proof = jali_labrador::prove(
             &statement,
             &witness,
             &self.labrador_seed(),
@@ -1328,7 +1328,7 @@ impl TailParams {
             return Err(Error::Encoding);
         }
         bytes.truncate(byte_len);
-        let labrador = jali::labrador::Proof::from_bytes(bytes)?;
+        let labrador = jali_labrador::Proof::from_bytes(bytes)?;
         self.check_norm(norm_sq)?;
         let mut t = self.transcript(context);
         for (claim, u2) in claims.iter().zip(&u2s) {
@@ -1371,9 +1371,9 @@ impl TailParams {
             full,
             constant_term,
         };
-        let ring = jali::labrador::Rq::new(self.q, N)?;
+        let ring = jali_labrador::Rq::new(self.q, N)?;
         let statement = relation.into_jali(&ring, &Layout::choose(&lengths))?;
-        jali::labrador::verify(
+        jali_labrador::verify(
             &statement,
             &labrador,
             &self.labrador_seed(),

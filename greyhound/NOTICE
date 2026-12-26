@@ -13,4 +13,5 @@ compare with parameter sets and proof sizes that the reference prints. That impl
 is in LICENSE-APACHE. The deviations of this port from it are documented in the crate
 documentation (src/lib.rs, and the modules it names).
 
-The LaBRADOR proofs are computed by the jali crate (MIT), a dependency, not by ported code.
+The LaBRADOR proofs are computed by the jali-labrador crate of jali (MIT), a dependency, not by
+ported code.

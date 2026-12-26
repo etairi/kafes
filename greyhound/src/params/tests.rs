@@ -154,7 +154,7 @@ fn levels_have_their_block_sizes_and_challenges() {
     assert_eq!(l128, Security::default());
     assert_eq!((l128.lambda, block_size(128)), (128, 439));
     assert_eq!(l128.delta, d(439));
-    assert_eq!(l128.labrador, jali::labrador::Policy::default());
+    assert_eq!(l128.labrador, jali_labrador::Policy::default());
     assert_eq!(l128.challenges, ChallengeSet::HEAVY);
     let l100 = Security::bits100();
     assert_eq!((l100.lambda, block_size(100)), (100, 343));
@@ -317,7 +317,7 @@ fn encoding_round_trips_and_rejects_garbage() {
     assert!(Params::derive(1 << 10, Q32 + 2, Security::bits128()).is_err());
     assert!(Params::derive(0, Q32, Security::bits128()).is_err());
     let weak = Security {
-        labrador: jali::labrador::Policy {
+        labrador: jali_labrador::Policy {
             min_block_size: 300,
         },
         ..Security::bits128()

@@ -3,6 +3,15 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+### Changed
+
+- The feature `greyhound` takes kafes-greyhound 0.3.0, whose LaBRADOR comes from jali-labrador
+  0.5.0 in place of jali 0.4.1, with the same proofs (kafes-greyhound pins the tail's). Its
+  kernels for AVX2 and NEON make the tail's proofs and verification about two to three times
+  faster on processors without AVX-512 (kafes-greyhound's `docs/performance.md`).
+
 ## [0.3.0] - 2026-12-26
 
 A level now admits a Module-SIS instance only if an instance that the Lattice Estimator costed

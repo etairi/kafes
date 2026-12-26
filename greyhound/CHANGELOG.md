@@ -3,12 +3,33 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-26
 
-Parameters, commitments and proofs are those of 0.2.2, byte for byte. It needs kafes-math 0.1.3.
+Version 0.3.0 takes LaBRADOR from jali-labrador in place of jali. Parameters, commitments and
+proofs are those of 0.2.2, byte for byte, and the API breaks only where it names jali's types. It
+needs kafes-math 0.1.4 and jali-labrador 0.5.0.
 
 ### Changed
 
+- LaBRADOR comes from jali-labrador 0.5.0, the module `labrador` of jali 0.4.4 as a crate of its
+  own, in place of jali 0.4.1, which also built jali's other proof systems. The API names
+  jali-labrador's types where it named jali's: `Error::Labrador` holds a `jali_labrador::Error`,
+  `Proof::labrador` is a `jali_labrador::Proof` and `Security::labrador` a
+  `jali_labrador::Policy`, and so are the rings, statements, witnesses, proofs and policies that
+  `PublicParams::labrador_ring`, `Relation::into_jali`, `Layout::jali_witness`,
+  `Layout::jali_witness_of`, `prove_labrador` and `TailParams::policy` take and return. The
+  feature `parallel` turns on jali-labrador's. The tests find the pinned digests of Greyhound's
+  proofs and of the tail's on the five machines of `docs/performance.md`.
+- jali-labrador chooses at run time among kernels for AVX-512, AVX2 and NEON, those for AVX2 and
+  NEON from jali 0.4.2. On one thread proving takes 0.48 to 0.55 of its time with jali 0.4.1 and
+  verifying 0.45 to 0.52 on an EPYC Milan (AVX2), 0.32 to 0.43 and 0.35 to 0.53 on a Neoverse V2
+  and N1 (NEON), and 0.88 to 0.98 and 0.79 to 0.98 on a Xeon Sapphire Rapids and an EPYC Genoa
+  (AVX-512), and the tail's proofs and verification alike (`docs/performance.md`). A build for
+  baseline x86-64 proves 6% and verifies 2% slower than one for x86-64-v3, where with jali 0.4.1
+  it proved and verified half as fast.
+- Through jali-core it needs keccak 0.2.4 or later, which permutes the single Keccak states of
+  kafes-simd with its kernel for AVX2 on processors with AVX2 but not AVX-512: on the EPYC Milan
+  the setup takes 4% to 15% longer than with keccak 0.2.2.
 - On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
   `par::loops`).
 

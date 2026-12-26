@@ -65,7 +65,7 @@ it takes the first κ for which Module-SIS of rank κ is hard for 6*Ts*2<sup>*b*
 κ<sub>1</sub> for which Module-SIS is hard for 2*s*β · 1.05. "Hard" is the estimate of the next
 section. Of the factors with such ranks, it takes the one whose proof jali's planner predicts the
 smallest (`Params::predicted_proof_bytes`: the front end's bytes and
-`jali::labrador::predicted_proof_bytes` for the bound β<sup>2</sup>), then the smaller commitment,
+`jali_labrador::predicted_proof_bytes` for the bound β<sup>2</sup>), then the smaller commitment,
 then the smaller *f*. Factors whose β exceeds 64 times the smallest are not predicted: they never
 win, and jali's planner takes up to minutes on their norms. Neither are factors whose witness
 exceeds jali's statements (2<sup>24</sup> coefficients).
@@ -285,7 +285,7 @@ The last column is what the reference prints as "Proof size": *u*<sub>1</sub> an
   2<sup>32</sup> − 99 and 2<sup>40</sup> from 48 bits. `src/params/tests.rs` runs the rules up to
   2<sup>40</sup>.
 - **jali's limits.** jali's statement holds at most 1024 vectors and 2<sup>24</sup> coefficients
-  (`jali::labrador::MAX_WITNESS_COEFFICIENTS`). `PublicParams::with_layout` refuses layouts beyond
+  (`jali_labrador::MAX_WITNESS_COEFFICIENTS`). `PublicParams::with_layout` refuses layouts beyond
   these limits.
 - **Time.** The rule runs jali's planner for each factor that it predicts. The example's 28 cases
   took 39 s at 128 bits and 37 s at 100 bits on the benchmark machine (`docs/performance.md`),

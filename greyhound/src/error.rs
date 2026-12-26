@@ -26,10 +26,11 @@ pub enum Error {
     /// An error of the samplers.
     #[error(transparent)]
     Sampling(#[from] kafes_sampling::Error),
-    /// An error of jali's LaBRADOR, among them [`jali::Error::Parameter`] for a modulus of
-    /// $2^{62}$ or more, which jali 0.3.1 does not support, and [`jali::Error::InvalidProof`].
+    /// An error of jali-labrador's LaBRADOR, among them [`jali_labrador::Error::Parameter`] for a
+    /// modulus of $2^{62}$ or more, which it does not support, and
+    /// [`jali_labrador::Error::InvalidProof`].
     #[error("LaBRADOR: {0}")]
-    Labrador(#[from] jali::Error),
+    Labrador(#[from] jali_labrador::Error),
 }
 
 /// A result with [`Error`].

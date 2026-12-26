@@ -17,8 +17,8 @@
 //!    2^{j b_u} \bar x^{mi} \sigma_{-1}(a)$: $\sum_i \bar x^{mi} \mathrm{ct}(\sigma_{-1}(a) w_i) =
 //!    f(x)$.
 //!
-//! The first four hold in $\mathcal R_q$ (jali's [`jali::labrador::Statement::push`]), the last
-//! in its constant coefficient ([`jali::labrador::Statement::push_constant_term`]), as the
+//! The first four hold in $\mathcal R_q$ (jali's [`jali_labrador::Statement::push`]), the last
+//! in its constant coefficient ([`jali_labrador::Statement::push_constant_term`]), as the
 //! reference's five sparse constraints, the first, second and fourth of which have $\kappa_1$,
 //! $\kappa_1$ and $\kappa$ rows. The bound is the $\beta^2$ the proof states, as in the reference.
 //!
@@ -357,18 +357,17 @@ impl Relation {
     /// relation.
     ///
     /// # Errors
-    /// [`Error::Labrador`] if jali does not take the modulus (jali 0.3.1 requires $q < 2^{62}$) or
+    /// [`Error::Labrador`] if jali-labrador does not take the modulus (it requires $q < 2^{62}$) or
     /// the dimensions; [`Error::Parameter`] for a layout that does not hold the witness.
     pub fn into_jali(
         self,
-        ring: &Arc<jali::labrador::Rq>,
+        ring: &Arc<jali_labrador::Rq>,
         layout: &Layout,
-    ) -> Result<jali::labrador::Statement> {
+    ) -> Result<jali_labrador::Statement> {
         let base = layout.offsets(&self.lengths)?;
-        let mut st =
-            jali::labrador::Statement::new(ring.clone(), layout.r, layout.n, self.norm_sq)?;
-        let convert = |c: Constraint| -> jali::labrador::Constraint {
-            let mut out = jali::labrador::Constraint::new(c.b);
+        let mut st = jali_labrador::Statement::new(ring.clone(), layout.r, layout.n, self.norm_sq)?;
+        let convert = |c: Constraint| -> jali_labrador::Constraint {
+            let mut out = jali_labrador::Constraint::new(c.b);
             for t in c.terms {
                 let len = t.phi.len() / N;
                 if len == 0 || t.vector >= base.len() {
@@ -469,10 +468,10 @@ impl Layout {
     /// [`Error::Parameter`] for a layout that does not hold the witness.
     pub fn jali_witness(
         &self,
-        ring: &jali::labrador::Rq,
+        ring: &jali_labrador::Rq,
         params: &Params,
         witness: &FrontWitness,
-    ) -> Result<jali::labrador::Witness> {
+    ) -> Result<jali_labrador::Witness> {
         let vectors: Vec<&[i64]> = witness.vectors.iter().map(Vec::as_slice).collect();
         self.jali_witness_of(ring, &params.witness_lengths(), &vectors)
     }
@@ -485,10 +484,10 @@ impl Layout {
     /// lengths.
     pub fn jali_witness_of(
         &self,
-        ring: &jali::labrador::Rq,
+        ring: &jali_labrador::Rq,
         lengths: &[usize],
         vectors: &[&[i64]],
-    ) -> Result<jali::labrador::Witness> {
+    ) -> Result<jali_labrador::Witness> {
         self.offsets(lengths)?;
         if vectors.len() != lengths.len()
             || vectors.iter().zip(lengths).any(|(v, l)| v.len() != l * N)
@@ -501,6 +500,6 @@ impl Layout {
         }
         flat.resize(self.r * self.n * N, 0);
         let vectors: Vec<Vec<i64>> = flat.chunks_exact(self.n * N).map(<[i64]>::to_vec).collect();
-        Ok(jali::labrador::Witness::new(ring, vectors))
+        Ok(jali_labrador::Witness::new(ring, vectors))
     }
 }

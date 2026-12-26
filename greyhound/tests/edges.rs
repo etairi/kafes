@@ -156,7 +156,7 @@ fn layouts_at_jali_limits() {
     assert!(refused(Layout { r: 0, n: total }));
     assert!(refused(Layout { r: 1, n: 0 }));
     assert!(refused(Layout { r: 1, n: total - 1 }));
-    let max_n = jali::labrador::MAX_WITNESS_COEFFICIENTS / 64;
+    let max_n = jali_labrador::MAX_WITNESS_COEFFICIENTS / 64;
     assert!(refused(Layout { r: 2, n: max_n }));
     assert!(!refused(Layout { r: 1, n: max_n }));
     // A layout of one vector: the same polynomial proves and verifies.

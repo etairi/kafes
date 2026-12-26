@@ -39,7 +39,7 @@ The sumcheck's rounds over the pairs of a row run several pairs at a time (`kafe
 with AVX-512 IFMA on the Sapphire Rapids and the Genoa, which admits every modulus here, in doubles
 with AVX2 on the EPYC Milan and with NEON on the two AArch64 processors. The products in
 *R*<sub>*q*</sub> take the transforms of kafes-math in the processor's widest instructions, and the
-tail's LaBRADOR proof jali's AVX-512 kernels where present.
+tail's LaBRADOR proof the AVX-512 kernels of jali 0.4.1 (in kafes-greyhound 0.2.2) where present.
 
 ## Results
 
@@ -164,8 +164,8 @@ with the tail in 5.70 s, with a proof of 87 KB.
 
 No build for baseline x86-64 was measured here. The sumcheck's lanes and the products of kafes-math
 choose their instructions at run time, and kafes-math's products run as fast in such a build (its
-`docs/performance.md`), but in such a build jali's LaBRADOR, in the tail, proves half as fast on a
-processor without AVX-512 (kafes-greyhound's `docs/performance.md`).
+`docs/performance.md`), but in such a build the LaBRADOR of jali 0.4.1, in the tail, proved half as
+fast on a processor without AVX-512 (the `docs/performance.md` of kafes-greyhound 0.2.2).
 
 ## Version 0.3.0's choices against 0.2.0's
 

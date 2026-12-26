@@ -7,7 +7,7 @@
 //! markdown row per case: $\log_2$ of the degree, the bits of $q$, $m$, $n$, $f$, $b$, $f_u$,
 //! $b_u$, $\kappa$, $\kappa_1$, the rule's bound on the witness norm $\beta$ (the reference's
 //! prediction for its rule), the commitment's bytes, the front end's bytes, jali's prediction of
-//! its LaBRADOR proof for that bound (its planner, `jali::labrador::predicted_proof_bytes`, before
+//! its LaBRADOR proof for that bound (its planner, `jali_labrador::predicted_proof_bytes`, before
 //! the proof exists), and their sum. `GREYHOUND_F=f` fixes the expansion factor
 //! ([`Params::with_expansion`]) instead of taking the best. Nothing is committed or proven, but
 //! the rule runs jali's planner for each expansion factor, which takes seconds for large norms.
@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for q in MODULI {
         let bits = 64 - q.leading_zeros();
-        let ring = jali::labrador::Rq::new(q, 64)?;
+        let ring = jali_labrador::Rq::new(q, 64)?;
         for log in [10u32, 12, 16, 20, 21, 23, 25] {
             let len = 1usize << (log - 6);
             let derived = match (fixed, reference) {
@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let layout = Layout::choose(&p.witness_lengths());
             let (com, front) = (Commitment::encoded_len(&p), FrontProof::encoded_len(&p));
             // jali's planner may find no levels for a statement (its error in the row).
-            let (labrador, total) = match jali::labrador::predicted_proof_bytes(
+            let (labrador, total) = match jali_labrador::predicted_proof_bytes(
                 &ring,
                 layout.r,
                 layout.n,

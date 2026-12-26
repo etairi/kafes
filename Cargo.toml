@@ -42,7 +42,7 @@ serde_json = "1"
 sha2 = "0.10"
 shake = "0.1"
 thiserror = "2"
-kafes-greyhound = { path = "greyhound", version = "0.2.2", default-features = false }
+kafes-greyhound = { path = "greyhound", version = "0.3.0", default-features = false }
 kafes-math = { path = "math", version = "0.1.4", default-features = false }
 kafes-sampling = { path = "sampling", version = "0.1.2" }
 kafes-simd = { path = "simd", version = "0.2.2" }
@@ -51,15 +51,6 @@ kafes-transcript = { path = "transcript", version = "0.1.2" }
 # Tests run optimized (the arithmetic tests are heavy); overflow checks and debug assertions stay on.
 [profile.test]
 opt-level = 3
-
-# rustc 1.99.1 (LLVM 23.1) crashes with SIGILL in SelectionDAG::Combine when it compiles jali at
-# opt-level 3 for target-cpu=native on AMD Zen 4 (EPYC 9B14), in instruction selection of
-# crypto-bigint's `modular::safegcd::SignedInt<4>::lincomb_int::<1>` as jali instantiates it
-# (through `U256::invert_mod` in its LNP22 statements). Debug info, debug assertions, overflow
-# checks and codegen-units do not matter; opt-level 2 compiles. Release builds (fat LTO) are
-# not affected.
-[profile.test.package.jali]
-opt-level = 2
 
 # The arithmetic spans several crates, and benchmarks are the reason for a release build.
 [profile.release]

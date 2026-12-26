@@ -9,7 +9,7 @@
 The polynomial commitment scheme Greyhound of Nguyen and Seiler (CRYPTO 2024, Cryptology ePrint
 Archive 2024/1293) in Rust, ported from the front end of the authors' C implementation
 ([lattice-dogs/labrador](https://github.com/lattice-dogs/labrador) at commit 8b6626b), with the
-LaBRADOR proof of the reduced relation by [jali](https://crates.io/crates/jali).
+LaBRADOR proof of the reduced relation by [jali-labrador](https://crates.io/crates/jali-labrador).
 
 A polynomial over ℤ<sub>*q*</sub> of degree below 64ℓ is committed to as ℓ elements of
 *R*<sub>*q*</sub> = ℤ<sub>*q*</sub>\[*X*\]/(*X*<sup>64</sup> + 1). An evaluation proof reduces the claim
@@ -33,7 +33,7 @@ At 128 bits, the default:
 
 ```toml
 [dependencies]
-kafes-greyhound = "0.2"
+kafes-greyhound = "0.3"
 ```
 
 ## Usage
@@ -91,25 +91,26 @@ byte formats, the transcript and the expansion of the matrices.
 
 ## Performance
 
-On one thread, with the polynomials of the benchmarks, at 128 bits, on an AMD EPYC Genoa (with
-jali's AVX-512 kernels) and an EPYC Milan (AVX2, no AVX-512):
+On one thread, with the polynomials of the benchmarks, at 128 bits, on an AMD EPYC Genoa (AVX-512)
+and an EPYC Milan (AVX2, no AVX-512), each with jali-labrador's kernels for its instructions:
 
 | degree, *q* | parameters | commit | prove | verify |
 |---|---|---|---|---|
-| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 623 ms | 10.1 ms | 223 ms | 114 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 914 ms | 139 ms | 712 ms | 407 ms |
-| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 958 ms | 16.7 ms | 579 ms | 300 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 1.41 s | 201 ms | 1.87 s | 985 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 616 ms | 9.78 ms | 207 ms | 109 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 907 ms | 138 ms | 648 ms | 366 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 725 ms | 11.5 ms | 209 ms | 108 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 1.07 s | 162 ms | 653 ms | 373 ms |
 
-The parameters are the rule's choice, once per length and modulus. jali's LaBRADOR proof and
-its verification take most of the rest. The rule takes the factor of the smallest proof, which
-at 32 bits is not the fastest: there *f* = 3 proves in a quarter less time, with a 20% larger proof
-(`docs/performance.md`). The products of kafes-math choose their vector instructions at run time,
-so committing is as fast in any build, but jali's code outside its AVX-512 kernels proves twice as
-fast built for x86-64-v3 (AVX2, FMA, BMI2) as for baseline x86-64: on a processor without AVX-512,
-build for x86-64-v3 or for the processor.
+The parameters are the rule's choice, once per length and modulus. jali-labrador's LaBRADOR proof
+and its verification take most of the rest. The rule takes the factor of the smallest proof, which
+at 32 bits is not the fastest: there *f* = 6 proves in 11% less time, with a 2% larger proof
+(`docs/performance.md`). The products of kafes-math and the kernels of jali-labrador choose their
+vector instructions at run time, so a build for baseline x86-64 commits as fast as one for
+x86-64-v3 and proves 6% slower. Against version 0.2.2, whose LaBRADOR came from jali 0.4.1 with
+kernels for AVX-512 only, proving takes 0.48 to 0.55 of its time on the EPYC Milan, 0.32 to 0.43 on
+a Neoverse V2 and N1 (NEON) and 0.88 to 0.98 on a Xeon Sapphire Rapids and the EPYC Genoa.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/performance.md)
-gives every measurement, its method and this comparison.
+gives every measurement, its method and these comparisons.
 
 ## Testing
 

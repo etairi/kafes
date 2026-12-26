@@ -82,7 +82,7 @@ impl PublicParams {
             || layout.r == 0
             || layout.r > 1024
             || layout.r.checked_mul(layout.n).is_none_or(|x| x < total)
-            || layout.r * layout.n * crate::params::N > jali::labrador::MAX_WITNESS_COEFFICIENTS
+            || layout.r * layout.n * crate::params::N > jali_labrador::MAX_WITNESS_COEFFICIENTS
         {
             return Err(Error::Parameter("layout"));
         }
@@ -136,9 +136,9 @@ impl PublicParams {
     /// jali's ring $\mathcal R_q$.
     ///
     /// # Errors
-    /// [`Error::Labrador`] for $q \ge 2^{62}$, which jali 0.3.1 does not take.
-    pub fn labrador_ring(&self) -> Result<Arc<jali::labrador::Rq>> {
-        Ok(jali::labrador::Rq::new(self.params.q, crate::params::N)?)
+    /// [`Error::Labrador`] for $q \ge 2^{62}$, which jali-labrador does not take.
+    pub fn labrador_ring(&self) -> Result<Arc<jali_labrador::Rq>> {
+        Ok(jali_labrador::Rq::new(self.params.q, crate::params::N)?)
     }
 
     /// jali's seed for its own public matrices.
@@ -169,7 +169,7 @@ pub struct Proof {
     /// $u_2$ and $\beta^2$.
     pub front: FrontProof,
     /// jali's LaBRADOR proof of the reduced relation.
-    pub labrador: jali::labrador::Proof,
+    pub labrador: jali_labrador::Proof,
 }
 
 impl Proof {
@@ -191,7 +191,7 @@ impl Proof {
         }
         Ok(Self {
             front: FrontProof::from_bytes(params, &bytes[..at])?,
-            labrador: jali::labrador::Proof::from_bytes(bytes[at..].to_vec())?,
+            labrador: jali_labrador::Proof::from_bytes(bytes[at..].to_vec())?,
         })
     }
 }
@@ -206,13 +206,13 @@ pub fn prove_labrador(
     com: &Commitment,
     x: u64,
     front: &FrontEnd,
-) -> Result<jali::labrador::Proof> {
+) -> Result<jali_labrador::Proof> {
     let ring = pp.labrador_ring()?;
     let layout = pp.layout();
     let relation = Relation::with_challenges(pp, com, x, front.y, &front.proof, &front.challenges)?;
     let statement = relation.into_jali(&ring, &layout)?;
     let witness = layout.jali_witness(&ring, pp.params(), &front.witness)?;
-    Ok(jali::labrador::prove(
+    Ok(jali_labrador::prove(
         &statement,
         &witness,
         &pp.labrador_seed(),
@@ -262,7 +262,7 @@ pub fn verify(pp: &PublicParams, com: &Commitment, x: u64, y: u64, proof: &Proof
     let relation = Relation::with_challenges(pp, com, x, y, &proof.front, &cs)?;
     let ring = pp.labrador_ring()?;
     let statement = relation.into_jali(&ring, &pp.layout())?;
-    jali::labrador::verify(
+    jali_labrador::verify(
         &statement,
         &proof.labrador,
         &pp.labrador_seed(),

@@ -1,6 +1,6 @@
 [package]
 name = "kafes-greyhound"
-version = "0.2.2"
+version = "0.3.0"
 description = "Greyhound (Nguyen and Seiler, CRYPTO 2024): commitments to polynomials over prime fields, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by jali"
 documentation = "https://docs.rs/kafes-greyhound"
 readme = "README.md"
@@ -32,19 +32,20 @@ rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
 
 [features]
 default = ["parallel"]
-# Rayon's threads for the commitments, proofs, verification and jali's LaBRADOR (its own
+# Rayon's threads for the commitments, proofs, verification and jali-labrador's LaBRADOR (its own
 # `parallel`). Without it everything runs on the calling thread, with the same results.
-parallel = ["kafes-math/parallel", "jali/parallel"]
+parallel = ["kafes-math/parallel", "jali-labrador/parallel"]
 
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
 kafes-transcript.workspace = true
-# jali 0.3.1 was the first release that takes LaBRADOR moduli up to 2^62 (0.3.0 stopped at 2^48),
-# and 0.3.2 has the same code.
-# 0.4.1 keeps the proofs and transcripts of 0.3.2 (its changelog, release by release) and adds the
-# vectorized transforms of its `simd` feature, on by default.
-jali = "0.4.1"
+# jali-labrador 0.5.0 is the module `labrador` of jali 0.4.4 as a crate of its own, without the
+# other proof systems of jali. Its proofs and transcripts are those of jali 0.4.1, which this crate
+# took before (jali's changelog, release by release), and its feature `simd`, on by default, has
+# the kernels for AVX2 and NEON of jali 0.4.2 besides those for AVX-512. It takes moduli up to
+# 2^62, as jali did from 0.3.1 on.
+jali-labrador = "0.5.0"
 rand.workspace = true
 thiserror.workspace = true
 

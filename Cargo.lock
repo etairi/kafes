@@ -10,7 +10,7 @@ checksum = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1"
 dependencies = [
  "cipher",
  "cpubits",
- "cpufeatures 0.3.1",
+ "cpufeatures 0.3.2",
  "zeroize",
 ]
 
@@ -165,7 +165,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.1",
+ "cpufeatures 0.3.2",
  "rand_core",
 ]
 
@@ -262,9 +262,9 @@ dependencies = [
 
 [[package]]
 name = "cpufeatures"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
+checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
 ]
@@ -562,10 +562,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
-name = "jali"
-version = "0.4.1"
+name = "jali-core"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0ed9dcb2f44ea04086b4e848bce9ff8d999456cee23e15085ae858d42156898"
+checksum = "4f9940653da3625fc64c9153ede720f2972a03971e17016e14c2f804555a1a90"
 dependencies = [
  "aes",
  "cmov",
@@ -576,6 +576,16 @@ dependencies = [
  "rand_core",
  "rayon",
  "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "jali-labrador"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04991048ba249a9640ceddac0ea5d40e32e54c2ed3f83900c826e312a589a44e"
+dependencies = [
+ "jali-core",
  "zeroize",
 ]
 
@@ -610,10 +620,10 @@ dependencies = [
 
 [[package]]
 name = "kafes-greyhound"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "criterion",
- "jali",
+ "jali-labrador",
  "kafes-math",
  "kafes-sampling",
  "kafes-transcript",
@@ -710,12 +720,12 @@ dependencies = [
 
 [[package]]
 name = "keccak"
-version = "0.2.2"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
+checksum = "28996985e93b439ec41d932c04b414f8cdfacc0d6b7e98814eee1fe68f1eceb8"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.1",
+ "cpufeatures 0.3.2",
 ]
 
 [[package]]

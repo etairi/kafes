@@ -223,8 +223,8 @@ fn labrador_at_large_moduli() {
     }
     // At 2^62 and above the modulus is refused.
     assert!(matches!(
-        jali::labrador::Rq::new((1 << 62) + 5, 64),
-        Err(jali::Error::Parameter("LaBRADOR modulus"))
+        jali_labrador::Rq::new((1 << 62) + 5, 64),
+        Err(jali_labrador::Error::Parameter("LaBRADOR modulus"))
     ));
 }
 

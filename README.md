@@ -49,10 +49,11 @@ cargo bench -p kafes-greyhound
 
 `cargo docs-<crate>` (for example `cargo docs-greyhound`) builds a crate's documentation with its
 formulas rendered by KaTeX, as on docs.rs. The vector kernels (AVX2, AVX-512 and IFMA on x86-64,
-NEON on AArch64) are chosen at run time, so a dependent needs no build flags for them. On x86-64
-the repository builds for x86-64-v3 (`.cargo/config.toml`), for the code of jali's LaBRADOR,
-whose own kernels need AVX-512. Setting `KAFES_SCALAR` keeps the portable code instead of the
-vector kernels.
+NEON on AArch64) are chosen at run time, so a dependent needs no build flags for them, and so are
+those of jali-labrador's LaBRADOR in kafes-greyhound. On x86-64 the repository builds for
+x86-64-v3 (`.cargo/config.toml`), in which kafes-greyhound proves about 5% faster than in a build
+for baseline x86-64 on an EPYC Milan. Setting `KAFES_SCALAR` keeps the portable code instead of
+the vector kernels.
 
 ## License
 

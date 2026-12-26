@@ -3,7 +3,7 @@
 //! The polynomial commitment scheme Greyhound of Nguyen and Seiler (CRYPTO 2024, Cryptology
 //! ePrint Archive 2024/1293), ported from the front end of the authors' C implementation
 //! (`greyhound.c` of `lattice-dogs/labrador` at commit 8b6626b, "the reference"), with the
-//! LaBRADOR proof of the reduced relation by jali (`jali::labrador`, BS23).
+//! LaBRADOR proof of the reduced relation by jali (`jali_labrador`, BS23).
 //!
 //! A polynomial $f \in \mathbb Z_q\[X\]$ of degree below $64\ell$ is given by its coefficients,
 //! read as $\ell$ ring elements of $\mathcal R_q = \mathbb Z_q\[X\]/(X^{64} + 1)$ (coefficient
