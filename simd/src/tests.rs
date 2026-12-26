@@ -195,6 +195,52 @@ fn the_kept_words_are_the_portable_ones() {
     }
 }
 
+/// The widening dot products of every kernel are the portable sums, wrapping modulo 2^64: random
+/// scalars (their high halves set, which the sums ignore) and rows, the largest words, every
+/// length from 0 to 40 (pairs and a last scalar), and slices of different lengths.
+#[test]
+fn the_dot_products_are_the_portable_sums() {
+    let mut rng = SplitMix(9);
+    let mut with_neon = Kernels::PORTABLE;
+    with_neon.dot_neon = true;
+    let column = |scalars: &[u64], rows: &[[u32; 8]], t: usize| -> u64 {
+        scalars.iter().zip(rows).fold(0u64, |acc, (s, r)| {
+            acc.wrapping_add((*s & 0xffff_ffff) * u64::from(r[t]))
+        })
+    };
+    for len in 0..=40usize {
+        for trial in 0..4 {
+            let scalars: Vec<u64> = (0..len)
+                .map(|_| if trial == 0 { u64::MAX } else { rng.next() })
+                .collect();
+            let rows: Vec<[u32; 8]> = (0..len + trial % 2)
+                .map(|_| {
+                    core::array::from_fn(|_| {
+                        if trial == 0 {
+                            u32::MAX
+                        } else {
+                            rng.next() as u32
+                        }
+                    })
+                })
+                .collect();
+            let want: [u64; 8] = core::array::from_fn(|t| column(&scalars, &rows, t));
+            for choice in [Kernels::PORTABLE, with_neon, kernels()] {
+                assert_eq!(
+                    dot_u32x8_with(choice, &scalars, &rows),
+                    want,
+                    "length {len}, trial {trial}, {choice:?}"
+                );
+                assert_eq!(
+                    dot_u32x8_with(choice, &scalars[..len / 2], &rows),
+                    core::array::from_fn(|t| column(&scalars[..len / 2], &rows, t)),
+                    "a shorter scalar slice, length {len}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 #[should_panic(expected = "differ in length")]
 fn messages_of_different_lengths_are_refused() {

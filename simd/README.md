@@ -20,6 +20,8 @@ chosen at run time, each returning what the portable code returns.
 - `vectorize`: a computation of another crate compiled for AVX-512 or for AVX2 with FMA, the
   widest that the processor has, so that crates without `unsafe` code get vector instructions
   beyond their build's. kafes-math's transforms and the sumcheck of kafes-hachi run this way.
+- `dot_u32x8`: sums of products of 32-bit words into eight 64-bit columns, with NEON's widening
+  multiply-accumulates on AArch64, for kafes-akita's matrices at a point.
 
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
 polynomial commitment schemes. Not audited.

@@ -3,6 +3,20 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Every kernel returns the bits of the portable code, as before, and the API of 0.2.1 is unchanged.
+
+### Added
+
+- `dot_u32x8` and `dot_u32x8_with`: sums of the products of the low 32 bits of `u64` scalars and
+  rows of eight `u32` words, in eight `u64` columns that wrap modulo 2<sup>64</sup>. On AArch64
+  they run as NEON's widening multiply-accumulates by element (UMLAL, UMLAL2), two scalars at a
+  time into two sets of accumulators, where the compiler keeps the portable loop scalar, and the
+  portable loop runs elsewhere or with `KAFES_SCALAR`. kafes-akita evaluates the matrices of its
+  setup at a point with them.
+- `Kernels::dot_neon`, the NEON kernel of `dot_u32x8`, on every AArch64 processor.
+
 ## [0.2.1] - 2026-12-25
 
 Every kernel returns the bits of the portable code, as before.

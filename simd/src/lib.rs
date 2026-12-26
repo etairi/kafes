@@ -23,6 +23,9 @@
 //!   kafes-math and the sumcheck of kafes-hachi run this way.
 //! - [`vectorize_ifma`]: the same with AVX-512 IFMA, whose 52-bit multiply-adds a computation
 //!   takes from an [`Ifma`] token, for the integer arithmetic of kafes-math's lanes.
+//! - [`dot_u32x8`]: sums of products of 32-bit words into eight 64-bit columns, with NEON's
+//!   widening multiply-accumulates on AArch64 (UMLAL by element), where the compiler keeps the
+//!   portable loop scalar, for the polynomials of kafes-akita's matrices at a point.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
@@ -30,6 +33,8 @@
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[macro_use]
 mod keccak_lanes;
+#[cfg(target_arch = "aarch64")]
+mod dot_arm;
 mod halves;
 mod ifma;
 #[cfg(target_arch = "aarch64")]
@@ -108,6 +113,8 @@ pub struct Kernels {
     pub x3_hybrid: bool,
     /// [`vectorize_ifma`]: AVX-512 with IFMA.
     pub ifma: bool,
+    /// [`dot_u32x8`] with NEON (AArch64).
+    pub dot_neon: bool,
 }
 
 impl Kernels {
@@ -123,6 +130,7 @@ impl Kernels {
         x2_sha3: false,
         x3_hybrid: false,
         ifma: false,
+        dot_neon: false,
     };
 
     /// The instructions that [`vectorize`] compiles for with these kernels on this processor:
@@ -176,6 +184,9 @@ fn capable() -> Kernels {
 /// 515, 224 and 259 ns, and 149 ns with three states, and a Neoverse N1, without SHA3, 399 ns
 /// portable and 423 ns with NEON. One state takes the portable code on AArch64 (130 ns on the M4
 /// with SHA3 or without).
+/// The NEON dot products of [`dot_u32x8`] run on every AArch64 core: kafes-akita's evaluations
+/// at a point of chunks of 2048 residues took 0.757 and 1.457 ns per residue with them on a
+/// Neoverse V2 and N1, against 2.680 and 2.748 ns with the portable loop.
 fn preferred(capable: Kernels) -> Kernels {
     let mut k = capable;
     // The selection of `keep_below` with AVX-512F took longer than the portable one in the
@@ -213,6 +224,7 @@ fn detected() -> Kernels {
         x2_neon: true,
         x2_sha3: std::arch::is_aarch64_feature_detected!("sha3"),
         x3_hybrid: true,
+        dot_neon: true,
         ..Kernels::PORTABLE
     }
 }
@@ -344,7 +356,46 @@ fn kernels_present(wanted: Kernels) -> Kernels {
         x2_sha3: wanted.x2_sha3 && have.x2_sha3,
         x3_hybrid: wanted.x3_hybrid && have.x3_hybrid,
         ifma: wanted.ifma && have.ifma,
+        dot_neon: wanted.dot_neon && have.dot_neon,
     }
+}
+
+/// $\sum_k (s_k \bmod 2^{32}) \, r_{k,t}$ for each column $t < 8$, in `u64` wrapping modulo
+/// $2^{64}$, over the scalars $s_k$ and rows $\mathbf r_k$ that both slices have: each product of
+/// two 32-bit words is exact, so the sums are exact while they stay below $2^{64}$ (as for rows
+/// below $2^{16}$ and at most $2^{16}$ terms). With NEON ([`kernels`]), the products of two scalars
+/// run as eight widening multiply-accumulates by element (UMLAL, UMLAL2) into two sets of
+/// accumulators, which the compiler does not make of the portable loop, and the portable loop
+/// runs elsewhere or with `KAFES_SCALAR`. The same sums either way, which the tests compare.
+#[inline]
+pub fn dot_u32x8(scalars: &[u64], rows: &[[u32; 8]]) -> [u64; 8] {
+    dot_u32x8_with(kernels(), scalars, rows)
+}
+
+/// [`dot_u32x8`] with the given kernels, those the processor has among them (for the tests).
+#[inline]
+pub fn dot_u32x8_with(use_kernels: Kernels, scalars: &[u64], rows: &[[u32; 8]]) -> [u64; 8] {
+    #[cfg(target_arch = "aarch64")]
+    if kernels_present(use_kernels).dot_neon {
+        // SAFETY: NEON is part of the AArch64 baseline, and the kernel reads only the scalars and
+        // rows below the shorter length.
+        return unsafe { dot_arm::dot_u32x8_neon(scalars, rows) };
+    }
+    let _ = use_kernels;
+    dot_u32x8_portable(scalars, rows)
+}
+
+/// The portable loop of [`dot_u32x8`].
+#[inline]
+fn dot_u32x8_portable(scalars: &[u64], rows: &[[u32; 8]]) -> [u64; 8] {
+    let mut out = [0u64; 8];
+    for (s, row) in scalars.iter().zip(rows) {
+        let s = u64::from(*s as u32);
+        for (o, r) in out.iter_mut().zip(row) {
+            *o = o.wrapping_add(s * u64::from(*r));
+        }
+    }
+    out
 }
 
 /// A computation that [`vectorize`] compiles for each instruction set it may choose: the build's
