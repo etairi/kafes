@@ -43,7 +43,7 @@ use crate::schedule::Geometry;
 use crate::{Error, Result};
 use kafes_math::fqk::LazySum;
 use kafes_math::par::loops::*;
-use kafes_math::{Ext, Fqk, Poly};
+use kafes_math::{Ext, Fqk};
 
 /// The weights of a point on a commitment packed by coefficients (module documentation).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,10 +101,10 @@ pub(crate) fn coefficient(partial: &[u64], d_car: usize, j: usize) -> E {
 ///
 /// # Panics
 /// For a geometry of the evaluation trace, or elements that are not of degree $d_A$.
-pub(crate) fn partials(
+pub(crate) fn partials<P: AsRef<[u64]> + Sync>(
     field: &Fqk<DEGREE>,
     g: &Geometry,
-    packed: &[Poly],
+    packed: &[P],
     w: &Weights,
 ) -> Vec<Vec<u64>> {
     let d_car = g.subring().expect("a commitment packed by coefficients");
@@ -122,7 +122,7 @@ pub(crate) fn partials(
             for j in 0..d_car {
                 let mut sum = LazySum::new(field);
                 for (x, f) in block.iter().enumerate() {
-                    let run = &f.0[stride * j..stride * (j + 1)];
+                    let run = &f.as_ref()[stride * j..stride * (j + 1)];
                     for (c, weight) in run.iter().zip(&weights[x * stride..(x + 1) * stride]) {
                         sum.add(*c, weight);
                     }
@@ -172,7 +172,7 @@ mod tests {
     use crate::field::{P32, p32};
     use crate::schedule::OpeningMethod;
     use crate::testing::{points, residues};
-    use kafes_math::Ring;
+    use kafes_math::{Poly, Ring};
 
     fn geometry(d_a: usize, d_car: usize, block: usize, blocks: usize) -> Geometry {
         let n = d_a * block * blocks;
@@ -260,7 +260,11 @@ mod tests {
             let ring = Ring::new(P32, d_a).unwrap();
             let g = geometry(d_a, d_car, 2, 1);
             let f = residues(3, 2 * d_a);
-            let packed = coefficients(&f, d_a).unwrap();
+            let packed: Vec<Poly> = coefficients(&f, d_a)
+                .unwrap()
+                .into_iter()
+                .map(|c| Poly(c.to_vec()))
+                .collect();
             let w = Weights::new(&field, &g, &points(4, g.variables)).unwrap();
             let contract = |elements: &[Poly]| -> Vec<E> {
                 let e = partials(&field, &g, elements, &w);

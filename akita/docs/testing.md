@@ -159,8 +159,14 @@ but for the pinned bytes and verdicts of `tests/pinned.rs`.
   (`src/field/tests.rs`), the equality tables and the bindings (`src/mle.rs`), the sum-checks
   above, and the response in `i32` against kafes-math's sparse products (`src/fold.rs`), with
   the response's digits by planes against `j_inv_scalar` and the partials of the evaluation trace
-  by sparse products against the transform's (`src/trace.rs`). CI runs them natively and under
-  Intel's Software Development Emulator as a Sapphire Rapids.
+  by sparse products against the transform's (`src/trace.rs`). The evaluations at α on the powers
+  cut into 16-bit halves give those of the powers themselves, with kafes-simd's NEON dot
+  products and without them, for sums of 1 to 2<sup>11</sup> terms of random residues and of
+  *q* − 1 (`src/relation.rs`). The commitments' products in one transform prime are kafes-math's
+  `Plan::mat_vec_split_with`, which its own tests compare with the short products for every
+  choice of instructions, and the pinned bytes below check them in every commitment of the
+  presets. CI runs them natively, on its AArch64 runners too, and under Intel's Software
+  Development Emulator as a Sapphire Rapids.
 * The README's example and the crate documentation's, as doctests.
 * **Without the feature `parallel`** (`cargo test -p kafes-akita --no-default-features`): the
   same tests on the calling thread, the pinned bytes and verdicts included, which are also the

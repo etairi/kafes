@@ -102,26 +102,29 @@ reference implementation:
 
 | *N* | proof | commit | prove | verify |
 |---|---|---|---|---|
-| 2<sup>16</sup> | 71,987 B | 4.822 ms | 331.4 ms | 6.067 ms |
-| 2<sup>20</sup> | 75,300 B | 63.79 ms | 849.6 ms | 11.07 ms |
-| 2<sup>22</sup> | 78,020 B | 394.3 ms | 2.275 s | 15.06 ms |
-| 2<sup>24</sup> | 78,916 B | 1.656 s | 4.340 s | 14.42 ms |
+| 2<sup>16</sup> | 71,987 B | 2.534 ms | 324.0 ms | 3.926 ms |
+| 2<sup>20</sup> | 75,300 B | 32.83 ms | 841.5 ms | 9.047 ms |
+| 2<sup>22</sup> | 78,020 B | 168.9 ms | 2.297 s | 13.22 ms |
+| 2<sup>24</sup> | 78,916 B | 671.5 ms | 4.342 s | 12.94 ms |
 
-The presets of 2<sup>22</sup> and 2<sup>24</sup> take the reference's roots, four digits in a ring of
-degree 2048 with a matrix of rank 1. The verifier evaluates the public weights of every fold's
-relation from their structure (the paper's Appendices B and C), and the prover's sum-checks
-compute their rounds from the structure of their tables. The products in the rings are
-kafes-math's, the crate's hot loops run in vector kernels of kafes-simd, AVX-512 or AVX2 where the
-processor has them, chosen at run time, and the build's code, with NEON, on AArch64, and one
-thread runs every loop where it is called. Against the paper's reference implementation, run the same way on five machines, kafes-akita
-is faster at 31 of the 60 points (commit, prove and verify at four sizes on each): it proves faster
-at 2<sup>16</sup> and 2<sup>20</sup> everywhere and at every size on the x86-64 machines but at
-2<sup>24</sup> on the EPYC Milan, verifies faster at every point of the x86-64 machines but one,
-and commits faster at 2<sup>16</sup> there, while its commitments at 2<sup>22</sup> and
-2<sup>24</sup> take 1.28 to 2.89 times as long and, on the Neoverse cores, whose transforms and
-kernels run the build's NEON code, its commitments and verifications are slower.
-[docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md) has
-the method, the machines, the comparison and where the time goes.
+The presets of 2<sup>22</sup> and 2<sup>24</sup> take the reference's roots, four digits in a ring
+of degree 2048 with a matrix of rank 1. The commitments multiply the setup's matrices in one
+transform prime, each entry cut into two parts of 16 bits, from source blocks kept in the narrowest
+words that hold them (bytes at the roots of 2<sup>22</sup> and 2<sup>24</sup>). The verifier
+evaluates the public weights of every fold's relation from their structure (the paper's Appendices B
+and C), and the prover's sum-checks compute their rounds from the structure of their tables. The
+products in the rings are kafes-math's, the crate's hot loops run in vector kernels of kafes-simd,
+AVX-512 or AVX2 where the processor has them, chosen at run time, and the build's code, with NEON,
+on AArch64, where the matrices at a point run on kafes-simd's NEON dot products, and one thread runs
+every loop where it is called. Against the paper's reference implementation, run the same way on
+five machines, kafes-akita is faster at 50 of the 60 points (commit, prove and verify at four sizes
+on each), against 31 for 0.2.0: it verifies faster everywhere but at 2<sup>22</sup> on the Neoverse
+N1, proves faster everywhere but at 2<sup>24</sup> on the EPYC Milan and at 2<sup>22</sup> and
+2<sup>24</sup> on the Neoverse cores, and commits faster on the x86-64 machines and at
+2<sup>16</sup> and 2<sup>20</sup> on the Neoverse cores, while its commitments at 2<sup>22</sup> and
+2<sup>24</sup> there take 1.18 to 1.37 times as long.
+[docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md) has the
+method, the machines, the comparison and where the time goes.
 
 ## Testing
 

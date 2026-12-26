@@ -83,6 +83,7 @@ use crate::{Error, Result};
 use kafes_math::decompose::g_inv_rows;
 use kafes_math::par::loops::*;
 use kafes_math::{Ext, Fqk, Poly, Ring, Subfield};
+use kafes_simd::Kernels;
 
 /// The public data of one fold's relation (module documentation).
 #[derive(Clone, Debug)]
@@ -241,10 +242,68 @@ fn dot(p: &[u64], alpha: &[E]) -> E {
     Ext(out)
 }
 
-/// The entries of a row of a matrix at $\alpha$ ([`dot`]), on a range of its columns, in
+/// The powers of $\alpha$ cut into 16-bit halves for [`dot_halves`]: coordinate $t$ of
+/// $\alpha^k$ has its low half at $t$ and its high half at $4 + t$ of entry $k$.
+fn halves(alpha: &[E]) -> Vec<[u32; 2 * DEGREE]> {
+    let mut out = vec![[0u32; 2 * DEGREE]; alpha.len()];
+    for (h, a) in out.iter_mut().zip(alpha) {
+        for t in 0..DEGREE {
+            h[t] = (a.0[t] & 0xffff) as u32;
+            h[DEGREE + t] = (a.0[t] >> 16) as u32;
+        }
+    }
+    out
+}
+
+/// [`dot`] by kafes-simd's widening dot products on the halves of the powers ([`halves`]), with
+/// the kernels `kernels`: a product of a residue, below $2^{32}$, and a half, below $2^{16}$, is
+/// below $2^{48}$, and a sum of at most $2^{11}$ of them below $2^{59}$, so the sums of the low and
+/// of the high halves are exact, and coordinate $t$ is the high sum times $2^{16}$ plus the low
+/// sum, modulo $q$. The same values as [`dot`] for residues below $q$. With NEON this runs as
+/// widening multiply-accumulates, where the compiler keeps [`dot`] scalar.
+#[inline(always)]
+fn dot_halves(kernels: Kernels, p: &[u64], halves: &[[u32; 2 * DEGREE]]) -> E {
+    debug_assert!(p.len() <= 1 << 11, "a ring element of degree at most 2^11");
+    let sums = kafes_simd::dot_u32x8_with(kernels, p, halves);
+    let mut out = [0u64; DEGREE];
+    for t in 0..DEGREE {
+        out[t] = field::reduce64((field::reduce64(sums[DEGREE + t]) << 16) + sums[t]);
+    }
+    Ext(out)
+}
+
+/// The powers of $\alpha$ as a kernel of the evaluation at $\alpha$ takes them: their halves for
+/// [`dot_halves`] where the processor runs kafes-simd's NEON dot products (`Kernels::dot_neon`),
+/// else themselves for [`dot`].
+enum Powers<'a> {
+    Whole(&'a [E]),
+    Halves(Kernels, Vec<[u32; 2 * DEGREE]>),
+}
+
+impl<'a> Powers<'a> {
+    /// The powers for the kernels `kernels`.
+    fn new(kernels: Kernels, alpha: &'a [E]) -> Self {
+        if kernels.dot_neon {
+            Powers::Halves(kernels, halves(alpha))
+        } else {
+            Powers::Whole(alpha)
+        }
+    }
+
+    /// $\sum_k p_k \alpha^k$ for residues below $q$.
+    #[inline(always)]
+    fn at(&self, p: &[u64]) -> E {
+        match self {
+            Powers::Whole(alpha) => dot(p, alpha),
+            Powers::Halves(kernels, halves) => dot_halves(*kernels, p, halves),
+        }
+    }
+}
+
+/// The entries of a row of a matrix at $\alpha$ ([`Powers::at`]), on a range of its columns, in
 /// `kafes_simd::vectorize`.
 struct RowAt<'a> {
-    alpha: &'a [E],
+    powers: &'a Powers<'a>,
     view: &'a View<'a>,
     row: usize,
     first: usize,
@@ -257,7 +316,7 @@ impl kafes_simd::Vectorize for RowAt<'_> {
     #[inline(always)]
     fn run(self) {
         for (j, out) in self.out.iter_mut().enumerate() {
-            *out = dot(self.view.entry(self.row, self.first + j), self.alpha);
+            *out = self.powers.at(self.view.entry(self.row, self.first + j));
         }
     }
 }
@@ -282,6 +341,7 @@ fn at_signed(field: &Fqk<DEGREE>, alpha: &[E], c: &[i64]) -> E {
 pub(crate) fn matrix_at(_field: &Fqk<DEGREE>, alpha: &[E], m: &View<'_>) -> Vec<Vec<E>> {
     let mut kernels = kafes_simd::kernels();
     kernels.vectorize_avx512 = false;
+    let powers = Powers::new(kernels, alpha);
     (0..m.rows())
         .map(|row| {
             let mut out = vec![Ext([0u64; DEGREE]); m.cols()];
@@ -290,7 +350,7 @@ pub(crate) fn matrix_at(_field: &Fqk<DEGREE>, alpha: &[E], m: &View<'_>) -> Vec<
                 kafes_simd::vectorize_with(
                     kernels,
                     RowAt {
-                        alpha,
+                        powers: &powers,
                         view,
                         row,
                         first: 64 * c,
@@ -347,12 +407,13 @@ pub(crate) fn matrices_at(
     };
     let mut kernels = kafes_simd::kernels();
     kernels.vectorize_avx512 = false;
+    let powers = Powers::new(kernels, alpha);
     let mut base = vec![Ext([0u64; DEGREE]); reach(low)];
     base.par_chunks_mut(64).enumerate().for_each(|(c, out)| {
         kafes_simd::vectorize_with(
             kernels,
             ChunksAt {
-                alpha,
+                powers: &powers,
                 stream,
                 d: low,
                 first: 64 * c,
@@ -389,10 +450,10 @@ pub(crate) fn matrices_at(
         .collect()
 }
 
-/// The chunks of `d` residues of a stream at $\alpha$ ([`dot`]) from chunk `first` on, in
+/// The chunks of `d` residues of a stream at $\alpha$ ([`Powers::at`]) from chunk `first` on, in
 /// `kafes_simd::vectorize`.
 struct ChunksAt<'a> {
-    alpha: &'a [E],
+    powers: &'a Powers<'a>,
     stream: &'a [u64],
     d: usize,
     first: usize,
@@ -406,7 +467,7 @@ impl kafes_simd::Vectorize for ChunksAt<'_> {
     fn run(self) {
         for (j, out) in self.out.iter_mut().enumerate() {
             let at = (self.first + j) * self.d;
-            *out = dot(&self.stream[at..at + self.d], self.alpha);
+            *out = self.powers.at(&self.stream[at..at + self.d]);
         }
     }
 }
@@ -1141,5 +1202,62 @@ mod tests {
                 view.cols()
             );
         }
+    }
+
+    /// The evaluation at $\alpha$ on the halves of the powers ([`dot_halves`]) is [`dot`], with
+    /// kafes-simd's NEON dot products and without them: residues and powers at random and at
+    /// $q - 1$, for sums of 1 to $2^{11}$ terms.
+    #[test]
+    fn the_dot_products_on_halves_are_the_dot_products() {
+        let field = field::p32().unwrap();
+        let mut neon = Kernels::PORTABLE;
+        neon.dot_neon = true;
+        for (trial, len) in [1usize, 2, 7, 64, 2047, 2048].into_iter().enumerate() {
+            let alpha = crate::testing::points(10 + trial as u8, 1)[0];
+            let mut apow = powers(&field, &alpha, len);
+            let mut p = crate::testing::residues(20 + trial as u8, len);
+            if trial % 2 == 0 {
+                apow.iter_mut().for_each(|a| *a = Ext([P32 - 1; DEGREE]));
+                p.iter_mut().for_each(|c| *c = P32 - 1);
+            }
+            let want = dot(&p, &apow);
+            let halves = halves(&apow);
+            for kernels in [Kernels::PORTABLE, neon, kafes_simd::kernels()] {
+                assert_eq!(dot_halves(kernels, &p, &halves), want, "{len} terms");
+            }
+        }
+    }
+
+    /// Timings of the evaluations at $\alpha$ of a stream of $2^{21}$ residues in chunks of 2048:
+    /// [`dot`], and [`dot_halves`] with and without NEON. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "timings: run with --ignored --nocapture"]
+    fn timings_of_the_dot_products() {
+        let field = field::p32().unwrap();
+        let apow = powers(&field, &crate::testing::points(30, 1)[0], 2048);
+        let halves = halves(&apow);
+        let stream = crate::testing::residues(31, 1 << 21);
+        let mut neon = Kernels::PORTABLE;
+        neon.dot_neon = true;
+        let time = |f: &dyn Fn(&[u64]) -> E| {
+            let mut best = f64::MAX;
+            for _ in 0..5 {
+                let start = std::time::Instant::now();
+                let mut acc = 0u64;
+                for chunk in stream.chunks(2048) {
+                    acc = acc.wrapping_add(f(chunk).0[0]);
+                }
+                std::hint::black_box(acc);
+                best = best.min(start.elapsed().as_secs_f64());
+            }
+            best * 1e9 / stream.len() as f64
+        };
+        let whole = time(&|c: &[u64]| dot(c, &apow));
+        let portable = time(&|c: &[u64]| dot_halves(Kernels::PORTABLE, c, &halves));
+        let with_neon = time(&|c: &[u64]| dot_halves(neon, c, &halves));
+        println!(
+            "ns per residue: dot {whole:.3}, halves portable {portable:.3}, halves with NEON (if \
+             present) {with_neon:.3}"
+        );
     }
 }

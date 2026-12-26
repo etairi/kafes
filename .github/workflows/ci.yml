@@ -111,7 +111,7 @@ jobs:
       - run: cargo test --locked -p kafes-simd -p kafes-math -p kafes-sampling
       - run: cargo test --locked -p kafes-hachi --lib -- sumcheck
       - run: 'cargo test --locked -p kafes-jindo --lib -- ntt:: rns::'
-      - run: 'cargo test --locked -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32'
+      - run: 'cargo test --locked -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32 relation::tests::the_dot_products'
       # Intel's SDE (its license applies), in SDE_PATH. It runs without address randomization
       # (`setarch -R`): with randomization, SDE 10.17 often aborted on a memory mapping of the test
       # that overlapped one of its own ("Non-fixed application mmap request overlapping with existing
@@ -132,11 +132,11 @@ jobs:
             return 1
           }
           under_sde -p kafes-simd --lib
-          under_sde -p kafes-math --lib -- fma lanes nodes
+          under_sde -p kafes-math --lib -- fma lanes nodes rns::tests::split
           under_sde -p kafes-sampling --test matrix
           under_sde -p kafes-hachi --lib -- sumcheck::tests::rows_in_lanes
           under_sde -p kafes-jindo --lib -- ntt::tests rns::tests::split_sums rns::tests::ifma_sums arith::tests::sparse_combinations_match_the_sums
-          under_sde -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32
+          under_sde -p kafes-akita --lib -- lanes:: mle::tests::every_choice fused:: range::tests::the_stages fold::tests::the_response_in_i32 relation::tests::the_dot_products
 
   # Without the default feature `parallel` (no Rayon), everything runs on the calling thread and
   # returns the same results, pinned proofs included.

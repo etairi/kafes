@@ -147,13 +147,14 @@ pub(crate) struct Fused {
 }
 
 impl Fused {
-    /// The tables of the witness `w` (signed entries, read modulo $q$) and the batched row `m`, of
-    /// one power-of-two length, and the range weights `k` over as many variables.
+    /// The tables of the witness `w` (signed entries, read modulo $q$, taken as it is when they are
+    /// small) and the batched row `m`, of one power-of-two length, and the range weights `k` over
+    /// as many variables.
     ///
     /// # Errors
     /// [`crate::Error::Shape`] for tables of different lengths, a length that is not a power of
     /// two, or weights over another number of variables.
-    pub(crate) fn new(field: &Fqk<DEGREE>, w: &[i64], m: Vec<E>, k: Weights) -> Result<Self> {
+    pub(crate) fn new(field: &Fqk<DEGREE>, w: Vec<i64>, m: Vec<E>, k: Weights) -> Result<Self> {
         let n = w.len();
         if !n.is_power_of_two()
             || m.len() != n
@@ -166,7 +167,7 @@ impl Fused {
         }
         let small = w.iter().all(|x| x.unsigned_abs() <= SMALL as u64);
         let w = if small {
-            Witness::Small(w.to_vec())
+            Witness::Small(w)
         } else {
             Witness::Field(w.iter().map(|x| field::from_i64(field, *x)).collect())
         };
@@ -605,7 +606,7 @@ mod tests {
                 };
                 for kernels in kafes_simd::vectorize_choices() {
                     let mut fused_fs = Fs::new(&[1; 32]);
-                    let fused = Fused::new(&field, &w, m.clone(), k.clone())
+                    let fused = Fused::new(&field, w.clone(), m.clone(), k.clone())
                         .unwrap()
                         .with_kernels(kernels);
                     let got = sumcheck::prove_rounds(

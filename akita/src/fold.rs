@@ -42,7 +42,7 @@
 //!    a packing fold can lead to a fold of the trace or to the terminal without any bridge
 //!    (Section 8.1).
 
-use crate::commit::{self, Committed};
+use crate::commit::{self, Committed, Sources, with_sources};
 use crate::compress::{self, ChainWitness};
 use crate::ctx::Ctx;
 use crate::error::VerifyError;
@@ -223,10 +223,10 @@ fn opening_image(ctx: &Ctx, ring_d: &Ring, d: &View<'_>, digits: &[i64]) -> Resu
 /// [`Error::Parameter`] if the sums could leave `i64`: each coefficient is at most $\sum_i \lVert
 /// c_i \rVert_1 \lVert \mathbf s_i \rVert_\infty$ in absolute value, which must fit (for a checked
 /// schedule it does), [`Error::Shape`] for challenges and sources of other numbers or lengths.
-pub(crate) fn response(
+pub(crate) fn response<T: Copy + Into<i64> + Sync>(
     ring: &Ring,
     challenges: &[Vec<i64>],
-    sources: &[Vec<i64>],
+    sources: &[Vec<T>],
 ) -> Result<Vec<i64>> {
     let d = ring.degree();
     let width = sources.first().map_or(0, Vec::len);
@@ -260,8 +260,12 @@ pub(crate) fn response(
     z.par_chunks_mut(d)
         .enumerate()
         .try_for_each(|(j, out)| -> Result<()> {
+            let mut wide = vec![0i64; d];
             for (c, s) in sparse.iter().zip(sources) {
-                ring.add_sparse_product_signed(out, c, &s[j * d..(j + 1) * d])?;
+                for (w, x) in wide.iter_mut().zip(&s[j * d..(j + 1) * d]) {
+                    *w = (*x).into();
+                }
+                ring.add_sparse_product_signed(out, c, &wide)?;
             }
             Ok(())
         })?;
@@ -278,11 +282,11 @@ const BLOCK: usize = 64;
 /// registers ([`Sparse`], in `kafes_simd::vectorize_with`), the terms of each challenge grouped by
 /// coefficient so that the loops do not branch. The sums are integers, the same in any order, and
 /// every partial sum is within the bound.
-fn response_i32(
+fn response_i32<T: Copy + Into<i64> + Sync>(
     kernels: Kernels,
     d: usize,
     challenges: &[Vec<i64>],
-    sources: &[Vec<i64>],
+    sources: &[Vec<T>],
 ) -> Vec<i64> {
     let terms: Vec<Terms> = challenges.iter().map(|c| Terms::new(c)).collect();
     let width = sources.first().map_or(0, Vec::len);
@@ -293,8 +297,9 @@ fn response_i32(
             for (s, buffer) in sources.iter().zip(doubled.chunks_exact_mut(2 * d)) {
                 let (low, high) = buffer.split_at_mut(d);
                 for ((x, l), h) in s[j * d..(j + 1) * d].iter().zip(low).zip(high) {
-                    *l = -(*x as i32);
-                    *h = *x as i32;
+                    let x: i64 = (*x).into();
+                    *l = -(x as i32);
+                    *h = x as i32;
                 }
             }
             kafes_simd::vectorize_with(
@@ -418,7 +423,7 @@ fn respond(
     ring: &Ring,
     fold: &FoldGeometry,
     fs: &mut Fs,
-    sources: &[Vec<i64>],
+    sources: &Sources,
     off_subring: bool,
 ) -> Result<(u32, Vec<Vec<i64>>, Vec<i64>)> {
     let (min, max) = representable_range(fold.b_fold, fold.delta_fold);
@@ -435,7 +440,7 @@ fn respond(
         if off_subring {
             ambient[0] = shift(&ambient[0]);
         }
-        let z = response(ring, &ambient, sources)?;
+        let z = with_sources!(sources, s => response(ring, &ambient, s))?;
         if z.iter().all(|c| (min..=max).contains(&i128::from(*c))) {
             *fs = trial;
             return Ok((nonce, challenges, z));
@@ -683,7 +688,7 @@ pub(crate) fn prove(
     let (tensor, opened, mut partials, target) = match g.method {
         OpeningMethod::Packing { .. } => {
             let weights = packing::Weights::new(field, g, &claim.point)?;
-            let partials = packing::partials(field, g, &input.packed, &weights);
+            let partials = packing::partials(field, g, &input.elements(g.d_a), &weights);
             let opens = packing::scalar_opening(field, &weights, &partials);
             if strict && opens != field.reduce(&claim.value) {
                 return Err(Error::Protocol(
@@ -819,7 +824,7 @@ pub(crate) fn prove(
     let (m, row_target) = public.weights(field, &alpha, &tau1)?;
     let sum = field.add(&row_target, &field.mul(&gamma, &image));
     let k = range_weights(field, fold, &r_virt, &gamma, zeta.as_ref());
-    let tables = Fused::new(field, &w, m, k)?;
+    let tables = Fused::new(field, w, m, k)?;
     let shape = Shape::standard(lay.variables, 3);
     let (relation, fused) = sumcheck::prove_rounds(field, fs, &shape, &sum, tables, strict)?;
     let value = fused.evaluations[0];
@@ -1035,7 +1040,7 @@ pub(crate) mod tests {
             let (opened, partials, target) = match g.method {
                 OpeningMethod::Packing { .. } => {
                     let w = packing::Weights::new(field, g, &points(3, g.variables)).unwrap();
-                    let partials = packing::partials(field, g, &input.packed, &w);
+                    let partials = packing::partials(field, g, &input.elements(g.d_a), &w);
                     let target = packing::scalar_opening(field, &w, &partials);
                     (Opened::Packing(w), partials, target)
                 }
@@ -1071,7 +1076,8 @@ pub(crate) mod tests {
                 .as_ref()
                 .map_or(image, |c| c.payload().to_vec());
             let challenges = draw_coordinates(&[5; 32], &fold.family, None, g.blocks).unwrap();
-            let z = response(ring, &fold.ambient(&challenges), &input.sources).unwrap();
+            let ambient = fold.ambient(&challenges);
+            let z = with_sources!(&input.sources, s => response(ring, &ambient, s)).unwrap();
             let z_digits = response_digits(fold, &z).unwrap();
             Self {
                 ctx,
@@ -1517,7 +1523,7 @@ pub(crate) mod tests {
             let mut ambient = fold.ambient(&off.challenges);
             ambient[0] = shift(&ambient[0]);
             let ring = off.ctx.ring(fold.input.d_a).unwrap();
-            off.z = response(ring, &ambient, &off.input.sources).unwrap();
+            off.z = with_sources!(&off.input.sources, s => response(ring, &ambient, s)).unwrap();
             off.z_digits = response_digits(&fold, &off.z).unwrap();
             let mut want = vec![carrier];
             want.extend((0..fold.input.n_a).map(|a| fold.row_index(Row::Inner(a))));

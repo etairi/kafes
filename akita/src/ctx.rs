@@ -6,13 +6,25 @@ use crate::field::{self, DEGREE};
 use crate::schedule::Plan;
 use crate::setup::{Setup, View};
 use crate::{Error, Result};
+use kafes_math::rns::Split;
 use kafes_math::{Fqk, Prepared, Ring, Subfield, Zq};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+/// A matrix of the setup in the transform domain: in one prime, cut in two parts (kafes-math's
+/// `Plan::prepare_split`), when the vectors it multiplies are small enough, else in the primes of
+/// `Plan::prepare_short`.
+#[derive(Clone, Debug)]
+pub(crate) enum Matrix {
+    /// For vectors whose sums one prime holds.
+    Split(Arc<Split>),
+    /// For larger vectors.
+    Primes(Arc<Prepared>),
+}
+
 /// The matrices of the setup in the transform domain, by degree, rows, columns and the bound of
 /// the vectors they multiply.
-type PreparedCache = Mutex<HashMap<(usize, usize, usize, u64), Arc<Prepared>>>;
+type PreparedCache = Mutex<HashMap<(usize, usize, usize, u64), Matrix>>;
 
 /// Everything both sides compute with (module documentation).
 #[derive(Clone, Debug)]
@@ -69,30 +81,33 @@ impl Ctx {
         })
     }
 
-    /// The matrix `m` of the setup in the transform domain of `ring` (kafes-math's
-    /// `Plan::prepare_short`), for vectors of centered coefficients of absolute value at most
-    /// `norm` rounded up to a power of two, which is returned with it. A view of the setup is a
-    /// prefix of its stream, so its degree and shape name it: the first commitment with a matrix
-    /// transforms it, and the later ones take it from the context, as a setup that prepared its
-    /// matrices would. The products are exact either way.
+    /// The matrix `m` of the setup in the transform domain of `ring`, for vectors of centered
+    /// coefficients of absolute value at most `norm` rounded up to a power of two ([`Matrix`]): in
+    /// one prime (kafes-math's `Plan::prepare_split`) where that prime holds the sums, else in the
+    /// primes of `Plan::prepare_short`. A view of the setup is a prefix of its stream, so its
+    /// degree and shape name it: the first commitment with a matrix transforms it, and the later
+    /// ones take it from the context, as a setup that prepared its matrices would. The products
+    /// are exact either way.
     ///
     /// # Errors
     /// Arithmetic errors of kafes-math (none for a matrix of the setup).
-    pub(crate) fn prepared(
-        &self,
-        ring: &Ring,
-        m: &View<'_>,
-        norm: u64,
-    ) -> Result<(Arc<Prepared>, u64)> {
+    pub(crate) fn prepared(&self, ring: &Ring, m: &View<'_>, norm: u64) -> Result<Matrix> {
         let norm = norm.max(1).next_power_of_two();
         let key = (m.d(), m.rows(), m.cols(), norm);
         let lock = || self.prepared.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = lock().get(&key) {
-            return Ok((Arc::clone(p), norm));
+            return Ok(p.clone());
         }
-        let p = Arc::new(ring.rns().prepare_short(&m.slices(), norm)?);
-        lock().insert(key, Arc::clone(&p));
-        Ok((p, norm))
+        let rows = m.slices();
+        let p = match ring.rns().prepare_split(&rows, norm) {
+            Ok(split) => Matrix::Split(Arc::new(split)),
+            Err(kafes_math::Error::Parameter(_)) => {
+                Matrix::Primes(Arc::new(ring.rns().prepare_short(&rows, norm)?))
+            }
+            Err(e) => return Err(e.into()),
+        };
+        lock().insert(key, p.clone());
+        Ok(p)
     }
 
     /// $\mathbb Z_q$.

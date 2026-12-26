@@ -16,7 +16,7 @@
 //! Every $\mathbf t_i$ and every $e_i$ is sent: the variant of Eq. (131), which replaces the last
 //! of each by a digest, is not implemented.
 
-use crate::commit::{self, Committed};
+use crate::commit::{self, Committed, with_sources};
 use crate::ctx::Ctx;
 use crate::error::VerifyError;
 use crate::fold::{self, Claim, canonical};
@@ -72,7 +72,7 @@ pub(crate) fn prove(
         trial.absorb_bytes(b"akita/terminal/nonce", &nonce.to_le_bytes());
         let challenges =
             trial.fold_challenges(b"akita/terminal/challenges", &t.family, None, g.blocks)?;
-        let z = fold::response(ring, &challenges, &state.sources)?;
+        let z = with_sources!(&state.sources, s => fold::response(ring, &challenges, s))?;
         if commit::inf_norm(&z) <= t.bound {
             let residues: Vec<u64> = z.iter().map(|c| ctx.zq().from_i64(*c)).collect();
             trial.absorb_residues(b"akita/terminal/response", q, &residues);
@@ -163,14 +163,12 @@ fn replay(
         .iter()
         .map(|c| ring.sparse(c))
         .collect::<kafes_math::Result<Vec<_>>>()?;
-    // Eq. (128): A z = sum_i c_i t_i.
-    let a = ctx.setup.view(ring, g.n_a, g.width)?.slices();
-    let az: Vec<Poly> = ring
-        .rns()
-        .mat_vec_short(&a, &z, t.bound)?
-        .into_iter()
-        .map(Poly)
-        .collect();
+    // Eq. (128): A z = sum_i c_i t_i, with A in the transform domain of the context, as the
+    // commitments take it (`commit::products`).
+    let a = ctx.setup.view(ring, g.n_a, g.width)?;
+    let az: Vec<Poly> = commit::products(ctx, ring, &a, &[&proof.response], t.bound)?
+        .pop()
+        .unwrap_or_default();
     for (row, want) in az.iter().enumerate() {
         let mut sum = ring.zero();
         for (i, c) in sparse.iter().enumerate() {

@@ -3,6 +3,45 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Commitments, proofs, their encodings and the verifier's verdicts are those of 0.2.0, byte for byte,
+whatever the number of threads, the feature `parallel` and the vector instructions
+(`tests/pinned.rs`), and the API of 0.2.0 is unchanged. It needs kafes-math with
+`rns::Plan::prepare_split` and kafes-simd with `dot_u32x8`.
+
+### Changed
+
+- The commitments multiply the matrices of the setup in one transform prime where it holds the
+  sums (kafes-math's `Plan::prepare_split` and `Plan::mat_vec_split_with`): the context keeps each
+  matrix cut into two parts of 16 bits, in the transform domain, and each entry of a source block
+  is transformed once, where it was transformed for two primes. The products are exact either way.
+- The source blocks of a commitment are kept in the narrowest of `i8`, `i16` and `i32` that holds
+  their coefficients, in place of `i64`: the four digits of base 2<sup>8</sup> of the roots of
+  2<sup>22</sup> and 2<sup>24</sup> take 32 and 64 MiB, where they took 128 and 512 MiB, and the
+  products read them in place, without a copy per piece.
+- Under coefficient packing the commitment no longer keeps the packed ring elements apart from
+  the vector: they are its runs of *d*<sub>A</sub> entries, read in place (128 MiB less at
+  2<sup>24</sup>).
+- The verifier's product **A** **z** of the terminal (Eq. (128)) takes **A** in the transform
+  domain of the context, as the commitments do, in one prime, where it transformed **A** and **z**
+  in two primes at every verification.
+- The fused sum-check takes the successor witness as it is, without a copy.
+- On AArch64 the verifier evaluates the matrices of a fold at α with kafes-simd's NEON dot products
+  (`dot_u32x8`, widening multiply-accumulates of 32-bit words), on the powers of α cut into 16-bit
+  halves, where the compiler kept the products of the residues and the powers scalar.
+- Faster commitments and verifications. On one thread of an AMD EPYC Milan (AVX2), in three runs
+  alternated with 0.2.0 and the reference, a commitment takes 2.534, 32.83, 168.9 and 671.5 ms at
+  2<sup>16</sup>, 2<sup>20</sup>, 2<sup>22</sup> and 2<sup>24</sup> evaluations, against 5.039,
+  66.38, 413.7 and 1766 ms for 0.2.0, a proof 324.0 ms, 841.5 ms, 2.297 s and 4.342 s, against 337.1
+  ms, 876.9 ms, 2.367 s and 4.479 s, and a verification 3.926, 9.047, 13.22 and 12.94 ms, against
+  6.191, 11.31, 15.71 and 14.93 ms. Against the paper's reference implementation, run the same way
+  on five machines, it is faster at 50 of the 60 points, against 31 for 0.2.0: every verification
+  but at 2<sup>22</sup> on the Neoverse N1, every proof but at 2<sup>24</sup> on the EPYC Milan and
+  at 2<sup>22</sup> and 2<sup>24</sup> on the Neoverse cores, and every commitment on the x86-64
+  machines and at 2<sup>16</sup> and 2<sup>20</sup> on the Neoverse cores
+  ([docs/performance.md](https://github.com/etairi/kafes/blob/main/akita/docs/performance.md)).
+
 ## [0.2.0] - 2026-12-25
 
 The presets of 2<sup>22</sup> and 2<sup>24</sup> evaluations are new (below), so their commitments
