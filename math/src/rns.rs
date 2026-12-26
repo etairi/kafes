@@ -21,13 +21,22 @@
 //! such a bound on the vector, [`Plan::prepare_short`] and [`Plan::mat_vec_short`] take the first
 //! primes that satisfy this, often fewer, and check the bound on the vector.
 //!
+//! **Split products.** For vectors of small coefficients, [`Plan::prepare_split`] cuts each entry
+//! of a matrix, centered, into $a_1 2^s + a_0$ with both parts of absolute value about $\sqrt{q/2}$
+//! ([`Split`]): a sum of $c$ products of a part by a vector of norm $\beta$ is at most $c n
+//! 2^{s-1} \beta$ or so, below half the first prime of [`FMA_PRIMES`] for the sums it allows, so
+//! the residue of each sum modulo that prime, centered, is the sum itself, and the product of a row
+//! is $2^s S_1 + S_0$ modulo $q$. [`Plan::mat_vec_split_with`] then transforms each entry of a
+//! vector once, in one prime, where the matrices of [`Plan::prepare_short`] take one transform per
+//! prime, and needs no CRT.
+//!
 //! **Threads and lanes.** The pieces of a sum and the rows of a matrix product run on the Rayon
 //! pool, and forward transforms take up to [`LANES`] polynomials at a time. The results are exact,
 //! so they depend on neither.
 
 use crate::par::loops::*;
 use crate::{
-    arith::{add_mod, reduce},
+    arith::{Reducer, add_mod, reduce},
     crt::SmallCrt,
     error::{Error, Result},
     fma::{FMA_PRIMES, FmaPlan, LANES},
@@ -100,6 +109,42 @@ fn to_lanes<'a, T: Copy + 'a, U: Copy>(
     }
 }
 
+/// The entries of a batch of the split products ([`Split`]): a quarter of a lane buffer of
+/// [`LANES`], so that a batch of degree 2048, 64 KiB, stays nearer the core while it is
+/// transformed and multiplied.
+const SPLIT_LANES: usize = 4;
+
+/// [`to_lanes`] with `SPLIT_LANES` lanes, the entries after the last one that `entry` gives
+/// (shorter than $n$) zero: by blocks of `SPLIT_LANES` values of every entry when all are full.
+#[inline(always)]
+fn split_lanes<'a, T: Copy + 'a>(
+    out: &mut [f64],
+    n: usize,
+    entry: impl Fn(usize) -> &'a [T],
+    f: impl Fn(T) -> f64,
+) {
+    debug_assert_eq!(out.len(), n * SPLIT_LANES);
+    let full = (0..SPLIT_LANES).all(|l| entry(l).len() == n);
+    if full && n.is_multiple_of(SPLIT_LANES) {
+        let (rows, _) = out.as_chunks_mut::<SPLIT_LANES>();
+        for (b, block) in rows.as_chunks_mut::<SPLIT_LANES>().0.iter_mut().enumerate() {
+            for l in 0..SPLIT_LANES {
+                let run = &entry(l)[b * SPLIT_LANES..][..SPLIT_LANES];
+                for (row, x) in block.iter_mut().zip(run) {
+                    row[l] = f(*x);
+                }
+            }
+        }
+    } else {
+        out.fill(0.0);
+        for l in 0..SPLIT_LANES {
+            for (j, x) in entry(l).iter().take(n).enumerate() {
+                out[j * SPLIT_LANES + l] = f(*x);
+            }
+        }
+    }
+}
+
 /// Reads lane $l$ of `buffer` (the layout of [`to_lanes`], $n$ values per lane, one lane per
 /// output) into the first $n$ values of `outs[l]`, by blocks as [`to_lanes`] writes them,
 /// straight into each lane's place.
@@ -165,6 +210,37 @@ pub struct Prepared {
     /// The primes of the residues, and the bound on the vectors they suffice for.
     primes: usize,
     norm: u64,
+}
+
+/// A matrix for vectors of small coefficients in the NTT form of one prime, the first of
+/// [`FMA_PRIMES`] ([`Plan::prepare_split`]): each entry, centered, is cut into $a_1 2^s + a_0$ with
+/// $|a_0| \le 2^{s-1}$ and $|a_1| \le \lfloor (\lfloor q/2 \rfloor + 2^{s-1})/2^s \rfloor$, $s$ half
+/// the bits of $\lfloor q/2 \rfloor$ rounded up, and each part is transformed. A sum of products by
+/// a part is then small enough that its residue modulo that prime is the integer itself, so
+/// [`Plan::mat_vec_split_with`] transforms each entry of a vector once, for one prime, where
+/// [`Prepared`] takes one transform per prime, two or three, and recombines the two sums of each
+/// row as $2^s S_1 + S_0$ modulo $q$, in place of a CRT. The parts are kept four entries side by
+/// side, in the layout of the forward transforms, so that the products of a batch of four of the
+/// vector's entries are summed lane by lane right after its transform, without a transform held
+/// per entry.
+#[derive(Clone, Debug)]
+pub struct Split {
+    /// Part $h$ of row $r$ for batch $b$ of $L$ = `SPLIT_LANES` entries at $((2r + h) B + b) L n$,
+    /// $B$ the batches: the transforms of the part of each entry of the batch side by side, zero
+    /// after the last entry.
+    lanes: Vec<f64>,
+    rows: usize,
+    cols: usize,
+    /// The bound on the vectors' coefficients, and the most entries of one exact sum, a multiple
+    /// of `SPLIT_LANES`.
+    norm: u64,
+    span: usize,
+    /// $s$.
+    shift: u32,
+    /// Reduction modulo $q$ of the recombined sums, after adding `offset`, a multiple of $q$
+    /// above their absolute values.
+    reducer: Reducer,
+    offset: u128,
 }
 
 impl Plan {
@@ -759,6 +835,288 @@ impl Plan {
         Ok(out)
     }
 
+    /// $s$ and the bound on the parts of a centered entry, $\max(2^{s-1}, \lfloor (\lfloor q/2
+    /// \rfloor + 2^{s-1})/2^s \rfloor)$, for [`Split`].
+    fn split_shift(&self) -> (u32, u64) {
+        let bits = u64::BITS - self.half_q.leading_zeros();
+        let shift = bits.div_ceil(2).max(1);
+        let low = 1u64 << (shift - 1);
+        (shift, low.max((self.half_q + low) >> shift))
+    }
+
+    /// The matrix `m` (rows of entries of $n$ coefficients, read modulo $q$) for vectors of
+    /// centered coefficients of absolute value at most `norm`, in the NTT form of one prime
+    /// ([`Split`]). A sum of $c$ products by a part has coefficients of absolute value at most $c n
+    /// B \cdot$ `norm`, $B$ the bound on the parts, and the sums of [`Plan::mat_vec_split_with`]
+    /// take $c$ up to the largest multiple of the batch (four entries) that keeps this at most
+    /// $(p - 1)/2$ for the prime $p$, so that the residue of each, centered, is the sum.
+    ///
+    /// # Errors
+    /// [`Error::Length`] if a polynomial does not have $n$ coefficients or the rows have different
+    /// lengths, and [`Error::Parameter`] if `norm` is too large for sums of four products in one
+    /// prime, for which [`Plan::prepare_short`] serves.
+    pub fn prepare_split<R, A>(&self, m: &[R], norm: u64) -> Result<Split>
+    where
+        R: AsRef<[A]> + Sync,
+        A: AsRef<[u64]> + Sync,
+    {
+        for x in m.iter().flat_map(AsRef::as_ref) {
+            self.check(x.as_ref())?;
+        }
+        let cols = m.first().map_or(0, |row| row.as_ref().len());
+        if let Some(row) = m.iter().find(|row| row.as_ref().len() != cols) {
+            return Err(Error::Length {
+                expected: cols,
+                actual: row.as_ref().len(),
+            });
+        }
+        let (shift, bound) = self.split_shift();
+        let p = self.plans[0].modulus();
+        let per_entry = u128::from(bound) * self.n as u128 * u128::from(norm.max(1));
+        let span =
+            (u128::from((p - 1) / 2) / per_entry).min(1 << 40) as usize / SPLIT_LANES * SPLIT_LANES;
+        if span == 0 {
+            return Err(Error::Parameter(
+                "the vectors are too large for products in one prime",
+            ));
+        }
+        let batches = cols.div_ceil(SPLIT_LANES);
+        let width = SPLIT_LANES * self.n;
+        let mut lanes = vec![0f64; m.len() * 2 * batches * width];
+        lanes
+            .par_chunks_mut(width)
+            .enumerate()
+            .for_each(|(index, buffer)| {
+                let (r, rest) = (index / (2 * batches), index % (2 * batches));
+                kafes_simd::vectorize(SplitPart {
+                    plan: self,
+                    row: m[r].as_ref(),
+                    high: rest >= batches,
+                    batch: rest % batches,
+                    shift,
+                    buffer,
+                });
+            });
+        // The recombined sums are below 2^49 (2^31 + 1) < 2^81 in absolute value (s <= 31).
+        let q = u128::from(self.q);
+        Ok(Split {
+            lanes,
+            rows: m.len(),
+            cols,
+            norm,
+            span,
+            shift,
+            reducer: Reducer::new(self.q),
+            offset: ((1u128 << 81) / q + 1) * q,
+        })
+    }
+
+    /// The body of a part of [`Plan::prepare_split`]: the part (`high` or low) of the entries of
+    /// batch `batch` of `row`, side by side, transformed.
+    #[inline(always)]
+    fn split_part_body<A: AsRef<[u64]>>(
+        &self,
+        row: &[A],
+        high: bool,
+        batch: usize,
+        shift: u32,
+        buffer: &mut [f64],
+    ) {
+        let (n, q, half) = (self.n, self.q, self.half_q);
+        let first = batch * SPLIT_LANES;
+        let low_bound = 1i64 << (shift - 1);
+        let mask = (1i64 << shift) - 1;
+        split_lanes(
+            buffer,
+            n,
+            |l| row.get(first + l).map_or(&[][..], AsRef::as_ref),
+            |x: u64| {
+                let v = reduce(x, q);
+                let centered = if v > half {
+                    v as i64 - q as i64
+                } else {
+                    v as i64
+                };
+                let low = ((centered + low_bound) & mask) - low_bound;
+                if high {
+                    ((centered - low) >> shift) as f64
+                } else {
+                    low as f64
+                }
+            },
+        );
+        self.plans[0].forward_body(buffer, SPLIT_LANES);
+    }
+
+    /// $\mathbf M \mathbf v$ for a matrix of [`Plan::prepare_split`] and a vector given by its
+    /// centered coefficients, entry by entry ($n$ each, as many entries as the matrix has
+    /// columns), each of absolute value at most the bound of the matrix, in any signed integer
+    /// type: the exact products of [`Plan::mat_vec_short`] on the same vector. The entries are
+    /// transformed four at a time for the one prime, each batch's products by both parts of
+    /// every row are summed lane by lane at once, and each sum of at most the matrix's span of
+    /// entries is brought back, its lanes added, and recombined modulo $q$ with the buffers of
+    /// `scratch`. Sequential, for callers that run many vectors in parallel.
+    ///
+    /// # Errors
+    /// [`Error::Length`] unless the vector has $n$ coefficients per column of the matrix, and
+    /// [`Error::Overflow`] for a coefficient above the bound of the matrix.
+    pub fn mat_vec_split_with<T>(
+        &self,
+        scratch: &mut Scratch,
+        m: &Split,
+        v: &[T],
+    ) -> Result<Vec<Vec<u64>>>
+    where
+        T: Copy + Into<i64>,
+    {
+        self.mat_vec_split_kernels(kafes_simd::kernels(), scratch, m, v)
+    }
+
+    /// [`Plan::mat_vec_split_with`] compiled for the vector instructions of `kernels` (for the
+    /// tests, which compare every choice): the same products.
+    fn mat_vec_split_kernels<T>(
+        &self,
+        kernels: kafes_simd::Kernels,
+        scratch: &mut Scratch,
+        m: &Split,
+        v: &[T],
+    ) -> Result<Vec<Vec<u64>>>
+    where
+        T: Copy + Into<i64>,
+    {
+        let n = self.n;
+        if v.len() != m.cols * n {
+            return Err(Error::Length {
+                expected: m.cols * n,
+                actual: v.len(),
+            });
+        }
+        if v.iter()
+            .any(|x| Into::<i64>::into(*x).unsigned_abs() > m.norm)
+        {
+            return Err(Error::Overflow);
+        }
+        let mut out = vec![vec![0u64; n]; m.rows];
+        if m.cols == 0 {
+            return Ok(out);
+        }
+        let width = SPLIT_LANES * n;
+        let buffer = at_least(&mut scratch.lanes, width);
+        let accs = at_least(&mut scratch.doubles, 2 * m.rows * width);
+        let sums = at_least(&mut scratch.transformed, 2 * n);
+        kafes_simd::vectorize_with(
+            kernels,
+            SplitProducts {
+                plan: self,
+                m,
+                v,
+                buffer,
+                accs,
+                sums,
+                out: &mut out,
+            },
+        );
+        Ok(out)
+    }
+
+    /// The body of [`Plan::mat_vec_split_with`], with the transforms' bodies inlined.
+    #[allow(clippy::too_many_arguments)] // the matrix, the vector, three buffers, the output
+    #[inline(always)]
+    fn split_products_body<T: Copy + Into<i64>>(
+        &self,
+        m: &Split,
+        v: &[T],
+        buffer: &mut [f64],
+        accs: &mut [f64],
+        sums: &mut [f64],
+        out: &mut [Vec<u64>],
+    ) {
+        let n = self.n;
+        let plan = &self.plans[0];
+        let width = SPLIT_LANES * n;
+        let batches = m.cols.div_ceil(SPLIT_LANES);
+        accs.fill(0.0);
+        let (mut pending, mut summed) = (0, 0);
+        for b in 0..batches {
+            let first = b * SPLIT_LANES;
+            let count = (m.cols - first).min(SPLIT_LANES);
+            let entries = &v[first * n..(first + count) * n];
+            split_lanes(
+                buffer,
+                n,
+                |l| entries.get(l * n..(l + 1) * n).unwrap_or(&[]),
+                |c: T| {
+                    let c: i64 = c.into();
+                    c as f64
+                },
+            );
+            plan.forward_body(buffer, SPLIT_LANES);
+            for (part, acc) in accs.chunks_exact_mut(width).enumerate() {
+                plan.mac_body(
+                    acc,
+                    buffer,
+                    &m.lanes[(part * batches + b) * width..][..width],
+                );
+            }
+            pending += 1;
+            summed += SPLIT_LANES;
+            if b + 1 == batches || summed == m.span {
+                self.split_flush(m, accs, sums, out);
+                (pending, summed) = (0, 0);
+            } else if pending == LAZY_SUMS {
+                for acc in accs.chunks_exact_mut(width) {
+                    plan.reduce_body(acc);
+                }
+                pending = 0;
+            }
+        }
+    }
+
+    /// Adds the sums of `accs` (both parts of every row, lane by lane, each at most $8p$) to `out`
+    /// modulo $q$, and clears them: per part, each lane reduced to at most $0.51 p$, the lanes
+    /// added (at most $4.08 p$), the inverse transform, the residue centered (the sum itself), and
+    /// per row $2^s S_1 + S_0$ modulo $q$.
+    #[inline(always)]
+    fn split_flush(&self, m: &Split, accs: &mut [f64], sums: &mut [f64], out: &mut [Vec<u64>]) {
+        let n = self.n;
+        let plan = &self.plans[0];
+        let width = SPLIT_LANES * n;
+        let p = plan.modulus() as i64;
+        let half = (p - 1) / 2;
+        let centered = |x: f64| -> i64 {
+            let r = x as i64;
+            if r > half {
+                r - p
+            } else if r < -half {
+                r + p
+            } else {
+                r
+            }
+        };
+        for (r, row) in out.iter_mut().enumerate() {
+            for h in 0..2 {
+                let acc = &mut accs[(2 * r + h) * width..][..width];
+                plan.reduce_body(acc);
+                let sum = &mut sums[h * n..][..n];
+                for (s, lanes) in sum.iter_mut().zip(acc.as_chunks::<SPLIT_LANES>().0) {
+                    let mut t = 0.0;
+                    for x in lanes {
+                        t += *x;
+                    }
+                    *s = t;
+                }
+                acc.fill(0.0);
+                plan.inverse_body(sum);
+            }
+            let (low, high) = sums.split_at(n);
+            for ((o, x0), x1) in row.iter_mut().zip(low).zip(high) {
+                let value = (i128::from(centered(*x1)) << m.shift) + i128::from(centered(*x0));
+                let t = m.reducer.reduce((value + m.offset as i128) as u128);
+                *o = add_mod(*o, t, self.q);
+            }
+        }
+    }
+
     /// The forward transforms of the entries of `batch` (at most [`LANES`] of $n$ centered values
     /// each, of absolute value at most `bound`) for the first `primes` primes, [`LANES`] at a
     /// time, into `transformed`: entry $l$, prime $p$ at $((k + l) \cdot \mathrm{primes} + p) n$.
@@ -1025,6 +1383,47 @@ impl Vectorize for TransformLanes<'_> {
             self.transformed,
             self.k,
         );
+    }
+}
+
+/// A part of [`Plan::prepare_split`] as a computation of [`kafes_simd::vectorize`].
+struct SplitPart<'a, A> {
+    plan: &'a Plan,
+    row: &'a [A],
+    high: bool,
+    batch: usize,
+    shift: u32,
+    buffer: &'a mut [f64],
+}
+
+impl<A: AsRef<[u64]>> Vectorize for SplitPart<'_, A> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.plan
+            .split_part_body(self.row, self.high, self.batch, self.shift, self.buffer);
+    }
+}
+
+/// [`Plan::mat_vec_split_with`] as a computation of [`kafes_simd::vectorize`].
+struct SplitProducts<'a, T> {
+    plan: &'a Plan,
+    m: &'a Split,
+    v: &'a [T],
+    buffer: &'a mut [f64],
+    accs: &'a mut [f64],
+    sums: &'a mut [f64],
+    out: &'a mut [Vec<u64>],
+}
+
+impl<T: Copy + Into<i64>> Vectorize for SplitProducts<'_, T> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        self.plan
+            .split_products_body(self.m, self.v, self.buffer, self.accs, self.sums, self.out);
     }
 }
 
@@ -1420,6 +1819,122 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The products of a split matrix are the exact products of the short products, for vectors
+    /// in `i8`, `i16`, `i32` and `i64`, for every choice of vector instructions: on random entries,
+    /// and at the largest sums of one prime, entries whose parts meet their bounds times vectors
+    /// of $\pm$`norm` at the norms whose sums span one and two batches, so that several sums are
+    /// brought back per row.
+    #[test]
+    fn split_products_equal_the_short_products() {
+        let mut rng = SplitMix(23);
+        let mut scratch = Scratch::default();
+        for q in [4294967197u64, 65537, 384156492036173, 9223372036854775549] {
+            for n in [16usize, 64, 512] {
+                let plan = Plan::new(q, n).unwrap();
+                let (shift, bound) = plan.split_shift();
+                let p = plan.plans[0].modulus();
+                // The centered entry whose parts are -2^(s-1) and the high bound.
+                let high = (plan.half_q + (1 << (shift - 1))) >> shift;
+                let top = (high << shift) - (1 << (shift - 1));
+                assert!(top <= plan.half_q);
+                let largest = |span: usize| ((p - 1) / 2) / (span as u64 * n as u64 * bound);
+                let mut norms = vec![1, largest(SPLIT_LANES), largest(2 * SPLIT_LANES)];
+                norms.retain(|norm| *norm >= 1);
+                for (rows, cols) in [
+                    (1usize, 1usize),
+                    (2, LANES - 1),
+                    (3, LANES + 3),
+                    (2, 3 * LANES),
+                ] {
+                    let mut m: Vec<Vec<Vec<u64>>> = (0..rows)
+                        .map(|_| {
+                            (0..cols)
+                                .map(|_| (0..n).map(|_| rng.next() % q).collect())
+                                .collect()
+                        })
+                        .collect();
+                    m[0] = vec![vec![top; n]; cols];
+                    for norm in norms.iter().copied() {
+                        let split = plan.prepare_split(&m, norm).unwrap();
+                        assert!(
+                            split.span >= SPLIT_LANES && split.span.is_multiple_of(SPLIT_LANES)
+                        );
+                        let extreme: Vec<i64> = (0..cols * n)
+                            .map(|i| {
+                                if i % n == 0 {
+                                    norm as i64
+                                } else {
+                                    -(norm as i64)
+                                }
+                            })
+                            .collect();
+                        let random: Vec<i64> = (0..cols * n)
+                            .map(|_| (rng.next() % (2 * norm + 1)) as i64 - norm as i64)
+                            .collect();
+                        for v in [extreme, random] {
+                            let polys: Vec<Vec<u64>> = v
+                                .chunks(n)
+                                .map(|c| c.iter().map(|x| x.rem_euclid(q as i64) as u64).collect())
+                                .collect();
+                            let want = plan.mat_vec_short(&m, &polys, norm).unwrap();
+                            for kernels in kafes_simd::vectorize_choices() {
+                                let got = plan
+                                    .mat_vec_split_kernels(kernels, &mut scratch, &split, &v)
+                                    .unwrap();
+                                assert_eq!(got, want, "q {q} n {n} {rows}x{cols} norm {norm}");
+                            }
+                            if norm <= i8::MAX as u64 {
+                                let narrow: Vec<i8> = v.iter().map(|x| *x as i8).collect();
+                                let got = plan.mat_vec_split_with(&mut scratch, &split, &narrow);
+                                assert_eq!(got.unwrap(), want, "in i8");
+                            }
+                            if norm <= i16::MAX as u64 {
+                                let narrow: Vec<i16> = v.iter().map(|x| *x as i16).collect();
+                                let got = plan.mat_vec_split_with(&mut scratch, &split, &narrow);
+                                assert_eq!(got.unwrap(), want, "in i16");
+                            }
+                            if norm <= i32::MAX as u64 {
+                                let narrow: Vec<i32> = v.iter().map(|x| *x as i32).collect();
+                                let got = plan.mat_vec_split_with(&mut scratch, &split, &narrow);
+                                assert_eq!(got.unwrap(), want, "in i32");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A split matrix refuses norms too large for one prime, rows of different lengths, vectors
+    /// of another length and coefficients above its norm.
+    #[test]
+    fn split_products_refuse_what_one_prime_cannot_hold() {
+        let plan = Plan::new(4294967197, 64).unwrap();
+        let m = vec![vec![vec![1u64; 64]; 3]; 2];
+        assert!(matches!(
+            plan.prepare_split(&m, 1 << 30),
+            Err(Error::Parameter(_))
+        ));
+        let ragged = vec![vec![vec![1u64; 64]; 3], vec![vec![1u64; 64]; 2]];
+        assert!(matches!(
+            plan.prepare_split(&ragged, 4),
+            Err(Error::Length { .. })
+        ));
+        let split = plan.prepare_split(&m, 4).unwrap();
+        let mut scratch = Scratch::default();
+        assert!(matches!(
+            plan.mat_vec_split_with(&mut scratch, &split, &[0i64; 2 * 64]),
+            Err(Error::Length { .. })
+        ));
+        let mut v = vec![4i64; 3 * 64];
+        assert!(plan.mat_vec_split_with(&mut scratch, &split, &v).is_ok());
+        v[100] = -5;
+        assert!(matches!(
+            plan.mat_vec_split_with(&mut scratch, &split, &v),
+            Err(Error::Overflow)
+        ));
     }
 
     /// The coefficients $\pm$`norm` whose product with a constant polynomial of coefficients

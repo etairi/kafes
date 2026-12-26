@@ -94,19 +94,24 @@ fn reduce(a: f64, p: f64, p_inverse: f64) -> f64 {
 
 /// $aw$ modulo $p$, below $p$ in absolute value, for integers $|a| \le 4p$ and $|w| \le p/2$ and
 /// `ratio` $= \mathrm{RN}(w/p)$.
+///
+/// The low part $l = aw - h$ of the module documentation is subtracted as its negation $h - aw$,
+/// which one fused operation gives exactly on every target (AArch64's vectors have a fused $c -
+/// ab$ but no fused $ab - c$): $(h - cp) - (h - aw)$ is the same double as $(h - cp) + l$.
 #[inline(always)]
 fn mul_constant(a: f64, w: f64, ratio: f64, p: f64) -> f64 {
     let high = a * w;
-    let low = a.mul_add(w, -high);
-    (-(a * ratio).round_ties_even()).mul_add(p, high) + low
+    let low_negated = (-a).mul_add(w, high);
+    (-(a * ratio).round_ties_even()).mul_add(p, high) - low_negated
 }
 
-/// $ab$ modulo $p$, of absolute value at most $0.61 p$, for integers $|a|, |b| \le 0.51 p$.
+/// $ab$ modulo $p$, of absolute value at most $0.61 p$, for integers $|a|, |b| \le 0.51 p$, with
+/// the low part subtracted as its negation as in [`mul_constant`].
 #[inline(always)]
 fn mul_residues(a: f64, b: f64, p: f64, p_inverse: f64) -> f64 {
     let high = a * b;
-    let low = a.mul_add(b, -high);
-    (-(high * p_inverse).round_ties_even()).mul_add(p, high) + low
+    let low_negated = (-a).mul_add(b, high);
+    (-(high * p_inverse).round_ties_even()).mul_add(p, high) - low_negated
 }
 
 /// The transforms of one prime $p \lt 2^{50}$ and one size $d$.

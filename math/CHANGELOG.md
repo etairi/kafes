@@ -3,6 +3,26 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+Products, transforms and every value are those of 0.1.3, bit for bit, and the API of 0.1.3 is
+unchanged.
+
+### Added
+
+- `rns::Split`, `rns::Plan::prepare_split` and `rns::Plan::mat_vec_split_with`: products of a
+  matrix by vectors of small coefficients in one transform prime, where `Plan::prepare_short`
+  takes two or three. Each entry of the matrix, centered, is cut into *a*<sub>1</sub>
+  2<sup>*s*</sup> + *a*<sub>0</sub> with both parts near √(*q*/2), and each part is transformed
+  modulo the first prime of `FMA_PRIMES`: a sum of products by a part is then below half that
+  prime, so its residue is the integer itself, and each row is recombined as 2<sup>*s*</sup>
+  *S*<sub>1</sub> + *S*<sub>0</sub> modulo *q*, without a CRT. A vector's entries are transformed
+  once, for one prime, four at a time, and the products of each batch by both parts are summed
+  lane by lane right after its transform, so that no transform is held per entry. The vector is
+  given by its centered coefficients in any signed integer type (`i8` to `i64`). The products are
+  those of `Plan::mat_vec_short`, exactly: `prepare_split` takes the longest sums that the prime
+  holds for the norm, and refuses a norm for which it holds no sum of four entries.
+
 ## [0.1.3] - 2026-12-25
 
 Products, transforms and every value are those of 0.1.2, bit for bit, and the API of 0.1.2 is
