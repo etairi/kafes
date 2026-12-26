@@ -3,12 +3,12 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-26
 
 Commitments, proofs, their encodings and the verifier's verdicts are those of 0.2.0, byte for byte,
 whatever the number of threads, the feature `parallel` and the vector instructions
-(`tests/pinned.rs`), and the API of 0.2.0 is unchanged. It needs kafes-math with
-`rns::Plan::prepare_split` and kafes-simd with `dot_u32x8`.
+(`tests/pinned.rs`), and the API of 0.2.0 is unchanged. It needs kafes-math 0.1.4
+(`rns::Plan::prepare_split`) and kafes-simd 0.2.2 (`dot_u32x8`).
 
 ### Changed
 
