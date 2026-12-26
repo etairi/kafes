@@ -1,0 +1,925 @@
+{"q": 4294967197, "rows": 64, "bound": 3, "columns": 131072, "gsa": [847, 211.7, 725], "lgsa": [131072, 73.0, 250], "norm": "infinity", "cost": 73.0, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 3, "columns": 4194304, "gsa": [847, 211.7, 725], "lgsa": [4194304, 32.41, 111], "norm": "infinity", "cost": 32.41, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 7, "columns": 22528, "gsa": [706, 134.32, 460], "lgsa": [22528, 68.91, 236], "norm": "infinity", "cost": 68.91, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 7, "columns": 180224, "gsa": [706, 134.32, 460], "lgsa": [180224, 43.51, 149], "norm": "infinity", "cost": 43.51, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 8, "columns": 2048, "gsa": [588, 126.14, 432], "lgsa": [2048, 104.24, 357], "norm": "infinity", "cost": 104.24, "meets": [100]}
+{"q": 4294967197, "rows": 64, "bound": 8, "columns": 4096, "gsa": [588, 126.14, 432], "lgsa": [4096, 91.4, 313], "norm": "infinity", "cost": 91.4, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 8, "columns": 16384, "gsa": [588, 126.14, 432], "lgsa": [16384, 68.91, 236], "norm": "infinity", "cost": 68.91, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 31, "columns": 7168, "gsa": [490, 64.82, 222], "lgsa": [7168, 40.59, 139], "norm": "infinity", "cost": 40.59, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 31, "columns": 57344, "gsa": [490, 64.82, 222], "lgsa": [56137, 25.7, 88], "norm": "infinity", "cost": 25.7, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 32, "columns": 8192, "gsa": [490, 63.95, 219], "lgsa": [8192, 38.84, 133], "norm": "infinity", "cost": 38.84, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 32, "columns": 16384, "gsa": [490, 63.95, 219], "lgsa": [16384, 33.58, 115], "norm": "infinity", "cost": 33.58, "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 4643552, "columns": 8192, "gsa": [114, "-inf", 0], "lgsa": [114, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 57521664, "columns": 16384, "gsa": [95, "-inf", 0], "lgsa": [95, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 64, "bound": 354718112, "columns": 4096, "gsa": [79, "-inf", 0], "lgsa": [79, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 128, "bound": 3, "columns": 32768, "gsa": [1669, 431.87, 1479], "lgsa": [4153, 366.46, 1255], "norm": "infinity", "cost": 366.46, "meets": [100, 128]}
+{"q": 4294967197, "rows": 128, "bound": 3, "columns": 196608, "gsa": [1669, 431.87, 1479], "lgsa": [4153, 366.46, 1255], "norm": "infinity", "cost": 366.46, "meets": [100, 128]}
+{"q": 4294967197, "rows": 128, "bound": 3, "columns": 4194304, "gsa": [1669, 431.87, 1479], "lgsa": [4153, 366.46, 1255], "norm": "infinity", "cost": 366.46, "meets": [100, 128]}
+{"q": 4294967197, "rows": 128, "bound": 7, "columns": 4194304, "gsa": [1159, 283.24, 970], "lgsa": [4194304, 70.96, 243], "norm": "infinity", "cost": 70.96, "meets": []}
+{"q": 4294967197, "rows": 128, "bound": 15, "columns": 4194304, "gsa": [1159, 203.82, 698], "lgsa": [4194304, 53.14, 182], "norm": "infinity", "cost": 53.14, "meets": []}
+{"q": 4294967197, "rows": 128, "bound": 16, "columns": 32768, "gsa": [1159, 198.85, 681], "lgsa": [32768, 118.26, 405], "norm": "infinity", "cost": 118.26, "meets": [100]}
+{"q": 4294967197, "rows": 128, "bound": 31, "columns": 573440, "gsa": [965, 150.67, 516], "lgsa": [570532, 56.65, 194], "norm": "infinity", "cost": 56.65, "meets": []}
+{"q": 4294967197, "rows": 128, "bound": 31, "columns": 4194304, "gsa": [965, 150.67, 516], "lgsa": [4194304, 40.59, 139], "norm": "infinity", "cost": 40.59, "meets": []}
+{"q": 4294967197, "rows": 256, "bound": 3, "columns": 524288, "gsa": [3312, 875.12, 2997], "lgsa": [4770, 785.77, 2691], "norm": "infinity", "cost": 785.77, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 3, "columns": 786432, "gsa": [3312, 875.12, 2997], "lgsa": [4770, 785.77, 2691], "norm": "infinity", "cost": 785.77, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 3, "columns": 1572864, "gsa": [3312, 875.12, 2997], "lgsa": [4770, 785.77, 2691], "norm": "infinity", "cost": 785.77, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 45056, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 180224, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 360448, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 720896, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 1441792, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 4194304, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 7208960, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 7, "columns": 8650752, "gsa": [2300, 580.79, 1989], "lgsa": [4770, 536.4, 1837], "norm": "infinity", "cost": 536.4, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 65536, "gsa": [1916, 431.58, 1478], "lgsa": [65536, 273.02, 935], "norm": "infinity", "cost": 273.02, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 262144, "gsa": [1916, 431.58, 1478], "lgsa": [262144, 222.21, 761], "norm": "infinity", "cost": 222.21, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 393216, "gsa": [1916, 431.58, 1478], "lgsa": [393216, 209.36, 717], "norm": "infinity", "cost": 209.36, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 786432, "gsa": [1916, 431.58, 1478], "lgsa": [786311, 188.92, 647], "norm": "infinity", "cost": 188.92, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 1572864, "gsa": [1916, 431.58, 1478], "lgsa": [1572864, 170.82, 585], "norm": "infinity", "cost": 170.82, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 4194304, "gsa": [1916, 431.58, 1478], "lgsa": [4194304, 148.63, 509], "norm": "infinity", "cost": 148.63, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 5242880, "gsa": [1916, 431.58, 1478], "lgsa": [5242880, 143.96, 493], "norm": "infinity", "cost": 143.96, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 15, "columns": 6291456, "gsa": [1916, 431.58, 1478], "lgsa": [6291456, 140.16, 480], "norm": "infinity", "cost": 140.16, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 31, "columns": 28672, "gsa": [1916, 331.42, 1135], "lgsa": [28672, 236.81, 811], "norm": "infinity", "cost": 236.81, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 31, "columns": 114688, "gsa": [1916, 331.42, 1135], "lgsa": [114688, 195.35, 669], "norm": "infinity", "cost": 195.35, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 31, "columns": 4194304, "gsa": [1916, 331.42, 1135], "lgsa": [4194304, 118.84, 407], "norm": "infinity", "cost": 118.84, "meets": [100]}
+{"q": 4294967197, "rows": 256, "bound": 32, "columns": 65536, "gsa": [1916, 327.92, 1123], "lgsa": [65536, 208.78, 715], "norm": "infinity", "cost": 208.78, "meets": [100, 128]}
+{"q": 4294967197, "rows": 256, "bound": 46720, "columns": 1024, "gsa": [924, 41.76, 143], "lgsa": [1024, 41.17, 141], "norm": "infinity", "cost": 41.17, "meets": []}
+{"q": 4294967197, "rows": 256, "bound": 2570624, "columns": 65536, "gsa": [641, 11.97, 41], "lgsa": [1109, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4294967197, "rows": 256, "bound": 31157568, "columns": 16384, "gsa": [641, "-inf", 0], "lgsa": [641, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 256, "bound": 354718112, "columns": 2048, "gsa": [445, "-inf", 0], "lgsa": [445, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 384, "bound": 44384, "columns": 4194304, "gsa": [1383, 77.96, 267], "lgsa": [4194304, 37.08, 127], "norm": "infinity", "cost": 37.08, "meets": []}
+{"q": 4294967197, "rows": 384, "bound": 72416, "columns": 32768, "gsa": [1152, 70.66, 242], "lgsa": [32768, 53.14, 182], "norm": "infinity", "cost": 53.14, "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 31, "columns": 4194304, "gsa": [3182, 704.89, 2414], "lgsa": [4582, 683.57, 2341], "norm": "infinity", "cost": 683.57, "meets": [100, 128]}
+{"q": 4294967197, "rows": 512, "bound": 32, "columns": 131072, "gsa": [3182, 697.3, 2388], "lgsa": [4582, 676.27, 2316], "norm": "infinity", "cost": 676.27, "meets": [100, 128]}
+{"q": 4294967197, "rows": 512, "bound": 60736, "columns": 4194304, "gsa": [1841, 108.92, 373], "lgsa": [4194304, 57.23, 196], "norm": "infinity", "cost": 57.23, "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 130944, "columns": 8192, "gsa": [1534, 92.86, 318], "lgsa": [7919, 82.64, 283], "norm": "infinity", "cost": 82.64, "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 71582720, "columns": 4096, "gsa": [1065, 28.91, 99], "lgsa": [3182, 26.57, 91], "norm": "infinity", "cost": 26.57, "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 82262400, "columns": 4096, "gsa": [1065, 28.32, 97], "lgsa": [2652, 26.28, 90], "norm": "infinity", "cost": 26.28, "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 142876800, "columns": 4096, "gsa": [1065, 24.53, 84], "lgsa": [1065, 24.53, 84], "norm": "infinity", "cost": 24.53, "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 2216757248, "columns": 1024, "gsa": [514, "-inf", 0], "lgsa": [514, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 2216757248, "columns": 2048, "gsa": [514, "-inf", 0], "lgsa": [514, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 2355304576, "columns": 512, "gsa": [512, "-inf", 0], "lgsa": [512, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 512, "bound": 2909493888, "columns": 4096, "gsa": [514, "-inf", 0], "lgsa": [514, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 640, "bound": 92928, "columns": 57344, "gsa": [1917, 134.03, 459], "lgsa": [57344, 105.12, 360], "norm": "infinity", "cost": 105.12, "meets": [100]}
+{"q": 4294967197, "rows": 640, "bound": 120032, "columns": 65536, "gsa": [1917, 127.6, 437], "lgsa": [65536, 99.28, 340], "norm": "infinity", "cost": 99.28, "meets": []}
+{"q": 4294967197, "rows": 640, "bound": 2976512, "columns": 57344, "gsa": [1597, 72.42, 248], "lgsa": [57344, 57.23, 196], "norm": "infinity", "cost": 57.23, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 4, "columns": 262144, "gsa": [770, "inf", 43], "lgsa": [770, "inf", 43], "norm": "euclidean", "euclidean_bound": 2048.0, "euclidean": [4468, 887.39, 3039], "cost": 887.39, "meets": [100, 128]}
+{"q": 4294967197, "rows": 768, "bound": 4, "columns": 524288, "gsa": [770, "inf", 43], "lgsa": [770, "inf", 43], "norm": "euclidean", "euclidean_bound": 2896.31, "euclidean": [4274, 794.82, 2722], "cost": 794.82, "meets": [100, 128]}
+{"q": 4294967197, "rows": 768, "bound": 92752, "columns": 1048576, "gsa": [2299, 169.94, 582], "lgsa": [1048576, 109.5, 375], "norm": "infinity", "cost": 109.5, "meets": [100]}
+{"q": 4294967197, "rows": 768, "bound": 92752, "columns": 4194304, "gsa": [2299, 169.94, 582], "lgsa": [4194304, 98.7, 338], "norm": "infinity", "cost": 98.7, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 371280, "columns": 262144, "gsa": [2299, 132.86, 455], "lgsa": [262144, 96.07, 329], "norm": "infinity", "cost": 96.07, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 371280, "columns": 524288, "gsa": [2299, 132.86, 455], "lgsa": [524288, 91.4, 313], "norm": "infinity", "cost": 91.4, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 371280, "columns": 2097152, "gsa": [2299, 132.86, 455], "lgsa": [2097152, 82.64, 283], "norm": "infinity", "cost": 82.64, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 430560, "columns": 360448, "gsa": [2299, 129.65, 444], "lgsa": [360448, 91.69, 314], "norm": "infinity", "cost": 91.69, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 480480, "columns": 262144, "gsa": [2299, 127.31, 436], "lgsa": [262144, 91.98, 315], "norm": "infinity", "cost": 91.98, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 1572768, "columns": 131072, "gsa": [1916, 104.54, 358], "lgsa": [126930, 79.72, 273], "norm": "infinity", "cost": 79.72, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 1572768, "columns": 262144, "gsa": [1916, 104.54, 358], "lgsa": [262144, 75.92, 260], "norm": "infinity", "cost": 75.92, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 1572768, "columns": 524288, "gsa": [1916, 104.54, 358], "lgsa": [524288, 72.12, 247], "norm": "infinity", "cost": 72.12, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 1922272, "columns": 65536, "gsa": [1916, 101.03, 346], "lgsa": [65536, 80.88, 277], "norm": "infinity", "cost": 80.88, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 1922272, "columns": 131072, "gsa": [1916, 101.03, 346], "lgsa": [126930, 77.09, 264], "norm": "infinity", "cost": 77.09, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 2097024, "columns": 131072, "gsa": [1916, 99.57, 341], "lgsa": [131072, 75.92, 260], "norm": "infinity", "cost": 75.92, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 2976512, "columns": 57344, "gsa": [1916, 94.02, 322], "lgsa": [57344, 75.92, 260], "norm": "infinity", "cost": 75.92, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 2995840, "columns": 65536, "gsa": [1916, 94.02, 322], "lgsa": [65536, 75.34, 258], "norm": "infinity", "cost": 75.34, "meets": []}
+{"q": 4294967197, "rows": 768, "bound": 4793344, "columns": 16384, "gsa": [1916, 87.02, 298], "lgsa": [16384, 76.5, 262], "norm": "infinity", "cost": 76.5, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 8, "columns": 262144, "gsa": [1026, "inf", 41], "lgsa": [1026, "inf", 41], "norm": "euclidean", "euclidean_bound": 4096.0, "euclidean": [5461, 1021.12, 3497], "cost": 1021.12, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1024, "bound": 8, "columns": 524288, "gsa": [1026, "inf", 41], "lgsa": [1026, "inf", 41], "norm": "euclidean", "euclidean_bound": 5792.62, "euclidean": [5242, 923.3, 3162], "cost": 923.3, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1024, "bound": 8, "columns": 1048576, "gsa": [1026, "inf", 41], "lgsa": [1026, "inf", 41], "norm": "euclidean", "euclidean_bound": 8192.0, "euclidean": [5041, 837.75, 2869], "cost": 837.75, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1024, "bound": 32, "columns": 131072, "gsa": [1026, "inf", 41], "lgsa": [1026, "inf", 41], "norm": "euclidean", "euclidean_bound": 11585.24, "euclidean": [4854, 762.7, 2612], "cost": 762.7, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1024, "bound": 371280, "columns": 2097152, "gsa": [3063, 193.01, 661], "lgsa": [2097152, 125.56, 430], "norm": "infinity", "cost": 125.56, "meets": [100]}
+{"q": 4294967197, "rows": 1024, "bound": 430560, "columns": 360448, "gsa": [3063, 188.63, 646], "lgsa": [360448, 138.41, 474], "norm": "infinity", "cost": 138.41, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1024, "bound": 430560, "columns": 1048576, "gsa": [3063, 188.63, 646], "lgsa": [1047212, 128.77, 441], "norm": "infinity", "cost": 128.77, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1024, "bound": 1572768, "columns": 1048576, "gsa": [2553, 153.59, 526], "lgsa": [1047212, 106.0, 363], "norm": "infinity", "cost": 106.0, "meets": [100]}
+{"q": 4294967197, "rows": 1024, "bound": 2300032, "columns": 114688, "gsa": [2553, 144.54, 495], "lgsa": [114688, 115.34, 395], "norm": "infinity", "cost": 115.34, "meets": [100]}
+{"q": 4294967197, "rows": 1024, "bound": 2696256, "columns": 360448, "gsa": [2553, 141.04, 483], "lgsa": [360448, 104.83, 359], "norm": "infinity", "cost": 104.83, "meets": [100]}
+{"q": 4294967197, "rows": 1024, "bound": 3595008, "columns": 720896, "gsa": [2553, 134.9, 462], "lgsa": [720896, 96.07, 329], "norm": "infinity", "cost": 96.07, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 4473856, "columns": 32768, "gsa": [2553, 130.52, 447], "lgsa": [32768, 113.0, 387], "norm": "infinity", "cost": 113.0, "meets": [100]}
+{"q": 4294967197, "rows": 1024, "bound": 5033088, "columns": 131072, "gsa": [2553, 128.48, 440], "lgsa": [131072, 101.91, 349], "norm": "infinity", "cost": 101.91, "meets": [100]}
+{"q": 4294967197, "rows": 1024, "bound": 5033088, "columns": 262144, "gsa": [2553, 128.48, 440], "lgsa": [262144, 97.53, 334], "norm": "infinity", "cost": 97.53, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 5033088, "columns": 524288, "gsa": [2553, 128.48, 440], "lgsa": [524288, 93.44, 320], "norm": "infinity", "cost": 93.44, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 6291360, "columns": 524288, "gsa": [2553, 124.39, 426], "lgsa": [420851, 91.69, 314], "norm": "infinity", "cost": 91.69, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 60614400, "columns": 524288, "gsa": [2127, 90.23, 309], "lgsa": [4411, 86.72, 297], "norm": "infinity", "cost": 86.72, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 80530560, "columns": 131072, "gsa": [2127, 86.43, 296], "lgsa": [3063, 84.68, 290], "norm": "infinity", "cost": 84.68, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 85004480, "columns": 524288, "gsa": [2127, 85.85, 294], "lgsa": [2553, 84.1, 288], "norm": "infinity", "cost": 84.1, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 207820800, "columns": 16384, "gsa": [2127, 74.46, 255], "lgsa": [2127, 74.46, 255], "norm": "infinity", "cost": 74.46, "meets": []}
+{"q": 4294967197, "rows": 1024, "bound": 2493851904, "columns": 8192, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1280, "bound": 3744800, "columns": 524288, "gsa": [3190, 179.87, 616], "lgsa": [524288, 134.32, 460], "norm": "infinity", "cost": 134.32, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1280, "bound": 3744800, "columns": 1048576, "gsa": [3190, 179.87, 616], "lgsa": [1048576, 128.77, 441], "norm": "infinity", "cost": 128.77, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1280, "bound": 6710784, "columns": 262144, "gsa": [3190, 165.86, 568], "lgsa": [253597, 129.36, 443], "norm": "infinity", "cost": 129.36, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1280, "bound": 6710784, "columns": 524288, "gsa": [3190, 165.86, 568], "lgsa": [365179, 126.73, 434], "norm": "infinity", "cost": 126.73, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 29959200, "columns": 1048576, "gsa": [2658, 135.49, 464], "lgsa": [19751, 122.06, 418], "norm": "infinity", "cost": 122.06, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 29959200, "columns": 2097152, "gsa": [2658, 135.49, 464], "lgsa": [19751, 122.06, 418], "norm": "infinity", "cost": 122.06, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 29959200, "columns": 2883584, "gsa": [2658, 135.49, 464], "lgsa": [19751, 122.06, 418], "norm": "infinity", "cost": 122.06, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 108240000, "columns": 262144, "gsa": [2658, 111.25, 381], "lgsa": [2658, 111.54, 382], "norm": "infinity", "cost": 111.25, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 108240000, "columns": 524288, "gsa": [2658, 111.25, 381], "lgsa": [2658, 111.54, 382], "norm": "infinity", "cost": 111.25, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 108240000, "columns": 1048576, "gsa": [2658, 111.25, 381], "lgsa": [2658, 111.54, 382], "norm": "infinity", "cost": 111.25, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 108240000, "columns": 2097152, "gsa": [2658, 111.25, 381], "lgsa": [2658, 111.54, 382], "norm": "infinity", "cost": 111.25, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 182152544, "columns": 4194304, "gsa": [2658, 104.24, 357], "lgsa": [2658, 104.24, 357], "norm": "infinity", "cost": 104.24, "meets": [100]}
+{"q": 4294967197, "rows": 1280, "bound": 84236777856, "columns": 3674368, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1280, "bound": 98170680960, "columns": 11008, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1280, "bound": 127621885248, "columns": 95744, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1536, "bound": 16, "columns": 131072, "gsa": [1538, "inf", 43], "lgsa": [1538, "inf", 43], "norm": "euclidean", "euclidean_bound": 5792.62, "euclidean": [7864, 1515.77, 5191], "cost": 1515.77, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 16, "columns": 262144, "gsa": [1538, "inf", 43], "lgsa": [1538, "inf", 43], "norm": "euclidean", "euclidean_bound": 8192.0, "euclidean": [7561, 1378.24, 4720], "cost": 1378.24, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 6710784, "columns": 131072, "gsa": [3827, 209.95, 719], "lgsa": [131072, 173.16, 593], "norm": "infinity", "cost": 173.16, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 6710784, "columns": 524288, "gsa": [3827, 209.95, 719], "lgsa": [365084, 163.52, 560], "norm": "infinity", "cost": 163.52, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 6990400, "columns": 262144, "gsa": [3827, 208.78, 715], "lgsa": [262144, 165.56, 567], "norm": "infinity", "cost": 165.56, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 6990400, "columns": 524288, "gsa": [3827, 208.78, 715], "lgsa": [365084, 162.64, 557], "norm": "infinity", "cost": 162.64, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 6990400, "columns": 1048576, "gsa": [3827, 208.78, 715], "lgsa": [365084, 162.64, 557], "norm": "infinity", "cost": 162.64, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 29959200, "columns": 1048576, "gsa": [3189, 172.28, 590], "lgsa": [19746, 157.39, 539], "norm": "infinity", "cost": 157.39, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 29959200, "columns": 2883584, "gsa": [3189, 172.28, 590], "lgsa": [19746, 157.39, 539], "norm": "infinity", "cost": 157.39, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 108240000, "columns": 262144, "gsa": [3189, 142.79, 489], "lgsa": [3189, 142.79, 489], "norm": "infinity", "cost": 142.79, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 108240000, "columns": 524288, "gsa": [3189, 142.79, 489], "lgsa": [3189, 142.79, 489], "norm": "infinity", "cost": 142.79, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 108240000, "columns": 1048576, "gsa": [3189, 142.79, 489], "lgsa": [3189, 142.79, 489], "norm": "infinity", "cost": 142.79, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 111848000, "columns": 1048576, "gsa": [3189, 142.2, 487], "lgsa": [3189, 142.2, 487], "norm": "infinity", "cost": 142.2, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 111848000, "columns": 2097152, "gsa": [3189, 142.2, 487], "lgsa": [3189, 142.2, 487], "norm": "infinity", "cost": 142.2, "meets": [100, 128]}
+{"q": 4294967197, "rows": 1536, "bound": 70936233984, "columns": 35328, "gsa": [1538, "-inf", 0], "lgsa": [1538, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1536, "bound": 83445078816, "columns": 14336, "gsa": [1538, "-inf", 0], "lgsa": [1538, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1536, "bound": 93103807104, "columns": 121344, "gsa": [1538, "-inf", 0], "lgsa": [1538, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1536, "bound": 98170680960, "columns": 11264, "gsa": [1538, "-inf", 0], "lgsa": [1538, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 1536, "bound": 148892199456, "columns": 138240, "gsa": [1538, "-inf", 0], "lgsa": [1538, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 1073741760, "columns": 262144, "gsa": [3542, 160.89, 551], "lgsa": [4250, 159.72, 547], "norm": "infinity", "cost": 159.72, "meets": [100, 128]}
+{"q": 4294967197, "rows": 2048, "bound": 1073741760, "columns": 1048576, "gsa": [3542, 160.89, 551], "lgsa": [4250, 159.72, 547], "norm": "infinity", "cost": 159.72, "meets": [100, 128]}
+{"q": 4294967197, "rows": 2048, "bound": 1073741760, "columns": 4194304, "gsa": [3542, 160.89, 551], "lgsa": [4250, 159.72, 547], "norm": "infinity", "cost": 159.72, "meets": [100, 128]}
+{"q": 4294967197, "rows": 2048, "bound": 1073741760, "columns": 4231168, "gsa": [3542, 160.89, 551], "lgsa": [4250, 159.72, 547], "norm": "infinity", "cost": 159.72, "meets": [100, 128]}
+{"q": 4294967197, "rows": 2048, "bound": 4294967232, "columns": 4194304, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 8589934528, "columns": 375808, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 13743895296, "columns": 86016, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 16034544512, "columns": 77824, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 62069204736, "columns": 25600, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 83445078816, "columns": 14848, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 83445078816, "columns": 19968, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2048, "bound": 98170680960, "columns": 16640, "gsa": [2050, "-inf", 0], "lgsa": [2050, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2560, "bound": 75369748608, "columns": 20992, "gsa": [2562, "-inf", 0], "lgsa": [2562, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 2560, "bound": 83445078816, "columns": 15360, "gsa": [2562, "-inf", 0], "lgsa": [2562, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 3072, "bound": 62069204736, "columns": 26624, "gsa": [3074, "-inf", 0], "lgsa": [3074, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 3072, "bound": 83445078816, "columns": 15872, "gsa": [3074, "-inf", 0], "lgsa": [3074, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 3072, "bound": 83445078816, "columns": 21504, "gsa": [3074, "-inf", 0], "lgsa": [3074, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 4294967232, "columns": 262144, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 7362801024, "columns": 116736, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 7362801024, "columns": 4194304, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 7362801024, "columns": 16777216, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 7976367776, "columns": 39936, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 8589934528, "columns": 144384, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 8589934528, "columns": 4194304, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 9817068032, "columns": 4194304, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 9817068032, "columns": 46147072, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 11657768288, "columns": 185600, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 16034544512, "columns": 78848, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 18325193728, "columns": 72704, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 21761167552, "columns": 61696, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 28633115200, "columns": 133632, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 57635690112, "columns": 32768, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 62069204736, "columns": 27648, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 70936233984, "columns": 35328, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 78536544768, "columns": 53760, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 84236777856, "columns": 4194304, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 88670292480, "columns": 33024, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 4096, "bound": 127621885248, "columns": 50688, "gsa": [4098, "-inf", 0], "lgsa": [4098, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 7976367776, "columns": 129024, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 8589934528, "columns": 146432, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 8589934528, "columns": 277504, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 16034544512, "columns": 80896, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 16034544512, "columns": 146432, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 20043180640, "columns": 89088, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 20043180640, "columns": 285696, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 25769803680, "columns": 285696, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 57635690112, "columns": 1849344, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 62069204736, "columns": 28672, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 62069204736, "columns": 43008, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 62069204736, "columns": 71680, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 62069204736, "columns": 129024, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 62069204736, "columns": 4194304, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 79803263232, "columns": 129024, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 79803263232, "columns": 243712, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 5120, "bound": 79803263232, "columns": 4194304, "gsa": [5122, "-inf", 0], "lgsa": [5122, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 4294967232, "columns": 262144, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 7362801024, "columns": 120832, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 7362801024, "columns": 130048, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 7362801024, "columns": 4194304, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 7976367776, "columns": 4194304, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 8589934528, "columns": 147456, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 8589934528, "columns": 278528, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 13743895296, "columns": 90112, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 13743895296, "columns": 147456, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 16034544512, "columns": 81920, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 20043180640, "columns": 286720, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 25769803680, "columns": 286720, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 57635690112, "columns": 51200, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 57635690112, "columns": 79872, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 57635690112, "columns": 1850368, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 58902408576, "columns": 29696, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 58902408576, "columns": 4194304, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 62069204736, "columns": 44032, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 62069204736, "columns": 72704, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 62069204736, "columns": 130048, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 62069204736, "columns": 4194304, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 70936233984, "columns": 137216, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 79803263232, "columns": 130048, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 6144, "bound": 79803263232, "columns": 244736, "gsa": [6146, "-inf", 0], "lgsa": [6146, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 4294967232, "columns": 262144, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 7362801024, "columns": 122880, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 7362801024, "columns": 212992, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 7362801024, "columns": 262144, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 13743895296, "columns": 92160, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 13743895296, "columns": 157696, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 13743895296, "columns": 288768, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 17179869120, "columns": 55296, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 17179869120, "columns": 1859584, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 18611524880, "columns": 174080, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 53202175488, "columns": 139264, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 53202175488, "columns": 253952, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 53202175488, "columns": 4194304, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 57635690112, "columns": 53248, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 57635690112, "columns": 81920, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 58902408576, "columns": 77824, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 58902408576, "columns": 4194304, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 63810942624, "columns": 1474560, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 66502719360, "columns": 483328, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 70936233984, "columns": 139264, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 70936233984, "columns": 253952, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 70936233984, "columns": 4194304, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 78536544768, "columns": 55296, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 78536544768, "columns": 77824, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 78536544768, "columns": 122880, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 8192, "bound": 78536544768, "columns": 2916352, "gsa": [8194, "-inf", 0], "lgsa": [8194, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 4294967232, "columns": 262144, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 7362801024, "columns": 124928, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 7362801024, "columns": 215040, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 7362801024, "columns": 262144, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 13743895296, "columns": 94208, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 13743895296, "columns": 159744, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 13743895296, "columns": 290816, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 17179869120, "columns": 485376, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 17179869120, "columns": 1861632, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 18611524880, "columns": 176128, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 53202175488, "columns": 83968, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 53202175488, "columns": 141312, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 53202175488, "columns": 256000, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 53202175488, "columns": 4194304, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 53202175488, "columns": 469788672, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 57635690112, "columns": 55296, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 57635690112, "columns": 83968, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 58902408576, "columns": 79872, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 58902408576, "columns": 4194304, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 63810942624, "columns": 57344, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 63810942624, "columns": 1476608, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 66502719360, "columns": 485376, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 70936233984, "columns": 141312, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 70936233984, "columns": 256000, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 70936233984, "columns": 4194304, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 78536544768, "columns": 57344, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 78536544768, "columns": 79872, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 78536544768, "columns": 124928, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 10240, "bound": 78536544768, "columns": 2918400, "gsa": [10242, "-inf", 0], "lgsa": [10242, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 4294967232, "columns": 262144, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 7362801024, "columns": 126976, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 7362801024, "columns": 217088, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 7362801024, "columns": 262144, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 13743895296, "columns": 96256, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 13743895296, "columns": 161792, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 13743895296, "columns": 292864, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 17179869120, "columns": 487424, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 17179869120, "columns": 1863680, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 17179869120, "columns": 4194304, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 18611524880, "columns": 178176, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 53202175488, "columns": 86016, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 53202175488, "columns": 143360, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 53202175488, "columns": 258048, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 53202175488, "columns": 4194304, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 53202175488, "columns": 469790720, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 57635690112, "columns": 57344, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 57635690112, "columns": 86016, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 58902408576, "columns": 81920, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 58902408576, "columns": 217088, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 58902408576, "columns": 4194304, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 58902408576, "columns": 369135616, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 63810942624, "columns": 59392, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 63810942624, "columns": 397312, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 66502719360, "columns": 487424, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 70936233984, "columns": 143360, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 70936233984, "columns": 258048, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 70936233984, "columns": 4194304, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 70936233984, "columns": 14708736, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 78536544768, "columns": 59392, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 78536544768, "columns": 81920, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 78536544768, "columns": 126976, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 78536544768, "columns": 217088, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4294967197, "rows": 12288, "bound": 78536544768, "columns": 2920448, "gsa": [12290, "-inf", 0], "lgsa": [12290, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 3, "columns": 49152, "gsa": [1024, 385.31, 1023], "lgsa": [49152, 160.02, 548], "norm": "infinity", "cost": 160.02, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 64, "bound": 3, "columns": 98304, "gsa": [1024, 385.31, 1023], "lgsa": [98304, 138.41, 474], "norm": "infinity", "cost": 138.41, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 64, "bound": 3, "columns": 196608, "gsa": [1024, 385.31, 1023], "lgsa": [196608, 120.01, 411], "norm": "infinity", "cost": 120.01, "meets": [100]}
+{"q": 281474976710597, "rows": 64, "bound": 3, "columns": 786432, "gsa": [1024, 385.31, 1023], "lgsa": [786432, 90.23, 309], "norm": "infinity", "cost": 90.23, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 3, "columns": 4194304, "gsa": [1024, 385.31, 1023], "lgsa": [4194304, 64.53, 221], "norm": "infinity", "cost": 64.53, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 7, "columns": 65536, "gsa": [1016, 209.07, 716], "lgsa": [65536, 100.16, 343], "norm": "infinity", "cost": 100.16, "meets": [100]}
+{"q": 281474976710597, "rows": 64, "bound": 7, "columns": 262144, "gsa": [1016, 209.07, 716], "lgsa": [262144, 76.5, 262], "norm": "infinity", "cost": 76.5, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 8, "columns": 65536, "gsa": [847, 196.81, 674], "lgsa": [65536, 94.02, 322], "norm": "infinity", "cost": 94.02, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 15, "columns": 49152, "gsa": [847, 146.88, 503], "lgsa": [49152, 75.04, 257], "norm": "infinity", "cost": 75.04, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 16, "columns": 8192, "gsa": [847, 142.79, 489], "lgsa": [8192, 100.45, 344], "norm": "infinity", "cost": 100.45, "meets": [100]}
+{"q": 281474976710597, "rows": 64, "bound": 16, "columns": 16384, "gsa": [847, 142.79, 489], "lgsa": [16384, 89.06, 305], "norm": "infinity", "cost": 89.06, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 31, "columns": 81920, "gsa": [706, 107.46, 368], "lgsa": [80837, 49.93, 171], "norm": "infinity", "cost": 49.93, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 32, "columns": 4096, "gsa": [706, 106.0, 363], "lgsa": [4096, 82.93, 284], "norm": "infinity", "cost": 82.93, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 32, "columns": 32768, "gsa": [706, 106.0, 363], "lgsa": [32486, 58.11, 199], "norm": "infinity", "cost": 58.11, "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 2708656, "columns": 16384, "gsa": [197, "-inf", 0], "lgsa": [197, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 64, "bound": 4106672, "columns": 16384, "gsa": [164, "-inf", 0], "lgsa": [164, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 128, "bound": 3, "columns": 98304, "gsa": [2048, 764.72, 2047], "lgsa": [4153, 581.37, 1991], "norm": "infinity", "cost": 581.37, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 3, "columns": 589824, "gsa": [2048, 764.72, 2047], "lgsa": [4153, 581.37, 1991], "norm": "infinity", "cost": 581.37, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 3, "columns": 1179648, "gsa": [2048, 764.72, 2047], "lgsa": [4153, 581.37, 1991], "norm": "infinity", "cost": 581.37, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 3, "columns": 4194304, "gsa": [2048, 764.72, 2047], "lgsa": [4153, 581.37, 1991], "norm": "infinity", "cost": 581.37, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 3, "columns": 4718592, "gsa": [2048, 764.72, 2047], "lgsa": [4153, 581.37, 1991], "norm": "infinity", "cost": 581.37, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 7, "columns": 131072, "gsa": [1669, 432.45, 1481], "lgsa": [131072, 226.01, 774], "norm": "infinity", "cost": 226.01, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 7, "columns": 786432, "gsa": [1669, 432.45, 1481], "lgsa": [786432, 167.9, 575], "norm": "infinity", "cost": 167.9, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 7, "columns": 4194304, "gsa": [1669, 432.45, 1481], "lgsa": [4194304, 128.48, 440], "norm": "infinity", "cost": 128.48, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 7, "columns": 6291456, "gsa": [1669, 432.45, 1481], "lgsa": [6291456, 120.3, 412], "norm": "infinity", "cost": 120.3, "meets": [100]}
+{"q": 281474976710597, "rows": 128, "bound": 7, "columns": 12582912, "gsa": [1669, 432.45, 1481], "lgsa": [12582912, 108.04, 370], "norm": "infinity", "cost": 108.04, "meets": [100]}
+{"q": 281474976710597, "rows": 128, "bound": 15, "columns": 98304, "gsa": [1669, 317.7, 1088], "lgsa": [98304, 176.37, 604], "norm": "infinity", "cost": 176.37, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 15, "columns": 589824, "gsa": [1669, 317.7, 1088], "lgsa": [589824, 133.44, 457], "norm": "infinity", "cost": 133.44, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 15, "columns": 1179648, "gsa": [1669, 317.7, 1088], "lgsa": [1179648, 119.72, 410], "norm": "infinity", "cost": 119.72, "meets": [100]}
+{"q": 281474976710597, "rows": 128, "bound": 15, "columns": 4194304, "gsa": [1669, 317.7, 1088], "lgsa": [4194304, 98.99, 339], "norm": "infinity", "cost": 98.99, "meets": []}
+{"q": 281474976710597, "rows": 128, "bound": 31, "columns": 245760, "gsa": [1390, 239.73, 821], "lgsa": [245760, 118.26, 405], "norm": "infinity", "cost": 118.26, "meets": [100]}
+{"q": 281474976710597, "rows": 128, "bound": 31, "columns": 4194304, "gsa": [1390, 239.73, 821], "lgsa": [4194304, 77.96, 267], "norm": "infinity", "cost": 77.96, "meets": []}
+{"q": 281474976710597, "rows": 128, "bound": 32, "columns": 32768, "gsa": [1390, 236.81, 811], "lgsa": [32768, 157.39, 539], "norm": "infinity", "cost": 157.39, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 128, "bound": 32, "columns": 65536, "gsa": [1390, 236.81, 811], "lgsa": [65536, 142.2, 487], "norm": "infinity", "cost": 142.2, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 3, "columns": 4194304, "gsa": [4096, 1523.03, 4095], "lgsa": [4770, 1215.89, 4164], "norm": "infinity", "cost": 1215.89, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 3, "columns": 6291456, "gsa": [4096, 1523.03, 4095], "lgsa": [4770, 1215.89, 4164], "norm": "infinity", "cost": 1215.89, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 3, "columns": 25165824, "gsa": [4096, 1523.03, 4095], "lgsa": [4770, 1215.89, 4164], "norm": "infinity", "cost": 1215.89, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 3, "columns": 37748736, "gsa": [4096, 1523.03, 4095], "lgsa": [4770, 1215.89, 4164], "norm": "infinity", "cost": 1215.89, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 7, "columns": 10485760, "gsa": [3312, 878.63, 3009], "lgsa": [4770, 848.55, 2906], "norm": "infinity", "cost": 848.55, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 7, "columns": 12582912, "gsa": [3312, 878.63, 3009], "lgsa": [4770, 848.55, 2906], "norm": "infinity", "cost": 848.55, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 15, "columns": 12582912, "gsa": [2760, 662.84, 2270], "lgsa": [4770, 631.3, 2162], "norm": "infinity", "cost": 631.3, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 31, "columns": 245760, "gsa": [2760, 515.38, 1765], "lgsa": [4770, 486.76, 1667], "norm": "infinity", "cost": 486.76, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 31, "columns": 4194304, "gsa": [2760, 515.38, 1765], "lgsa": [4770, 486.76, 1667], "norm": "infinity", "cost": 486.76, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 256, "bound": 25840, "columns": 262144, "gsa": [1331, 87.31, 299], "lgsa": [262144, 54.9, 188], "norm": "infinity", "cost": 54.9, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 25840, "columns": 4194304, "gsa": [1331, 87.31, 299], "lgsa": [4194304, 41.76, 143], "norm": "infinity", "cost": 41.76, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 27200, "columns": 262144, "gsa": [1331, 86.14, 295], "lgsa": [262144, 54.31, 186], "norm": "infinity", "cost": 54.31, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 35360, "columns": 4194304, "gsa": [1331, 81.47, 279], "lgsa": [4057193, 39.13, 134], "norm": "infinity", "cost": 39.13, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 44384, "columns": 4194304, "gsa": [1331, 77.67, 266], "lgsa": [4194304, 37.08, 127], "norm": "infinity", "cost": 37.08, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 80256, "columns": 2048, "gsa": [1331, 68.62, 235], "lgsa": [2048, 65.7, 225], "norm": "infinity", "cost": 65.7, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 109824, "columns": 2048, "gsa": [1331, 64.53, 221], "lgsa": [2048, 61.61, 211], "norm": "infinity", "cost": 61.61, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 180048, "columns": 12288, "gsa": [1109, 58.11, 199], "lgsa": [12288, 47.6, 163], "norm": "infinity", "cost": 47.6, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 447392320, "columns": 512, "gsa": [512, 21.61, 74], "lgsa": [512, 21.61, 74], "norm": "infinity", "cost": 21.61, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 447392320, "columns": 1024, "gsa": [641, 11.68, 40], "lgsa": [641, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 1360072896, "columns": 1024, "gsa": [770, "-inf", 0], "lgsa": [770, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 1861152384, "columns": 256, "gsa": [256, "inf", 41], "lgsa": [256, "inf", 41], "norm": "euclidean", "euclidean_bound": 29778438144.0, "euclidean": [256, "inf", 256], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 1861152384, "columns": 512, "gsa": [512, 11.68, 40], "lgsa": [512, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 1861152384, "columns": 1024, "gsa": [770, "-inf", 0], "lgsa": [770, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 2632399232, "columns": 256, "gsa": [256, "inf", 41], "lgsa": [256, "inf", 41], "norm": "euclidean", "euclidean_bound": 42118387712.0, "euclidean": [256, "inf", 256], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 2632399232, "columns": 512, "gsa": [512, 11.68, 40], "lgsa": [512, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 281474976710597, "rows": 256, "bound": 3602230528, "columns": 256, "gsa": [256, "inf", 41], "lgsa": [256, "inf", 41], "norm": "euclidean", "euclidean_bound": 57635688448.0, "euclidean": [256, "inf", 256], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 384, "bound": 60736, "columns": 4194304, "gsa": [1991, 126.73, 434], "lgsa": [4194304, 68.91, 236], "norm": "infinity", "cost": 68.91, "meets": []}
+{"q": 281474976710597, "rows": 384, "bound": 331968, "columns": 4096, "gsa": [1659, 91.69, 314], "lgsa": [4096, 86.43, 296], "norm": "infinity", "cost": 86.43, "meets": []}
+{"q": 281474976710597, "rows": 384, "bound": 331968, "columns": 2097152, "gsa": [1659, 91.69, 314], "lgsa": [2032852, 53.73, 184], "norm": "infinity", "cost": 53.73, "meets": []}
+{"q": 281474976710597, "rows": 384, "bound": 677040, "columns": 393216, "gsa": [1659, 80.59, 276], "lgsa": [393216, 54.02, 185], "norm": "infinity", "cost": 54.02, "meets": []}
+{"q": 281474976710597, "rows": 384, "bound": 1922272, "columns": 196608, "gsa": [1659, 67.74, 232], "lgsa": [189998, 47.3, 162], "norm": "infinity", "cost": 47.3, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 31, "columns": 4194304, "gsa": [4582, 1085.66, 3718], "lgsa": [4582, 1085.66, 3718], "norm": "infinity", "cost": 1085.66, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 512, "bound": 32, "columns": 4194304, "gsa": [4582, 1074.27, 3679], "lgsa": [4582, 1074.27, 3679], "norm": "infinity", "cost": 1074.27, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 512, "bound": 32, "columns": 16777216, "gsa": [4582, 1074.27, 3679], "lgsa": [4582, 1074.27, 3679], "norm": "infinity", "cost": 1074.27, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 512, "bound": 80256, "columns": 4194304, "gsa": [2652, 175.2, 600], "lgsa": [4194304, 101.03, 346], "norm": "infinity", "cost": 101.03, "meets": [100]}
+{"q": 281474976710597, "rows": 512, "bound": 80256, "columns": 16777216, "gsa": [2652, 175.2, 600], "lgsa": [16760776, 91.1, 312], "norm": "infinity", "cost": 91.1, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 331968, "columns": 1048576, "gsa": [2210, 135.2, 463], "lgsa": [1048576, 88.48, 303], "norm": "infinity", "cost": 88.48, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 366912, "columns": 1048576, "gsa": [2210, 132.86, 455], "lgsa": [1048576, 87.02, 298], "norm": "infinity", "cost": 87.02, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 454272, "columns": 4096, "gsa": [2210, 128.19, 439], "lgsa": [4096, 123.22, 422], "norm": "infinity", "cost": 123.22, "meets": [100]}
+{"q": 281474976710597, "rows": 512, "bound": 454272, "columns": 2097152, "gsa": [2210, 128.19, 439], "lgsa": [2097152, 80.01, 274], "norm": "infinity", "cost": 80.01, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 480480, "columns": 393216, "gsa": [2210, 127.02, 435], "lgsa": [393216, 89.35, 306], "norm": "infinity", "cost": 89.35, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 480480, "columns": 1048576, "gsa": [2210, 127.02, 435], "lgsa": [1048576, 83.22, 285], "norm": "infinity", "cost": 83.22, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 677040, "columns": 393216, "gsa": [2210, 120.01, 411], "lgsa": [393216, 84.39, 289], "norm": "infinity", "cost": 84.39, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 677040, "columns": 1048576, "gsa": [2210, 120.01, 411], "lgsa": [1048576, 78.84, 270], "norm": "infinity", "cost": 78.84, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1922272, "columns": 98304, "gsa": [1841, 101.91, 349], "lgsa": [98304, 78.55, 269], "norm": "infinity", "cost": 78.55, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1922272, "columns": 131072, "gsa": [1841, 101.91, 349], "lgsa": [131072, 77.09, 264], "norm": "infinity", "cost": 77.09, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 2708656, "columns": 16384, "gsa": [1841, 96.07, 329], "lgsa": [16384, 83.8, 287], "norm": "infinity", "cost": 83.8, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 4106672, "columns": 16384, "gsa": [1841, 89.35, 306], "lgsa": [16384, 78.26, 268], "norm": "infinity", "cost": 78.26, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 48933360, "columns": 8192, "gsa": [1841, 61.32, 210], "lgsa": [8192, 55.48, 190], "norm": "infinity", "cost": 55.48, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 82262400, "columns": 4096, "gsa": [1534, 56.65, 194], "lgsa": [4096, 53.44, 183], "norm": "infinity", "cost": 53.44, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1360072896, "columns": 512, "gsa": [512, "inf", 41], "lgsa": [512, "inf", 41], "norm": "euclidean", "euclidean_bound": 30774936565.43, "euclidean": [512, "inf", 512], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1360072896, "columns": 1024, "gsa": [1024, 51.68, 177], "lgsa": [1024, 51.68, 177], "norm": "infinity", "cost": 51.68, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1360072896, "columns": 2048, "gsa": [1534, 37.08, 127], "lgsa": [2048, 36.21, 124], "norm": "infinity", "cost": 36.21, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1503238464, "columns": 512, "gsa": [512, "inf", 41], "lgsa": [512, "inf", 41], "norm": "euclidean", "euclidean_bound": 34014403572.32, "euclidean": [512, "inf", 512], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1503238464, "columns": 1024, "gsa": [1024, 50.52, 173], "lgsa": [1024, 50.52, 173], "norm": "infinity", "cost": 50.52, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1503238464, "columns": 2048, "gsa": [1534, 36.5, 125], "lgsa": [2048, 35.62, 122], "norm": "infinity", "cost": 35.62, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1861152384, "columns": 512, "gsa": [512, "inf", 41], "lgsa": [512, "inf", 41], "norm": "euclidean", "euclidean_bound": 42113071089.53, "euclidean": [512, "inf", 512], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1861152384, "columns": 1024, "gsa": [1024, 48.18, 165], "lgsa": [1024, 48.18, 165], "norm": "infinity", "cost": 48.18, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 1861152384, "columns": 2048, "gsa": [1534, 35.33, 121], "lgsa": [2048, 34.46, 118], "norm": "infinity", "cost": 34.46, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 5126251136, "columns": 4096, "gsa": [1278, 30.66, 105], "lgsa": [3819, 28.32, 97], "norm": "infinity", "cost": 28.32, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 7481555712, "columns": 4096, "gsa": [1278, 28.62, 98], "lgsa": [3819, 26.57, 91], "norm": "infinity", "cost": 26.57, "meets": []}
+{"q": 281474976710597, "rows": 512, "bound": 29778439808, "columns": 256, "gsa": [256, "inf", 0], "lgsa": [256, "inf", 0], "norm": "euclidean", "euclidean_bound": 476455036928.0, "euclidean": [256, "inf", 256], "cost": null, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 480480, "columns": 2097152, "gsa": [2760, 169.94, 582], "lgsa": [2097152, 110.08, 377], "norm": "infinity", "cost": 110.08, "meets": [100]}
+{"q": 281474976710597, "rows": 640, "bound": 1922272, "columns": 81920, "gsa": [2300, 137.53, 471], "lgsa": [81920, 110.38, 378], "norm": "infinity", "cost": 110.38, "meets": [100]}
+{"q": 281474976710597, "rows": 640, "bound": 1922272, "columns": 196608, "gsa": [2300, 137.53, 471], "lgsa": [196608, 104.54, 358], "norm": "infinity", "cost": 104.54, "meets": [100]}
+{"q": 281474976710597, "rows": 640, "bound": 1922272, "columns": 524288, "gsa": [2300, 137.53, 471], "lgsa": [524288, 97.82, 335], "norm": "infinity", "cost": 97.82, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 2708656, "columns": 98304, "gsa": [2300, 129.94, 445], "lgsa": [98304, 103.66, 355], "norm": "infinity", "cost": 103.66, "meets": [100]}
+{"q": 281474976710597, "rows": 640, "bound": 2976512, "columns": 65536, "gsa": [2300, 127.9, 438], "lgsa": [65536, 104.83, 359], "norm": "infinity", "cost": 104.83, "meets": [100]}
+{"q": 281474976710597, "rows": 640, "bound": 2976512, "columns": 81920, "gsa": [2300, 127.9, 438], "lgsa": [81920, 103.37, 354], "norm": "infinity", "cost": 103.37, "meets": [100]}
+{"q": 281474976710597, "rows": 640, "bound": 2976512, "columns": 163840, "gsa": [2300, 127.9, 438], "lgsa": [163840, 98.99, 339], "norm": "infinity", "cost": 98.99, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 2976512, "columns": 262144, "gsa": [2300, 127.9, 438], "lgsa": [262144, 96.07, 329], "norm": "infinity", "cost": 96.07, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 3111808, "columns": 131072, "gsa": [2300, 127.02, 435], "lgsa": [131072, 99.57, 341], "norm": "infinity", "cost": 99.57, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 4793344, "columns": 65536, "gsa": [2300, 118.55, 406], "lgsa": [65536, 97.53, 334], "norm": "infinity", "cost": 97.53, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 131354989131520, "columns": 5504, "gsa": [1109, 11.68, 40], "lgsa": [1109, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 281474976710597, "rows": 640, "bound": 2101679826106112, "columns": 5504, "gsa": [642, "-inf", 0], "lgsa": [642, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 4, "columns": 131072, "gsa": [770, "inf", 0], "lgsa": [770, "inf", 0], "norm": "euclidean", "euclidean_bound": 1448.15, "euclidean": [7021, 1631.99, 5589], "cost": 1631.99, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 8, "columns": 524288, "gsa": [770, "inf", 0], "lgsa": [770, "inf", 0], "norm": "euclidean", "euclidean_bound": 5792.62, "euclidean": [5898, 1067.55, 3656], "cost": 1067.55, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 16, "columns": 131072, "gsa": [770, "inf", 43], "lgsa": [770, "inf", 43], "norm": "euclidean", "euclidean_bound": 5792.62, "euclidean": [5898, 1067.55, 3656], "cost": 1067.55, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 16, "columns": 262144, "gsa": [770, "inf", 43], "lgsa": [770, "inf", 43], "norm": "euclidean", "euclidean_bound": 8192.0, "euclidean": [5671, 969.15, 3319], "cost": 969.15, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 32, "columns": 262144, "gsa": [770, "inf", 43], "lgsa": [770, "inf", 43], "norm": "euclidean", "euclidean_bound": 16384.0, "euclidean": [5266, 806.8, 2763], "cost": 806.8, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 677040, "columns": 2097152, "gsa": [3310, 203.82, 698], "lgsa": [2097152, 135.49, 464], "norm": "infinity", "cost": 135.49, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 2708656, "columns": 196608, "gsa": [2759, 165.27, 566], "lgsa": [196608, 128.77, 441], "norm": "infinity", "cost": 128.77, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 768, "bound": 2708656, "columns": 524288, "gsa": [2759, 165.27, 566], "lgsa": [524288, 121.18, 415], "norm": "infinity", "cost": 121.18, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 2708656, "columns": 1572864, "gsa": [2759, 165.27, 566], "lgsa": [1572864, 113.0, 387], "norm": "infinity", "cost": 113.0, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 3247104, "columns": 163840, "gsa": [2759, 160.6, 550], "lgsa": [163840, 127.02, 435], "norm": "infinity", "cost": 127.02, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 3247104, "columns": 262144, "gsa": [2759, 160.6, 550], "lgsa": [262144, 123.22, 422], "norm": "infinity", "cost": 123.22, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 4643552, "columns": 1048576, "gsa": [2759, 152.13, 521], "lgsa": [1048576, 107.46, 368], "norm": "infinity", "cost": 107.46, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 6640880, "columns": 4194304, "gsa": [2759, 144.25, 494], "lgsa": [4194304, 94.02, 322], "norm": "infinity", "cost": 94.02, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 6710784, "columns": 262144, "gsa": [2759, 143.96, 493], "lgsa": [262144, 111.25, 381], "norm": "infinity", "cost": 111.25, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 6710784, "columns": 524288, "gsa": [2759, 143.96, 493], "lgsa": [524288, 106.58, 365], "norm": "infinity", "cost": 106.58, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 6710784, "columns": 786432, "gsa": [2759, 143.96, 493], "lgsa": [785919, 103.95, 356], "norm": "infinity", "cost": 103.95, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 8038960, "columns": 4194304, "gsa": [2759, 140.45, 481], "lgsa": [4055172, 91.69, 314], "norm": "infinity", "cost": 91.69, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 8388480, "columns": 524288, "gsa": [2759, 139.58, 478], "lgsa": [524288, 103.37, 354], "norm": "infinity", "cost": 103.37, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 8388480, "columns": 786432, "gsa": [2759, 139.58, 478], "lgsa": [785919, 100.74, 345], "norm": "infinity", "cost": 100.74, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 8668096, "columns": 262144, "gsa": [2759, 138.7, 475], "lgsa": [262144, 107.16, 367], "norm": "infinity", "cost": 107.16, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 8668096, "columns": 786432, "gsa": [2759, 138.7, 475], "lgsa": [785919, 100.45, 344], "norm": "infinity", "cost": 100.45, "meets": [100]}
+{"q": 281474976710597, "rows": 768, "bound": 22768992, "columns": 2097152, "gsa": [2759, 121.76, 417], "lgsa": [2097152, 82.93, 284], "norm": "infinity", "cost": 82.93, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 26563824, "columns": 1572864, "gsa": [2759, 119.14, 408], "lgsa": [1572864, 82.64, 283], "norm": "infinity", "cost": 82.64, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 27562464, "columns": 2097152, "gsa": [2759, 118.55, 406], "lgsa": [2097152, 80.88, 277], "norm": "infinity", "cost": 80.88, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 27562464, "columns": 4194304, "gsa": [2759, 118.55, 406], "lgsa": [4194304, 77.67, 266], "norm": "infinity", "cost": 77.67, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 28760832, "columns": 1048576, "gsa": [2759, 117.97, 404], "lgsa": [1048576, 83.8, 287], "norm": "infinity", "cost": 83.8, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 28760832, "columns": 2097152, "gsa": [2759, 117.97, 404], "lgsa": [2097152, 80.59, 276], "norm": "infinity", "cost": 80.59, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 33554304, "columns": 1048576, "gsa": [2759, 115.63, 396], "lgsa": [1048576, 82.05, 281], "norm": "infinity", "cost": 82.05, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 38347776, "columns": 131072, "gsa": [2759, 113.59, 389], "lgsa": [131072, 91.1, 312], "norm": "infinity", "cost": 91.1, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 69904800, "columns": 8192, "gsa": [2299, 104.83, 359], "lgsa": [8192, 97.82, 335], "norm": "infinity", "cost": 97.82, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 7623280619136, "columns": 202752, "gsa": [1596, 23.36, 80], "lgsa": [1596, 23.36, 80], "norm": "infinity", "cost": 23.36, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 8209686820608, "columns": 7040, "gsa": [1596, 23.07, 79], "lgsa": [1596, 23.07, 79], "norm": "infinity", "cost": 23.07, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 126663739519680, "columns": 7040, "gsa": [1596, 14.89, 51], "lgsa": [1596, 14.6, 50], "norm": "infinity", "cost": 14.6, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 131354989131520, "columns": 5632, "gsa": [1596, 14.6, 50], "lgsa": [1596, 14.31, 49], "norm": "infinity", "cost": 14.31, "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 2101679826106112, "columns": 5632, "gsa": [770, "-inf", 0], "lgsa": [770, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 768, "bound": 2176739819895616, "columns": 5632, "gsa": [770, "-inf", 0], "lgsa": [770, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 16, "columns": 262144, "gsa": [1026, "inf", 0], "lgsa": [1026, "inf", 0], "norm": "euclidean", "euclidean_bound": 8192.0, "euclidean": [7561, 1378.24, 4720], "cost": 1378.24, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 6710784, "columns": 524288, "gsa": [3676, 209.36, 717], "lgsa": [524288, 160.02, 548], "norm": "infinity", "cost": 160.02, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 6710784, "columns": 4194304, "gsa": [3676, 209.36, 717], "lgsa": [4194304, 141.91, 486], "norm": "infinity", "cost": 141.91, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 6990400, "columns": 262144, "gsa": [3676, 208.2, 713], "lgsa": [262144, 165.56, 567], "norm": "infinity", "cost": 165.56, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 6990400, "columns": 524288, "gsa": [3676, 208.2, 713], "lgsa": [524288, 159.14, 545], "norm": "infinity", "cost": 159.14, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 6990400, "columns": 1048576, "gsa": [3676, 208.2, 713], "lgsa": [1047212, 153.01, 524], "norm": "infinity", "cost": 153.01, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 6990400, "columns": 12582912, "gsa": [3676, 208.2, 713], "lgsa": [12582912, 132.57, 454], "norm": "infinity", "cost": 132.57, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 8738000, "columns": 524288, "gsa": [3676, 202.06, 692], "lgsa": [524288, 154.47, 529], "norm": "infinity", "cost": 154.47, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 8738000, "columns": 1048576, "gsa": [3676, 202.06, 692], "lgsa": [1047212, 148.63, 509], "norm": "infinity", "cost": 148.63, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 8738000, "columns": 4194304, "gsa": [3676, 202.06, 692], "lgsa": [4194304, 137.24, 470], "norm": "infinity", "cost": 137.24, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 8738000, "columns": 6291456, "gsa": [3676, 202.06, 692], "lgsa": [6291456, 134.03, 459], "norm": "infinity", "cost": 134.03, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1024, "bound": 29959200, "columns": 2097152, "gsa": [3676, 172.57, 591], "lgsa": [2097152, 122.06, 418], "norm": "infinity", "cost": 122.06, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 34952400, "columns": 1572864, "gsa": [3676, 169.36, 580], "lgsa": [1572864, 121.76, 417], "norm": "infinity", "cost": 121.76, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 34952400, "columns": 3145728, "gsa": [3676, 169.36, 580], "lgsa": [3126958, 117.09, 401], "norm": "infinity", "cost": 117.09, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 85004480, "columns": 3145728, "gsa": [3063, 150.38, 515], "lgsa": [3126958, 105.12, 360], "norm": "infinity", "cost": 105.12, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 90921600, "columns": 262144, "gsa": [3063, 149.21, 511], "lgsa": [262144, 119.14, 408], "norm": "infinity", "cost": 119.14, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 90921600, "columns": 524288, "gsa": [3063, 149.21, 511], "lgsa": [524288, 114.76, 393], "norm": "infinity", "cost": 114.76, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 107374080, "columns": 1572864, "gsa": [3063, 146.0, 500], "lgsa": [1572864, 106.0, 363], "norm": "infinity", "cost": 106.0, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 111848000, "columns": 524288, "gsa": [3063, 145.12, 497], "lgsa": [505021, 112.13, 384], "norm": "infinity", "cost": 112.13, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 111848000, "columns": 786432, "gsa": [3063, 145.12, 497], "lgsa": [786432, 109.5, 375], "norm": "infinity", "cost": 109.5, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 111848000, "columns": 1048576, "gsa": [3063, 145.12, 497], "lgsa": [1047212, 108.04, 370], "norm": "infinity", "cost": 108.04, "meets": [100]}
+{"q": 281474976710597, "rows": 1024, "bound": 1932735168, "columns": 524288, "gsa": [3063, 103.37, 354], "lgsa": [505021, 80.01, 274], "norm": "infinity", "cost": 80.01, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 21761167552, "columns": 202496, "gsa": [2553, 77.67, 266], "lgsa": [202496, 63.66, 218], "norm": "infinity", "cost": 63.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 22906492160, "columns": 113664, "gsa": [2553, 77.38, 265], "lgsa": [113664, 65.12, 223], "norm": "infinity", "cost": 65.12, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 27201459440, "columns": 205824, "gsa": [2553, 75.92, 260], "lgsa": [202956, 62.2, 213], "norm": "infinity", "cost": 62.2, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 28633115200, "columns": 107520, "gsa": [2553, 75.34, 258], "lgsa": [107520, 63.66, 218], "norm": "infinity", "cost": 63.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 37223049760, "columns": 206080, "gsa": [2553, 73.29, 251], "lgsa": [202956, 60.15, 206], "norm": "infinity", "cost": 60.15, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 84236777856, "columns": 87296, "gsa": [2553, 67.16, 230], "lgsa": [81563, 57.23, 196], "norm": "infinity", "cost": 57.23, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 93262146912, "columns": 72704, "gsa": [2553, 66.28, 227], "lgsa": [72704, 56.94, 195], "norm": "infinity", "cost": 56.94, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 115271380224, "columns": 87552, "gsa": [2553, 64.82, 222], "lgsa": [87552, 55.19, 189], "norm": "infinity", "cost": 55.19, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 127621885248, "columns": 72960, "gsa": [2553, 64.24, 220], "lgsa": [67969, 55.19, 189], "norm": "infinity", "cost": 55.19, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 348178682048, "columns": 104192, "gsa": [2553, 58.11, 199], "lgsa": [104192, 48.47, 166], "norm": "infinity", "cost": 48.47, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 348178682048, "columns": 792320, "gsa": [2553, 58.11, 199], "lgsa": [606025, 44.68, 153], "norm": "infinity", "cost": 44.68, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 366503875840, "columns": 792320, "gsa": [2553, 57.82, 198], "lgsa": [505021, 44.68, 153], "norm": "infinity", "cost": 44.68, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 476455038592, "columns": 104704, "gsa": [2127, 56.36, 193], "lgsa": [97876, 47.01, 161], "norm": "infinity", "cost": 47.01, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 476455038592, "columns": 399616, "gsa": [2127, 56.36, 193], "lgsa": [292257, 44.68, 153], "norm": "infinity", "cost": 44.68, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 2695576893824, "columns": 46336, "gsa": [2127, 46.14, 158], "lgsa": [9147, 43.51, 149], "norm": "infinity", "cost": 43.51, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 3688684170496, "columns": 46592, "gsa": [2127, 44.68, 153], "lgsa": [5293, 42.92, 147], "norm": "infinity", "cost": 42.92, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 3688684170496, "columns": 87552, "gsa": [2127, 44.68, 153], "lgsa": [5293, 42.92, 147], "norm": "infinity", "cost": 42.92, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 5570858913984, "columns": 399104, "gsa": [2127, 42.63, 146], "lgsa": [2553, 42.05, 144], "norm": "infinity", "cost": 42.05, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 5864062014720, "columns": 55040, "gsa": [2127, 42.34, 145], "lgsa": [2553, 41.76, 143], "norm": "infinity", "cost": 41.76, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 5864062014720, "columns": 104192, "gsa": [2127, 42.34, 145], "lgsa": [2553, 41.76, 143], "norm": "infinity", "cost": 41.76, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 5864062014720, "columns": 399104, "gsa": [2127, 42.34, 145], "lgsa": [2553, 41.76, 143], "norm": "infinity", "cost": 41.76, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 6157265115456, "columns": 8960, "gsa": [2127, 41.46, 142], "lgsa": [2127, 41.46, 142], "norm": "infinity", "cost": 41.46, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 6157265115456, "columns": 202496, "gsa": [2127, 41.46, 142], "lgsa": [2127, 41.46, 142], "norm": "infinity", "cost": 41.46, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7623280619136, "columns": 55552, "gsa": [2127, 40.59, 139], "lgsa": [2127, 40.59, 139], "norm": "infinity", "cost": 40.59, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7623280619136, "columns": 104704, "gsa": [2127, 40.59, 139], "lgsa": [2127, 40.59, 139], "norm": "infinity", "cost": 40.59, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7623280619136, "columns": 203008, "gsa": [2127, 40.59, 139], "lgsa": [2127, 40.59, 139], "norm": "infinity", "cost": 40.59, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7623280619136, "columns": 399616, "gsa": [2127, 40.59, 139], "lgsa": [2127, 40.59, 139], "norm": "infinity", "cost": 40.59, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7916483719872, "columns": 18688, "gsa": [2127, 40.3, 138], "lgsa": [2127, 40.3, 138], "norm": "infinity", "cost": 40.3, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7916483719872, "columns": 30976, "gsa": [2127, 40.3, 138], "lgsa": [2127, 40.3, 138], "norm": "infinity", "cost": 40.3, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 7916483719872, "columns": 55552, "gsa": [2127, 40.3, 138], "lgsa": [2127, 40.3, 138], "norm": "infinity", "cost": 40.3, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 8209686820608, "columns": 18688, "gsa": [2127, 40.3, 138], "lgsa": [2127, 40.3, 138], "norm": "infinity", "cost": 40.3, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 98516241848640, "columns": 8960, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 98516241848640, "columns": 30464, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 98516241848640, "columns": 55040, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 98516241848640, "columns": 104192, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 98516241848640, "columns": 202496, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 103207491460480, "columns": 8960, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 103207491460480, "columns": 18176, "gsa": [2127, 30.95, 106], "lgsa": [2127, 30.66, 105], "norm": "infinity", "cost": 30.66, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 121972489907840, "columns": 792832, "gsa": [2127, 30.37, 104], "lgsa": [2127, 30.08, 103], "norm": "infinity", "cost": 30.08, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 126663739519680, "columns": 9472, "gsa": [1772, 30.37, 104], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 126663739519680, "columns": 12544, "gsa": [1772, 30.37, 104], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 126663739519680, "columns": 18688, "gsa": [1772, 30.37, 104], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 126663739519680, "columns": 55552, "gsa": [1772, 30.37, 104], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 126663739519680, "columns": 104704, "gsa": [1772, 30.37, 104], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 127117731417600, "columns": 8192, "gsa": [1772, 30.37, 104], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 131354989131520, "columns": 9472, "gsa": [2127, 30.08, 103], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 131354989131520, "columns": 18688, "gsa": [2127, 30.08, 103], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 131354989131520, "columns": 30976, "gsa": [2127, 30.08, 103], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 136046238743360, "columns": 12544, "gsa": [1772, 30.08, 103], "lgsa": [2127, 29.78, 102], "norm": "infinity", "cost": 29.78, "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 1651319863369088, "columns": 8960, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 2026619832316608, "columns": 104704, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 2101679826106112, "columns": 9472, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 2101679826106112, "columns": 12544, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 2101679826106112, "columns": 18688, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 4067767405366784, "columns": 8192, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1024, "bound": 4213044812701312, "columns": 8192, "gsa": [1026, "-inf", 0], "lgsa": [1026, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 29959200, "columns": 4194304, "gsa": [4593, 230.39, 789], "lgsa": [4194304, 160.89, 551], "norm": "infinity", "cost": 160.89, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 1280, "bound": 21761167552, "columns": 202752, "gsa": [3190, 107.16, 367], "lgsa": [202752, 89.94, 308], "norm": "infinity", "cost": 89.94, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 21761167552, "columns": 262144, "gsa": [3190, 107.16, 367], "lgsa": [253597, 88.77, 304], "norm": "infinity", "cost": 88.77, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 21761167552, "columns": 1048576, "gsa": [3190, 107.16, 367], "lgsa": [1048576, 83.22, 285], "norm": "infinity", "cost": 83.22, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 27201459440, "columns": 206080, "gsa": [3190, 104.54, 358], "lgsa": [206080, 87.6, 300], "norm": "infinity", "cost": 87.6, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 28633115200, "columns": 9216, "gsa": [3190, 103.95, 356], "lgsa": [9216, 99.86, 342], "norm": "infinity", "cost": 99.86, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 28633115200, "columns": 107776, "gsa": [3190, 103.95, 356], "lgsa": [107776, 89.64, 307], "norm": "infinity", "cost": 89.64, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 37223049760, "columns": 9728, "gsa": [3190, 101.32, 347], "lgsa": [9525, 96.94, 332], "norm": "infinity", "cost": 96.94, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 84236777856, "columns": 30720, "gsa": [3190, 93.15, 319], "lgsa": [30720, 84.68, 290], "norm": "infinity", "cost": 84.68, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 348178682048, "columns": 55296, "gsa": [3190, 81.18, 278], "lgsa": [55296, 71.54, 245], "norm": "infinity", "cost": 71.54, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 348178682048, "columns": 104448, "gsa": [3190, 81.18, 278], "lgsa": [104448, 69.5, 238], "norm": "infinity", "cost": 69.5, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 348178682048, "columns": 792576, "gsa": [3190, 81.18, 278], "lgsa": [631030, 64.24, 220], "norm": "infinity", "cost": 64.24, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 366503875840, "columns": 399360, "gsa": [3190, 80.88, 277], "lgsa": [399360, 65.41, 224], "norm": "infinity", "cost": 65.41, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 458129844800, "columns": 104960, "gsa": [2658, 79.13, 271], "lgsa": [101914, 67.74, 232], "norm": "infinity", "cost": 67.74, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 7623280619136, "columns": 203264, "gsa": [2658, 58.4, 200], "lgsa": [2658, 58.4, 200], "norm": "infinity", "cost": 58.4, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 7623280619136, "columns": 399872, "gsa": [2658, 58.4, 200], "lgsa": [2658, 58.4, 200], "norm": "infinity", "cost": 58.4, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 98516241848640, "columns": 55296, "gsa": [2658, 46.14, 158], "lgsa": [2658, 45.84, 157], "norm": "infinity", "cost": 45.84, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 98516241848640, "columns": 104448, "gsa": [2658, 46.14, 158], "lgsa": [2658, 45.84, 157], "norm": "infinity", "cost": 45.84, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 103207491460480, "columns": 9216, "gsa": [2658, 46.14, 158], "lgsa": [2658, 45.55, 156], "norm": "infinity", "cost": 45.55, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 126663739519680, "columns": 55808, "gsa": [2215, 45.26, 155], "lgsa": [2658, 44.68, 153], "norm": "infinity", "cost": 44.68, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 127117731417600, "columns": 8448, "gsa": [2215, 45.26, 155], "lgsa": [2658, 44.68, 153], "norm": "infinity", "cost": 44.68, "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 1651319863369088, "columns": 9216, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 2101679826106112, "columns": 12800, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 4067767405366784, "columns": 8448, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1280, "bound": 4213044812701312, "columns": 8448, "gsa": [1282, "-inf", 0], "lgsa": [1282, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 21761167552, "columns": 4194304, "gsa": [3827, 137.53, 471], "lgsa": [4194304, 102.49, 351], "norm": "infinity", "cost": 102.49, "meets": [100]}
+{"q": 281474976710597, "rows": 1536, "bound": 21761167552, "columns": 16777216, "gsa": [3827, 137.53, 471], "lgsa": [16777216, 96.65, 331], "norm": "infinity", "cost": 96.65, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 93103807104, "columns": 172544, "gsa": [3827, 119.43, 409], "lgsa": [172544, 102.2, 350], "norm": "infinity", "cost": 102.2, "meets": [100]}
+{"q": 281474976710597, "rows": 1536, "bound": 348178682048, "columns": 104704, "gsa": [3827, 105.7, 362], "lgsa": [104704, 91.69, 314], "norm": "infinity", "cost": 91.69, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 348178682048, "columns": 792832, "gsa": [3827, 105.7, 362], "lgsa": [630866, 85.26, 292], "norm": "infinity", "cost": 85.26, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 366503875840, "columns": 203008, "gsa": [3827, 105.12, 360], "lgsa": [203008, 88.77, 304], "norm": "infinity", "cost": 88.77, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 366503875840, "columns": 399616, "gsa": [3827, 105.12, 360], "lgsa": [399616, 86.43, 296], "norm": "infinity", "cost": 86.43, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 366503875840, "columns": 792832, "gsa": [3827, 105.12, 360], "lgsa": [525722, 85.56, 293], "norm": "infinity", "cost": 85.56, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 384829069632, "columns": 108544, "gsa": [3189, 104.83, 359], "lgsa": [108544, 90.81, 311], "norm": "infinity", "cost": 90.81, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 458129844800, "columns": 104960, "gsa": [3189, 102.78, 352], "lgsa": [101888, 89.35, 306], "norm": "infinity", "cost": 89.35, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 476455038592, "columns": 9984, "gsa": [3189, 102.49, 351], "lgsa": [9984, 97.53, 334], "norm": "infinity", "cost": 97.53, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 476455038592, "columns": 399872, "gsa": [3189, 102.49, 351], "lgsa": [304237, 85.26, 292], "norm": "infinity", "cost": 85.26, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 3688684170496, "columns": 88064, "gsa": [3189, 83.8, 287], "lgsa": [5510, 82.05, 281], "norm": "infinity", "cost": 82.05, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 5864062014720, "columns": 55552, "gsa": [3189, 79.13, 271], "lgsa": [3189, 79.13, 271], "norm": "infinity", "cost": 79.13, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 5864062014720, "columns": 104704, "gsa": [3189, 79.13, 271], "lgsa": [3189, 79.13, 271], "norm": "infinity", "cost": 79.13, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 5864062014720, "columns": 399360, "gsa": [3189, 79.13, 271], "lgsa": [3189, 79.13, 271], "norm": "infinity", "cost": 79.13, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 5864062014720, "columns": 1579008, "gsa": [3189, 79.13, 271], "lgsa": [3189, 79.13, 271], "norm": "infinity", "cost": 79.13, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 6157265115456, "columns": 9472, "gsa": [3189, 78.84, 270], "lgsa": [3189, 78.84, 270], "norm": "infinity", "cost": 78.84, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 98516241848640, "columns": 9472, "gsa": [3189, 61.9, 212], "lgsa": [3189, 61.32, 210], "norm": "infinity", "cost": 61.32, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 98516241848640, "columns": 55552, "gsa": [3189, 61.9, 212], "lgsa": [3189, 61.32, 210], "norm": "infinity", "cost": 61.32, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 103207491460480, "columns": 9472, "gsa": [3189, 61.61, 211], "lgsa": [3189, 61.03, 209], "norm": "infinity", "cost": 61.03, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 103207491460480, "columns": 30976, "gsa": [3189, 61.61, 211], "lgsa": [3189, 61.03, 209], "norm": "infinity", "cost": 61.03, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 127117731417600, "columns": 8704, "gsa": [2657, 60.74, 208], "lgsa": [3189, 59.86, 205], "norm": "infinity", "cost": 59.86, "meets": []}
+{"q": 281474976710597, "rows": 1536, "bound": 2101679826106112, "columns": 12800, "gsa": [1538, "-inf", 0], "lgsa": [1538, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 281474976710597, "rows": 2048, "bound": 93103807104, "columns": 173056, "gsa": [5101, 176.08, 603], "lgsa": [173056, 153.59, 526], "norm": "infinity", "cost": 153.59, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2048, "bound": 384829069632, "columns": 109056, "gsa": [4250, 155.34, 532], "lgsa": [109056, 137.53, 471], "norm": "infinity", "cost": 137.53, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2048, "bound": 384829069632, "columns": 1583616, "gsa": [4250, 155.34, 532], "lgsa": [486621, 129.65, 444], "norm": "infinity", "cost": 129.65, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2048, "bound": 2979321830016, "columns": 173056, "gsa": [4250, 128.19, 439], "lgsa": [8814, 125.27, 429], "norm": "infinity", "cost": 125.27, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 2979321830016, "columns": 336896, "gsa": [4250, 128.19, 439], "lgsa": [8814, 125.27, 429], "norm": "infinity", "cost": 125.27, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 2979321830016, "columns": 664576, "gsa": [4250, 128.19, 439], "lgsa": [8814, 125.27, 429], "norm": "infinity", "cost": 125.27, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 3688684170496, "columns": 88064, "gsa": [4250, 125.85, 431], "lgsa": [6121, 124.39, 426], "norm": "infinity", "cost": 124.39, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 7623280619136, "columns": 31232, "gsa": [4250, 116.8, 400], "lgsa": [4250, 116.8, 400], "norm": "infinity", "cost": 116.8, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 7623280619136, "columns": 55808, "gsa": [4250, 116.8, 400], "lgsa": [4250, 116.8, 400], "norm": "infinity", "cost": 116.8, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 7623280619136, "columns": 203264, "gsa": [4250, 116.8, 400], "lgsa": [4250, 116.8, 400], "norm": "infinity", "cost": 116.8, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 7623280619136, "columns": 399872, "gsa": [4250, 116.8, 400], "lgsa": [4250, 116.8, 400], "norm": "infinity", "cost": 116.8, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 7623280619136, "columns": 4194304, "gsa": [4250, 116.8, 400], "lgsa": [4250, 116.8, 400], "norm": "infinity", "cost": 116.8, "meets": [100]}
+{"q": 281474976710597, "rows": 2048, "bound": 72638703667200, "columns": 262144, "gsa": [4250, 97.53, 334], "lgsa": [4250, 96.65, 331], "norm": "infinity", "cost": 96.65, "meets": []}
+{"q": 281474976710597, "rows": 2048, "bound": 98516241848640, "columns": 104448, "gsa": [4250, 95.19, 326], "lgsa": [4250, 94.32, 323], "norm": "infinity", "cost": 94.32, "meets": []}
+{"q": 281474976710597, "rows": 2048, "bound": 126663739519680, "columns": 55808, "gsa": [3542, 93.44, 320], "lgsa": [4250, 92.27, 316], "norm": "infinity", "cost": 92.27, "meets": []}
+{"q": 281474976710597, "rows": 2048, "bound": 131354989131520, "columns": 18944, "gsa": [3542, 93.15, 319], "lgsa": [4250, 91.98, 315], "norm": "infinity", "cost": 91.98, "meets": []}
+{"q": 281474976710597, "rows": 2048, "bound": 131354989131520, "columns": 31232, "gsa": [3542, 93.15, 319], "lgsa": [4250, 91.98, 315], "norm": "infinity", "cost": 91.98, "meets": []}
+{"q": 281474976710597, "rows": 2560, "bound": 6157265115456, "columns": 4194304, "gsa": [5312, 161.48, 553], "lgsa": [5312, 161.48, 553], "norm": "infinity", "cost": 161.48, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 6157265115456, "columns": 6302720, "gsa": [5312, 161.48, 553], "lgsa": [5312, 161.48, 553], "norm": "infinity", "cost": 161.48, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 72638703667200, "columns": 2631168, "gsa": [5312, 133.44, 457], "lgsa": [5312, 132.28, 453], "norm": "infinity", "cost": 132.28, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 72638703667200, "columns": 4194304, "gsa": [5312, 133.44, 457], "lgsa": [5312, 132.28, 453], "norm": "infinity", "cost": 132.28, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 72638703667200, "columns": 5252608, "gsa": [5312, 133.44, 457], "lgsa": [5312, 132.28, 453], "norm": "infinity", "cost": 132.28, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 95338298563200, "columns": 262144, "gsa": [5312, 130.82, 448], "lgsa": [5312, 129.36, 443], "norm": "infinity", "cost": 129.36, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 95338298563200, "columns": 1048576, "gsa": [5312, 130.82, 448], "lgsa": [5312, 129.36, 443], "norm": "infinity", "cost": 129.36, "meets": [100, 128]}
+{"q": 281474976710597, "rows": 2560, "bound": 95338298563200, "columns": 2631168, "gsa": [5312, 130.82, 448], "lgsa": [5312, 129.36, 443], "norm": "infinity", "cost": 129.36, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 3, "columns": 63488, "gsa": [1024, 1017.46, 1023], "lgsa": [4372, 350.4, 1200], "norm": "infinity", "cost": 350.4, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 3, "columns": 126976, "gsa": [1024, 1017.46, 1023], "lgsa": [4372, 350.4, 1200], "norm": "infinity", "cost": 350.4, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 3, "columns": 253952, "gsa": [1024, 1017.46, 1023], "lgsa": [4372, 350.4, 1200], "norm": "infinity", "cost": 350.4, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 3, "columns": 507904, "gsa": [1024, 1017.46, 1023], "lgsa": [4372, 350.4, 1200], "norm": "infinity", "cost": 350.4, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 3, "columns": 1015808, "gsa": [1024, 1017.46, 1023], "lgsa": [4372, 350.4, 1200], "norm": "infinity", "cost": 350.4, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 3, "columns": 4194304, "gsa": [1024, 1017.46, 1023], "lgsa": [4372, 350.4, 1200], "norm": "infinity", "cost": 350.4, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 7, "columns": 86016, "gsa": [1024, 280.03, 959], "lgsa": [86016, 135.78, 465], "norm": "infinity", "cost": 135.78, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 7, "columns": 172032, "gsa": [1024, 280.03, 959], "lgsa": [172032, 119.72, 410], "norm": "infinity", "cost": 119.72, "meets": [100]}
+{"q": 4611686018427387733, "rows": 64, "bound": 7, "columns": 344064, "gsa": [1024, 280.03, 959], "lgsa": [344064, 105.7, 362], "norm": "infinity", "cost": 105.7, "meets": [100]}
+{"q": 4611686018427387733, "rows": 64, "bound": 8, "columns": 32768, "gsa": [1024, 261.63, 896], "lgsa": [32768, 152.42, 522], "norm": "infinity", "cost": 152.42, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 15, "columns": 65536, "gsa": [1016, 195.64, 670], "lgsa": [65536, 103.37, 354], "norm": "infinity", "cost": 103.37, "meets": [100]}
+{"q": 4611686018427387733, "rows": 64, "bound": 15, "columns": 68608, "gsa": [1016, 195.64, 670], "lgsa": [68608, 102.49, 351], "norm": "infinity", "cost": 102.49, "meets": [100]}
+{"q": 4611686018427387733, "rows": 64, "bound": 16, "columns": 8192, "gsa": [1016, 190.38, 652], "lgsa": [8192, 142.5, 488], "norm": "infinity", "cost": 142.5, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 31, "columns": 53248, "gsa": [1016, 146.29, 501], "lgsa": [53248, 79.72, 273], "norm": "infinity", "cost": 79.72, "meets": []}
+{"q": 4611686018427387733, "rows": 64, "bound": 32, "columns": 2048, "gsa": [1016, 144.83, 496], "lgsa": [2048, 130.23, 446], "norm": "infinity", "cost": 130.23, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 64, "bound": 32, "columns": 16384, "gsa": [1016, 144.83, 496], "lgsa": [16384, 95.48, 327], "norm": "infinity", "cost": 95.48, "meets": []}
+{"q": 4611686018427387733, "rows": 64, "bound": 2708656, "columns": 16384, "gsa": [236, "-inf", 0], "lgsa": [236, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 64, "bound": 4019296, "columns": 16384, "gsa": [236, "-inf", 0], "lgsa": [236, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 64, "bound": 161061120, "columns": 8192, "gsa": [164, "-inf", 0], "lgsa": [164, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 64, "bound": 237117760, "columns": 8192, "gsa": [164, "-inf", 0], "lgsa": [164, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 128, "bound": 3, "columns": 4194304, "gsa": [2048, 2026.89, 2047], "lgsa": [4153, 771.17, 2641], "norm": "infinity", "cost": 771.17, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 3, "columns": 6094848, "gsa": [2048, 2026.89, 2047], "lgsa": [4153, 771.17, 2641], "norm": "infinity", "cost": 771.17, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 3, "columns": 12189696, "gsa": [2048, 2026.89, 2047], "lgsa": [4153, 771.17, 2641], "norm": "infinity", "cost": 771.17, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 7, "columns": 4194304, "gsa": [2048, 565.02, 1935], "lgsa": [4153, 525.89, 1801], "norm": "infinity", "cost": 525.89, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 7, "columns": 8257536, "gsa": [2048, 565.02, 1935], "lgsa": [4153, 525.89, 1801], "norm": "infinity", "cost": 525.89, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 7, "columns": 16515072, "gsa": [2048, 565.02, 1935], "lgsa": [4153, 525.89, 1801], "norm": "infinity", "cost": 525.89, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 8, "columns": 65536, "gsa": [2048, 533.48, 1827], "lgsa": [4153, 496.69, 1701], "norm": "infinity", "cost": 496.69, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 15, "columns": 4194304, "gsa": [2002, 416.39, 1426], "lgsa": [4194304, 142.2, 487], "norm": "infinity", "cost": 142.2, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 15, "columns": 16777216, "gsa": [2002, 416.39, 1426], "lgsa": [16777216, 117.09, 401], "norm": "infinity", "cost": 117.09, "meets": [100]}
+{"q": 4611686018427387733, "rows": 128, "bound": 15, "columns": 25165824, "gsa": [2002, 416.39, 1426], "lgsa": [25165824, 110.67, 379], "norm": "infinity", "cost": 110.67, "meets": [100]}
+{"q": 4611686018427387733, "rows": 128, "bound": 16, "columns": 32768, "gsa": [2002, 406.46, 1392], "lgsa": [32768, 283.53, 971], "norm": "infinity", "cost": 283.53, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 31, "columns": 2555904, "gsa": [1669, 320.03, 1096], "lgsa": [2555904, 121.47, 416], "norm": "infinity", "cost": 121.47, "meets": [100]}
+{"q": 4611686018427387733, "rows": 128, "bound": 31, "columns": 4194304, "gsa": [1669, 320.03, 1096], "lgsa": [4194304, 113.59, 389], "norm": "infinity", "cost": 113.59, "meets": [100]}
+{"q": 4611686018427387733, "rows": 128, "bound": 32, "columns": 65536, "gsa": [1669, 316.24, 1083], "lgsa": [65536, 200.31, 686], "norm": "infinity", "cost": 200.31, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 128, "bound": 760566944, "columns": 1024, "gsa": [388, "-inf", 0], "lgsa": [388, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 128, "bound": 1789569600, "columns": 256, "gsa": [256, 44.09, 151], "lgsa": [256, 44.09, 151], "norm": "infinity", "cost": 44.09, "meets": []}
+{"q": 4611686018427387733, "rows": 128, "bound": 1789569600, "columns": 512, "gsa": [323, "-inf", 0], "lgsa": [323, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 128, "bound": 2433814656, "columns": 512, "gsa": [323, "-inf", 0], "lgsa": [323, "-inf", 0], "norm": "infinity", "cost": "-inf", "meets": []}
+{"q": 4611686018427387733, "rows": 128, "bound": 28633115200, "columns": 128, "gsa": [128, "inf", 43], "lgsa": [128, "inf", 43], "norm": "euclidean", "euclidean_bound": 323946718790.65, "euclidean": [128, "inf", 128], "cost": null, "meets": []}
+{"q": 4611686018427387733, "rows": 128, "bound": 38941036672, "columns": 256, "gsa": [256, 11.68, 40], "lgsa": [256, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 192, "bound": 32, "columns": 65536, "gsa": [2490, 492.02, 1685], "lgsa": [65536, 338.14, 1158], "norm": "infinity", "cost": 338.14, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 256, "bound": 7, "columns": 16515072, "gsa": [4096, 1138.22, 3898], "lgsa": [4770, 1123.91, 3849], "norm": "infinity", "cost": 1123.91, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 256, "bound": 15, "columns": 8388608, "gsa": [3975, 868.99, 2976], "lgsa": [4770, 844.46, 2892], "norm": "infinity", "cost": 844.46, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 256, "bound": 31, "columns": 4194304, "gsa": [3312, 677.15, 2319], "lgsa": [4770, 656.42, 2248], "norm": "infinity", "cost": 656.42, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 256, "bound": 31, "columns": 5111808, "gsa": [3312, 677.15, 2319], "lgsa": [4770, 656.42, 2248], "norm": "infinity", "cost": 656.42, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 256, "bound": 35360, "columns": 4194304, "gsa": [1597, 115.92, 397], "lgsa": [4194304, 60.15, 206], "norm": "infinity", "cost": 60.15, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 60736, "columns": 4194304, "gsa": [1597, 103.37, 354], "lgsa": [4057193, 54.31, 186], "norm": "infinity", "cost": 54.31, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 80256, "columns": 512, "gsa": [258, "inf", 41], "lgsa": [258, "inf", 41], "norm": "euclidean", "euclidean_bound": 1815985.98, "euclidean": [512, "inf", 512], "cost": null, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 80256, "columns": 4194304, "gsa": [1597, 97.82, 335], "lgsa": [4194304, 51.39, 176], "norm": "infinity", "cost": 51.39, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 103664, "columns": 2097152, "gsa": [1597, 92.86, 318], "lgsa": [2097152, 51.98, 178], "norm": "infinity", "cost": 51.98, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 105600, "columns": 4194304, "gsa": [1597, 92.56, 317], "lgsa": [4057193, 48.76, 167], "norm": "infinity", "cost": 48.76, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 267344, "columns": 2048, "gsa": [1597, 77.96, 267], "lgsa": [2048, 75.63, 259], "norm": "infinity", "cost": 75.63, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 393120, "columns": 253952, "gsa": [1331, 72.71, 249], "lgsa": [253952, 48.18, 165], "norm": "infinity", "cost": 48.18, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 468000, "columns": 2048, "gsa": [1331, 70.08, 240], "lgsa": [2048, 67.74, 232], "norm": "infinity", "cost": 67.74, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 720720, "columns": 16384, "gsa": [1331, 64.24, 220], "lgsa": [16384, 53.73, 184], "norm": "infinity", "cost": 53.73, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 142876800, "columns": 2048, "gsa": [1109, 23.65, 81], "lgsa": [2048, 22.19, 76], "norm": "infinity", "cost": 22.19, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 1789569600, "columns": 256, "gsa": [256, "inf", 41], "lgsa": [256, "inf", 41], "norm": "euclidean", "euclidean_bound": 28633113600.0, "euclidean": [256, "inf", 256], "cost": null, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 1789569600, "columns": 1024, "gsa": [924, 11.97, 41], "lgsa": [924, 11.97, 41], "norm": "infinity", "cost": 11.97, "meets": []}
+{"q": 4611686018427387733, "rows": 256, "bound": 2362231872, "columns": 1024, "gsa": [924, 11.68, 40], "lgsa": [924, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 320, "bound": 677040, "columns": 507904, "gsa": [1661, 89.64, 307], "lgsa": [507904, 59.57, 204], "norm": "infinity", "cost": 59.57, "meets": []}
+{"q": 4611686018427387733, "rows": 384, "bound": 411840, "columns": 344064, "gsa": [1991, 125.56, 430], "lgsa": [344064, 88.18, 302], "norm": "infinity", "cost": 88.18, "meets": []}
+{"q": 4611686018427387733, "rows": 384, "bound": 411840, "columns": 524288, "gsa": [1991, 125.56, 430], "lgsa": [524288, 85.56, 293], "norm": "infinity", "cost": 85.56, "meets": []}
+{"q": 4611686018427387733, "rows": 384, "bound": 655200, "columns": 507904, "gsa": [1991, 115.63, 396], "lgsa": [507904, 79.42, 272], "norm": "infinity", "cost": 79.42, "meets": []}
+{"q": 4611686018427387733, "rows": 384, "bound": 1048320, "columns": 16384, "gsa": [1991, 106.58, 365], "lgsa": [16384, 93.44, 320], "norm": "infinity", "cost": 93.44, "meets": []}
+{"q": 4611686018427387733, "rows": 384, "bound": 2435328, "columns": 131072, "gsa": [1991, 92.86, 318], "lgsa": [131072, 70.66, 242], "norm": "infinity", "cost": 70.66, "meets": []}
+{"q": 4611686018427387733, "rows": 384, "bound": 2708656, "columns": 32768, "gsa": [1991, 91.4, 313], "lgsa": [32768, 76.21, 261], "norm": "infinity", "cost": 76.21, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 16, "columns": 262144, "gsa": [514, "inf", 0], "lgsa": [514, "inf", 0], "norm": "euclidean", "euclidean_bound": 8192.0, "euclidean": [4883, 805.34, 2758], "cost": 805.34, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 31, "columns": 4194304, "gsa": [4582, 3369.96, 4581], "lgsa": [4582, 3369.96, 4581], "norm": "infinity", "cost": 3369.96, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 32, "columns": 262144, "gsa": [4582, 3213.35, 4581], "lgsa": [4582, 3213.35, 4581], "norm": "infinity", "cost": 3213.35, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 32, "columns": 4194304, "gsa": [4582, 3213.35, 4581], "lgsa": [4582, 3213.35, 4581], "norm": "infinity", "cost": 3213.35, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 32, "columns": 16777216, "gsa": [4582, 3213.35, 4581], "lgsa": [4582, 3213.35, 4581], "norm": "infinity", "cost": 3213.35, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 80256, "columns": 4194304, "gsa": [3182, 240.02, 822], "lgsa": [4194304, 145.71, 499], "norm": "infinity", "cost": 145.71, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 80256, "columns": 16777216, "gsa": [3182, 240.02, 822], "lgsa": [16760776, 131.69, 451], "norm": "infinity", "cost": 131.69, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 109824, "columns": 4194304, "gsa": [3182, 227.47, 779], "lgsa": [4194304, 138.41, 474], "norm": "infinity", "cost": 138.41, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 109824, "columns": 8388608, "gsa": [3182, 227.47, 779], "lgsa": [8388608, 131.69, 451], "norm": "infinity", "cost": 131.69, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 141856, "columns": 4194304, "gsa": [3182, 218.12, 747], "lgsa": [4194304, 132.86, 455], "norm": "infinity", "cost": 132.86, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 512, "bound": 141856, "columns": 16777216, "gsa": [3182, 218.12, 747], "lgsa": [16760776, 120.6, 413], "norm": "infinity", "cost": 120.6, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 567840, "columns": 4194304, "gsa": [2652, 172.86, 592], "lgsa": [4194304, 107.46, 368], "norm": "infinity", "cost": 107.46, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 655200, "columns": 507904, "gsa": [2652, 168.78, 578], "lgsa": [507904, 121.18, 415], "norm": "infinity", "cost": 121.18, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 655200, "columns": 1048576, "gsa": [2652, 168.78, 578], "lgsa": [1048576, 115.34, 395], "norm": "infinity", "cost": 115.34, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 1922272, "columns": 524288, "gsa": [2652, 142.5, 488], "lgsa": [524288, 102.78, 352], "norm": "infinity", "cost": 102.78, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 1922272, "columns": 2031616, "gsa": [2652, 142.5, 488], "lgsa": [2031616, 94.02, 322], "norm": "infinity", "cost": 94.02, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 2570624, "columns": 524288, "gsa": [2652, 136.66, 468], "lgsa": [524288, 98.4, 337], "norm": "infinity", "cost": 98.4, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 2708656, "columns": 253952, "gsa": [2652, 135.49, 464], "lgsa": [253002, 102.2, 350], "norm": "infinity", "cost": 102.2, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 2708656, "columns": 524288, "gsa": [2652, 135.49, 464], "lgsa": [524288, 97.53, 334], "norm": "infinity", "cost": 97.53, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 2976512, "columns": 262144, "gsa": [2652, 133.74, 458], "lgsa": [262144, 100.74, 345], "norm": "infinity", "cost": 100.74, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 3247104, "columns": 212992, "gsa": [2652, 131.98, 452], "lgsa": [210835, 100.74, 345], "norm": "infinity", "cost": 100.74, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 3247104, "columns": 262144, "gsa": [2652, 131.98, 452], "lgsa": [262144, 99.28, 340], "norm": "infinity", "cost": 99.28, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 3295424, "columns": 172032, "gsa": [2652, 131.69, 451], "lgsa": [172032, 101.91, 349], "norm": "infinity", "cost": 101.91, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 4019296, "columns": 32768, "gsa": [2652, 128.19, 439], "lgsa": [32768, 109.79, 376], "norm": "infinity", "cost": 109.79, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 5312704, "columns": 65536, "gsa": [2652, 123.22, 422], "lgsa": [65536, 100.74, 345], "norm": "infinity", "cost": 100.74, "meets": [100]}
+{"q": 4611686018427387733, "rows": 512, "bound": 5312704, "columns": 131072, "gsa": [2652, 123.22, 422], "lgsa": [131072, 96.65, 331], "norm": "infinity", "cost": 96.65, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 6151552, "columns": 65536, "gsa": [2652, 120.6, 413], "lgsa": [65536, 98.7, 338], "norm": "infinity", "cost": 98.7, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 6151552, "columns": 131072, "gsa": [2652, 120.6, 413], "lgsa": [131072, 94.61, 324], "norm": "infinity", "cost": 94.61, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 6431168, "columns": 1048576, "gsa": [2210, 120.01, 411], "lgsa": [1048576, 82.34, 282], "norm": "infinity", "cost": 82.34, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 8038960, "columns": 524288, "gsa": [2210, 115.63, 396], "lgsa": [524288, 83.22, 285], "norm": "infinity", "cost": 83.22, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 8038960, "columns": 1015808, "gsa": [2210, 115.63, 396], "lgsa": [1015808, 80.01, 274], "norm": "infinity", "cost": 80.01, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 28760832, "columns": 524288, "gsa": [2210, 95.48, 327], "lgsa": [524288, 69.5, 238], "norm": "infinity", "cost": 69.5, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 28760832, "columns": 1048576, "gsa": [2210, 95.48, 327], "lgsa": [1048576, 66.58, 228], "norm": "infinity", "cost": 66.58, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 32156208, "columns": 507904, "gsa": [2210, 94.02, 322], "lgsa": [507904, 68.62, 235], "norm": "infinity", "cost": 68.62, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 82262400, "columns": 16384, "gsa": [2210, 82.34, 282], "lgsa": [16384, 73.88, 253], "norm": "infinity", "cost": 73.88, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 82262400, "columns": 32768, "gsa": [2210, 82.34, 282], "lgsa": [32768, 70.96, 243], "norm": "infinity", "cost": 70.96, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 103910400, "columns": 16384, "gsa": [2210, 80.01, 274], "lgsa": [16384, 71.54, 245], "norm": "infinity", "cost": 71.54, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 107374080, "columns": 1048576, "gsa": [2210, 79.72, 273], "lgsa": [1048576, 55.48, 190], "norm": "infinity", "cost": 55.48, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 108240000, "columns": 8192, "gsa": [2210, 79.42, 272], "lgsa": [7919, 73.88, 253], "norm": "infinity", "cost": 73.88, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 111848000, "columns": 524288, "gsa": [2210, 79.13, 271], "lgsa": [524288, 57.82, 198], "norm": "infinity", "cost": 57.82, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 111848000, "columns": 1048576, "gsa": [2210, 79.13, 271], "lgsa": [1048576, 55.19, 189], "norm": "infinity", "cost": 55.19, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 142876800, "columns": 65536, "gsa": [2210, 76.8, 263], "lgsa": [65536, 63.07, 216], "norm": "infinity", "cost": 63.07, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 2576980224, "columns": 4096, "gsa": [1841, 51.68, 177], "lgsa": [4096, 49.64, 170], "norm": "infinity", "cost": 49.64, "meets": []}
+{"q": 4611686018427387733, "rows": 512, "bound": 3793887552, "columns": 4096, "gsa": [1841, 49.06, 168], "lgsa": [4096, 47.01, 161], "norm": "infinity", "cost": 47.01, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 655200, "columns": 1048576, "gsa": [3312, 224.26, 768], "lgsa": [1048576, 157.97, 541], "norm": "infinity", "cost": 157.97, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 640, "bound": 1922272, "columns": 2031616, "gsa": [3312, 190.68, 653], "lgsa": [2031616, 129.65, 444], "norm": "infinity", "cost": 129.65, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 640, "bound": 2708656, "columns": 524288, "gsa": [3312, 181.62, 622], "lgsa": [524288, 134.61, 461], "norm": "infinity", "cost": 134.61, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 640, "bound": 4600064, "columns": 1048576, "gsa": [3312, 169.07, 579], "lgsa": [1048576, 119.72, 410], "norm": "infinity", "cost": 119.72, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 4643552, "columns": 58368, "gsa": [3312, 168.78, 578], "lgsa": [58368, 142.2, 487], "norm": "infinity", "cost": 142.2, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 640, "bound": 4643552, "columns": 262144, "gsa": [3312, 168.78, 578], "lgsa": [262144, 129.94, 445], "norm": "infinity", "cost": 129.94, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 640, "bound": 4643552, "columns": 524288, "gsa": [3312, 168.78, 578], "lgsa": [524288, 124.68, 427], "norm": "infinity", "cost": 124.68, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 6431168, "columns": 1048576, "gsa": [2760, 161.18, 552], "lgsa": [1048576, 114.46, 392], "norm": "infinity", "cost": 114.46, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 8038960, "columns": 1015808, "gsa": [2760, 155.64, 533], "lgsa": [1015808, 111.25, 381], "norm": "infinity", "cost": 111.25, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 8668096, "columns": 131072, "gsa": [2760, 153.88, 527], "lgsa": [126996, 124.39, 426], "norm": "infinity", "cost": 124.39, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 8668096, "columns": 262144, "gsa": [2760, 153.88, 527], "lgsa": [262144, 119.14, 408], "norm": "infinity", "cost": 119.14, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 8668096, "columns": 524288, "gsa": [2760, 153.88, 527], "lgsa": [524288, 114.46, 392], "norm": "infinity", "cost": 114.46, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 8947712, "columns": 92288, "gsa": [2760, 153.3, 525], "lgsa": [92288, 126.14, 432], "norm": "infinity", "cost": 126.14, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 28760832, "columns": 262144, "gsa": [2760, 129.65, 444], "lgsa": [262144, 101.32, 347], "norm": "infinity", "cost": 101.32, "meets": [100]}
+{"q": 4611686018427387733, "rows": 640, "bound": 28760832, "columns": 524288, "gsa": [2760, 129.65, 444], "lgsa": [524288, 97.53, 334], "norm": "infinity", "cost": 97.53, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 28760832, "columns": 2752512, "gsa": [2760, 129.65, 444], "lgsa": [2752512, 88.48, 303], "norm": "infinity", "cost": 88.48, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 32156208, "columns": 4063232, "gsa": [2760, 127.6, 437], "lgsa": [4057278, 85.26, 292], "norm": "infinity", "cost": 85.26, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 102900160, "columns": 2097152, "gsa": [2760, 109.79, 376], "lgsa": [2097152, 76.21, 261], "norm": "infinity", "cost": 76.21, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 107374080, "columns": 1048576, "gsa": [2760, 109.21, 374], "lgsa": [1048576, 78.84, 270], "norm": "infinity", "cost": 78.84, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 107374080, "columns": 2097152, "gsa": [2760, 109.21, 374], "lgsa": [2097152, 75.92, 260], "norm": "infinity", "cost": 75.92, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 147206400, "columns": 65536, "gsa": [2760, 105.12, 360], "lgsa": [65536, 88.48, 303], "norm": "infinity", "cost": 88.48, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 122713351200, "columns": 91776, "gsa": [1917, 45.84, 157], "lgsa": [88191, 37.96, 130], "norm": "infinity", "cost": 37.96, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 194705183904, "columns": 71168, "gsa": [1917, 43.22, 148], "lgsa": [71168, 36.21, 124], "norm": "infinity", "cost": 36.21, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 458129844800, "columns": 37888, "gsa": [1917, 39.13, 134], "lgsa": [35442, 33.87, 116], "norm": "infinity", "cost": 33.87, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 623056588928, "columns": 38272, "gsa": [1917, 37.67, 129], "lgsa": [38272, 32.41, 111], "norm": "infinity", "cost": 32.41, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 641381782720, "columns": 9600, "gsa": [1917, 37.67, 129], "lgsa": [9600, 34.75, 119], "norm": "infinity", "cost": 34.75, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 3546811702400, "columns": 57856, "gsa": [1917, 30.95, 106], "lgsa": [57856, 25.4, 87], "norm": "infinity", "cost": 25.4, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 4823663915264, "columns": 58368, "gsa": [1597, 29.78, 102], "lgsa": [51036, 24.53, 84], "norm": "infinity", "cost": 24.53, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 7623280619136, "columns": 37888, "gsa": [1597, 28.03, 96], "lgsa": [35442, 23.65, 81], "norm": "infinity", "cost": 23.65, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 7623280619136, "columns": 70656, "gsa": [1597, 28.03, 96], "lgsa": [61244, 22.78, 78], "norm": "infinity", "cost": 22.78, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 7916483719872, "columns": 21504, "gsa": [1597, 28.03, 96], "lgsa": [20510, 24.24, 83], "norm": "infinity", "cost": 24.24, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 7916483719872, "columns": 37888, "gsa": [1597, 28.03, 96], "lgsa": [35442, 23.36, 80], "norm": "infinity", "cost": 23.36, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 9968905425024, "columns": 21888, "gsa": [1597, 27.16, 93], "lgsa": [20510, 23.36, 80], "norm": "infinity", "cost": 23.36, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 10262108525760, "columns": 38272, "gsa": [1597, 26.86, 92], "lgsa": [38272, 22.48, 77], "norm": "infinity", "cost": 22.48, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 10262108525760, "columns": 71040, "gsa": [1597, 26.86, 92], "lgsa": [71040, 21.61, 74], "norm": "infinity", "cost": 21.61, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 10555311626496, "columns": 21888, "gsa": [1597, 26.86, 92], "lgsa": [21888, 23.07, 79], "norm": "infinity", "cost": 23.07, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 121972489907840, "columns": 37888, "gsa": [1597, 18.98, 65], "lgsa": [37888, 14.89, 51], "norm": "infinity", "cost": 14.89, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 126663739519680, "columns": 7168, "gsa": [1597, 18.98, 65], "lgsa": [7168, 16.94, 58], "norm": "infinity", "cost": 16.94, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 126663739519680, "columns": 9216, "gsa": [1597, 18.98, 65], "lgsa": [9216, 16.64, 57], "norm": "infinity", "cost": 16.64, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 126663739519680, "columns": 13312, "gsa": [1597, 18.98, 65], "lgsa": [11869, 16.35, 56], "norm": "infinity", "cost": 16.35, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 126663739519680, "columns": 37888, "gsa": [1597, 18.98, 65], "lgsa": [35442, 14.89, 51], "norm": "infinity", "cost": 14.89, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 126663739519680, "columns": 70656, "gsa": [1597, 18.98, 65], "lgsa": [61244, 14.02, 48], "norm": "infinity", "cost": 14.02, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 131354989131520, "columns": 7168, "gsa": [1597, 18.69, 64], "lgsa": [6868, 16.94, 58], "norm": "infinity", "cost": 16.94, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 131354989131520, "columns": 13312, "gsa": [1597, 18.69, 64], "lgsa": [13312, 16.06, 55], "norm": "infinity", "cost": 16.06, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 131354989131520, "columns": 21504, "gsa": [1597, 18.69, 64], "lgsa": [20510, 15.48, 53], "norm": "infinity", "cost": 15.48, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 131354989131520, "columns": 37888, "gsa": [1597, 18.69, 64], "lgsa": [37888, 14.6, 50], "norm": "infinity", "cost": 14.6, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 158897164272000, "columns": 58368, "gsa": [1597, 18.1, 62], "lgsa": [58368, 13.43, 46], "norm": "infinity", "cost": 13.43, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 168884986026240, "columns": 13696, "gsa": [1597, 18.1, 62], "lgsa": [13696, 15.18, 52], "norm": "infinity", "cost": 15.18, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 173576235638080, "columns": 38272, "gsa": [1597, 17.81, 61], "lgsa": [35442, 13.72, 47], "norm": "infinity", "cost": 13.72, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 2101679826106112, "columns": 7168, "gsa": [1331, 11.97, 41], "lgsa": [1597, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 2101679826106112, "columns": 9216, "gsa": [1331, 11.97, 41], "lgsa": [1597, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 2101679826106112, "columns": 13312, "gsa": [1331, 11.97, 41], "lgsa": [1597, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 2176739819895616, "columns": 7168, "gsa": [1597, 11.68, 40], "lgsa": [1597, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 5375264071377536, "columns": 18432, "gsa": [1331, 11.68, 40], "lgsa": [1331, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 5375264071377536, "columns": 31744, "gsa": [1331, 11.68, 40], "lgsa": [1331, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 640, "bound": 5375264071377536, "columns": 58368, "gsa": [1331, 11.68, 40], "lgsa": [1331, 11.68, 40], "norm": "infinity", "cost": 11.68, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 16, "columns": 131072, "gsa": [770, "inf", 0], "lgsa": [770, "inf", 0], "norm": "euclidean", "euclidean_bound": 5792.62, "euclidean": [7618, 1458.54, 4995], "cost": 1458.54, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 32, "columns": 262144, "gsa": [770, "inf", 0], "lgsa": [770, "inf", 0], "norm": "euclidean", "euclidean_bound": 16384.0, "euclidean": [6802, 1106.39, 3789], "cost": 1106.39, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 3382400, "columns": 4194304, "gsa": [3973, 222.8, 763], "lgsa": [4194304, 148.63, 509], "norm": "infinity", "cost": 148.63, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 3382400, "columns": 16777216, "gsa": [3973, 222.8, 763], "lgsa": [16777216, 136.66, 468], "norm": "infinity", "cost": 136.66, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 3744800, "columns": 4194304, "gsa": [3973, 219.88, 753], "lgsa": [4194304, 146.58, 502], "norm": "infinity", "cost": 146.58, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 3744800, "columns": 16777216, "gsa": [3973, 219.88, 753], "lgsa": [16777216, 134.9, 462], "norm": "infinity", "cost": 134.9, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 4643552, "columns": 1376256, "gsa": [3973, 213.74, 732], "lgsa": [1358068, 152.13, 521], "norm": "infinity", "cost": 152.13, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 8668096, "columns": 131072, "gsa": [3310, 195.06, 668], "lgsa": [131072, 160.31, 549], "norm": "infinity", "cost": 160.31, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 8668096, "columns": 1048576, "gsa": [3310, 195.06, 668], "lgsa": [1048576, 142.2, 487], "norm": "infinity", "cost": 142.2, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 8947712, "columns": 4194304, "gsa": [3310, 194.18, 665], "lgsa": [4194304, 130.82, 448], "norm": "infinity", "cost": 130.82, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 8947712, "columns": 16777216, "gsa": [3310, 194.18, 665], "lgsa": [16777216, 120.89, 414], "norm": "infinity", "cost": 120.89, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 9087520, "columns": 2097152, "gsa": [3310, 193.6, 663], "lgsa": [2097152, 135.78, 465], "norm": "infinity", "cost": 135.78, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 11184640, "columns": 1015808, "gsa": [3310, 188.05, 644], "lgsa": [1015808, 137.82, 472], "norm": "infinity", "cost": 137.82, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 768, "bound": 11184640, "columns": 4194304, "gsa": [3310, 188.05, 644], "lgsa": [4194304, 127.02, 435], "norm": "infinity", "cost": 127.02, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 23967360, "columns": 4194304, "gsa": [3310, 169.36, 580], "lgsa": [4194304, 115.34, 395], "norm": "infinity", "cost": 115.34, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 29959200, "columns": 1048576, "gsa": [3310, 164.4, 563], "lgsa": [1048576, 121.47, 416], "norm": "infinity", "cost": 121.47, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 31157568, "columns": 1048576, "gsa": [3310, 163.52, 560], "lgsa": [1048576, 120.6, 413], "norm": "infinity", "cost": 120.6, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 31157568, "columns": 2097152, "gsa": [3310, 163.52, 560], "lgsa": [2097152, 116.22, 398], "norm": "infinity", "cost": 116.22, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 32156208, "columns": 4063232, "gsa": [3310, 162.94, 558], "lgsa": [4055172, 111.54, 382], "norm": "infinity", "cost": 111.54, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 37149408, "columns": 688128, "gsa": [3310, 159.72, 547], "lgsa": [688128, 120.89, 414], "norm": "infinity", "cost": 120.89, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 38347776, "columns": 524288, "gsa": [3310, 159.14, 545], "lgsa": [524288, 122.35, 419], "norm": "infinity", "cost": 122.35, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 86592000, "columns": 2097152, "gsa": [3310, 143.66, 492], "lgsa": [2097152, 102.49, 351], "norm": "infinity", "cost": 102.49, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 102900160, "columns": 2097152, "gsa": [3310, 140.74, 482], "lgsa": [2097152, 100.16, 343], "norm": "infinity", "cost": 100.16, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 103910400, "columns": 524288, "gsa": [3310, 140.74, 482], "lgsa": [524288, 108.04, 370], "norm": "infinity", "cost": 108.04, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 107374080, "columns": 1048576, "gsa": [3310, 140.16, 480], "lgsa": [1048576, 103.66, 355], "norm": "infinity", "cost": 103.66, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 107374080, "columns": 2097152, "gsa": [3310, 140.16, 480], "lgsa": [2097152, 99.86, 342], "norm": "infinity", "cost": 99.86, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 108240000, "columns": 262144, "gsa": [3310, 139.87, 479], "lgsa": [262144, 111.54, 382], "norm": "infinity", "cost": 111.54, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 108240000, "columns": 524288, "gsa": [3310, 139.87, 479], "lgsa": [524288, 107.46, 368], "norm": "infinity", "cost": 107.46, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 138547200, "columns": 262144, "gsa": [3310, 135.78, 465], "lgsa": [262144, 108.04, 370], "norm": "infinity", "cost": 108.04, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 138547200, "columns": 425984, "gsa": [3310, 135.78, 465], "lgsa": [425984, 105.41, 361], "norm": "infinity", "cost": 105.41, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 138547200, "columns": 524288, "gsa": [3310, 135.78, 465], "lgsa": [524288, 104.24, 357], "norm": "infinity", "cost": 104.24, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 143165440, "columns": 262144, "gsa": [3310, 135.49, 464], "lgsa": [262144, 107.75, 369], "norm": "infinity", "cost": 107.75, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 143165440, "columns": 524288, "gsa": [3310, 135.49, 464], "lgsa": [524288, 103.66, 355], "norm": "infinity", "cost": 103.66, "meets": [100]}
+{"q": 4611686018427387733, "rows": 768, "bound": 2362231872, "columns": 262144, "gsa": [2759, 95.78, 328], "lgsa": [262144, 77.09, 264], "norm": "infinity", "cost": 77.09, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 2362231872, "columns": 524288, "gsa": [2759, 95.78, 328], "lgsa": [524288, 74.46, 255], "norm": "infinity", "cost": 74.46, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3463683200, "columns": 212992, "gsa": [2759, 91.69, 314], "lgsa": [212992, 74.46, 255], "norm": "infinity", "cost": 74.46, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3463683200, "columns": 262144, "gsa": [2759, 91.69, 314], "lgsa": [262144, 73.88, 253], "norm": "infinity", "cost": 73.88, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3463683200, "columns": 425984, "gsa": [2759, 91.69, 314], "lgsa": [425984, 72.12, 247], "norm": "infinity", "cost": 72.12, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3463683200, "columns": 524288, "gsa": [2759, 91.69, 314], "lgsa": [524288, 71.25, 244], "norm": "infinity", "cost": 71.25, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3463683200, "columns": 851968, "gsa": [2759, 91.69, 314], "lgsa": [851968, 69.5, 238], "norm": "infinity", "cost": 69.5, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3602230528, "columns": 262144, "gsa": [2759, 91.1, 312], "lgsa": [262144, 73.58, 252], "norm": "infinity", "cost": 73.58, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3602230528, "columns": 524288, "gsa": [2759, 91.1, 312], "lgsa": [524288, 70.96, 243], "norm": "infinity", "cost": 70.96, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3879325184, "columns": 131072, "gsa": [2759, 90.52, 310], "lgsa": [131072, 75.34, 258], "norm": "infinity", "cost": 75.34, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3879325184, "columns": 524288, "gsa": [2759, 90.52, 310], "lgsa": [524288, 70.37, 241], "norm": "infinity", "cost": 70.37, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 3879325184, "columns": 1048576, "gsa": [2759, 90.52, 310], "lgsa": [1048576, 68.04, 233], "norm": "infinity", "cost": 68.04, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 4433514496, "columns": 1703936, "gsa": [2759, 89.06, 305], "lgsa": [1629682, 65.41, 224], "norm": "infinity", "cost": 65.41, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 4572061824, "columns": 524288, "gsa": [2759, 88.77, 304], "lgsa": [524288, 68.91, 236], "norm": "infinity", "cost": 68.91, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 4572061824, "columns": 851968, "gsa": [2759, 88.77, 304], "lgsa": [851968, 67.45, 231], "norm": "infinity", "cost": 67.45, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 5126251136, "columns": 524288, "gsa": [2759, 87.6, 300], "lgsa": [524288, 68.04, 233], "norm": "infinity", "cost": 68.04, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 37795712064, "columns": 1054208, "gsa": [2299, 70.37, 241], "lgsa": [1054208, 52.56, 180], "norm": "infinity", "cost": 52.56, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 623056588928, "columns": 38400, "gsa": [2299, 51.39, 176], "lgsa": [35423, 45.26, 155], "norm": "infinity", "cost": 45.26, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 10262108525760, "columns": 7552, "gsa": [1916, 37.96, 130], "lgsa": [7552, 35.62, 122], "norm": "infinity", "cost": 35.62, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 10262108525760, "columns": 71168, "gsa": [1916, 37.96, 130], "lgsa": [71168, 32.12, 110], "norm": "infinity", "cost": 32.12, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 10555311626496, "columns": 22016, "gsa": [1916, 37.96, 130], "lgsa": [20499, 33.87, 116], "norm": "infinity", "cost": 33.87, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 126663739519680, "columns": 7296, "gsa": [1916, 28.62, 98], "lgsa": [6865, 26.86, 92], "norm": "infinity", "cost": 26.86, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 126663739519680, "columns": 9344, "gsa": [1916, 28.62, 98], "lgsa": [8238, 26.57, 91], "norm": "infinity", "cost": 26.57, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 131354989131520, "columns": 7296, "gsa": [1916, 28.32, 97], "lgsa": [7296, 26.57, 91], "norm": "infinity", "cost": 26.57, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 158897164272000, "columns": 58496, "gsa": [1916, 27.74, 95], "lgsa": [58496, 23.36, 80], "norm": "infinity", "cost": 23.36, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 167977002230400, "columns": 6784, "gsa": [1916, 27.74, 95], "lgsa": [6784, 25.99, 89], "norm": "infinity", "cost": 25.99, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 168884986026240, "columns": 71168, "gsa": [1916, 27.74, 95], "lgsa": [61212, 23.07, 79], "norm": "infinity", "cost": 23.07, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 173576235638080, "columns": 7552, "gsa": [1916, 27.45, 94], "lgsa": [7552, 25.7, 88], "norm": "infinity", "cost": 25.7, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 173576235638080, "columns": 38400, "gsa": [1916, 27.45, 94], "lgsa": [38400, 23.65, 81], "norm": "infinity", "cost": 23.65, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 2101679826106112, "columns": 7296, "gsa": [1916, 20.44, 70], "lgsa": [6865, 18.69, 64], "norm": "infinity", "cost": 18.69, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 2176739819895616, "columns": 7296, "gsa": [1916, 20.44, 70], "lgsa": [7296, 18.4, 63], "norm": "infinity", "cost": 18.4, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 2852279764001152, "columns": 9728, "gsa": [1596, 19.86, 68], "lgsa": [8238, 17.52, 60], "norm": "infinity", "cost": 17.52, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 4067767405366784, "columns": 6272, "gsa": [1596, 18.69, 64], "lgsa": [6272, 16.94, 58], "norm": "infinity", "cost": 16.94, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 5375264071377536, "columns": 18560, "gsa": [1596, 18.1, 62], "lgsa": [17083, 14.89, 51], "norm": "infinity", "cost": 14.89, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 5375264071377536, "columns": 31872, "gsa": [1596, 18.1, 62], "lgsa": [29519, 14.31, 49], "norm": "infinity", "cost": 14.31, "meets": []}
+{"q": 4611686018427387733, "rows": 768, "bound": 5375264071377536, "columns": 58496, "gsa": [1596, 18.1, 62], "lgsa": [51010, 13.43, 46], "norm": "infinity", "cost": 13.43, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 29959200, "columns": 2752512, "gsa": [4411, 238.27, 816], "lgsa": [2752512, 172.28, 590], "norm": "infinity", "cost": 172.28, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 1024, "bound": 98426240, "columns": 2097152, "gsa": [4411, 206.74, 708], "lgsa": [2097152, 151.84, 520], "norm": "infinity", "cost": 151.84, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 1024, "bound": 111848000, "columns": 4194304, "gsa": [4411, 203.82, 698], "lgsa": [4194304, 144.54, 495], "norm": "infinity", "cost": 144.54, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 1024, "bound": 35791394000, "columns": 262144, "gsa": [3063, 107.16, 367], "lgsa": [262144, 88.48, 303], "norm": "infinity", "cost": 88.48, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 35791394000, "columns": 1048576, "gsa": [3063, 107.16, 367], "lgsa": [1047212, 83.22, 285], "norm": "infinity", "cost": 83.22, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 84236777856, "columns": 219392, "gsa": [3063, 97.53, 334], "lgsa": [219392, 81.76, 280], "norm": "infinity", "cost": 81.76, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 103079215008, "columns": 186880, "gsa": [3063, 95.48, 327], "lgsa": [186880, 80.59, 276], "norm": "infinity", "cost": 80.59, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 108805838064, "columns": 70784, "gsa": [3063, 94.9, 325], "lgsa": [67969, 83.8, 287], "norm": "infinity", "cost": 83.8, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 110837865600, "columns": 111104, "gsa": [3063, 94.9, 325], "lgsa": [111104, 82.05, 281], "norm": "infinity", "cost": 82.05, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 641381782720, "columns": 9600, "gsa": [3063, 79.72, 273], "lgsa": [9600, 75.92, 260], "norm": "infinity", "cost": 75.92, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 2695576893824, "columns": 858368, "gsa": [3063, 69.79, 239], "lgsa": [858368, 54.9, 188], "norm": "infinity", "cost": 54.9, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 3546811702400, "columns": 38016, "gsa": [2553, 68.04, 233], "lgsa": [38016, 60.74, 208], "norm": "infinity", "cost": 60.74, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 7916483719872, "columns": 13440, "gsa": [2553, 62.78, 215], "lgsa": [13173, 58.69, 201], "norm": "infinity", "cost": 58.69, "meets": []}
+{"q": 4611686018427387733, "rows": 1024, "bound": 2101679826106112, "columns": 9344, "gsa": [2553, 37.08, 127], "lgsa": [9147, 34.75, 119], "norm": "infinity", "cost": 34.75, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 35791394000, "columns": 262144, "gsa": [3828, 145.42, 498], "lgsa": [253597, 122.64, 420], "norm": "infinity", "cost": 122.64, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 35791394000, "columns": 1048576, "gsa": [3828, 145.42, 498], "lgsa": [1048576, 115.63, 396], "norm": "infinity", "cost": 115.63, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 84236777856, "columns": 219904, "gsa": [3828, 133.15, 456], "lgsa": [219904, 113.59, 389], "norm": "infinity", "cost": 113.59, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 115271380224, "columns": 20736, "gsa": [3828, 129.06, 442], "lgsa": [20736, 121.18, 415], "norm": "infinity", "cost": 121.18, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 127621885248, "columns": 181760, "gsa": [3828, 127.6, 437], "lgsa": [176109, 110.08, 377], "norm": "infinity", "cost": 110.08, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 148892199456, "columns": 139264, "gsa": [3828, 125.85, 431], "lgsa": [139264, 109.5, 375], "norm": "infinity", "cost": 109.5, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 348178682048, "columns": 139008, "gsa": [3828, 115.92, 397], "lgsa": [139008, 101.03, 346], "norm": "infinity", "cost": 101.03, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1280, "bound": 458129844800, "columns": 139264, "gsa": [3828, 113.0, 387], "lgsa": [139264, 98.4, 337], "norm": "infinity", "cost": 98.4, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 5570858913984, "columns": 1056512, "gsa": [3190, 90.52, 310], "lgsa": [1056512, 72.42, 248], "norm": "infinity", "cost": 72.42, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 67855574742624, "columns": 20480, "gsa": [3190, 71.83, 246], "lgsa": [19751, 67.45, 231], "norm": "infinity", "cost": 67.45, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 95338298563200, "columns": 33536, "gsa": [3190, 69.79, 239], "lgsa": [33536, 64.24, 220], "norm": "infinity", "cost": 64.24, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 95338298563200, "columns": 60160, "gsa": [3190, 69.79, 239], "lgsa": [60160, 62.78, 215], "norm": "infinity", "cost": 62.78, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 122577812438400, "columns": 10752, "gsa": [3190, 68.33, 234], "lgsa": [10752, 65.41, 224], "norm": "infinity", "cost": 65.41, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 122577812438400, "columns": 14080, "gsa": [3190, 68.33, 234], "lgsa": [13716, 64.82, 222], "norm": "infinity", "cost": 64.82, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 3196102961359616, "columns": 10240, "gsa": [2658, 52.27, 179], "lgsa": [10240, 49.35, 169], "norm": "infinity", "cost": 49.35, "meets": []}
+{"q": 4611686018427387733, "rows": 1280, "bound": 4067767405366784, "columns": 10752, "gsa": [2658, 51.1, 175], "lgsa": [9525, 48.47, 166], "norm": "infinity", "cost": 48.47, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 35791394000, "columns": 4194304, "gsa": [4592, 185.13, 634], "lgsa": [4194304, 141.04, 483], "norm": "infinity", "cost": 141.04, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 110837865600, "columns": 4194304, "gsa": [4592, 165.56, 567], "lgsa": [4194304, 127.31, 436], "norm": "infinity", "cost": 127.31, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 110837865600, "columns": 16777216, "gsa": [4592, 165.56, 567], "lgsa": [16777216, 120.3, 412], "norm": "infinity", "cost": 120.3, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 122713351200, "columns": 4194304, "gsa": [4592, 164.1, 562], "lgsa": [4194304, 126.14, 432], "norm": "infinity", "cost": 126.14, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 148892199456, "columns": 266496, "gsa": [4592, 161.18, 552], "lgsa": [266496, 138.41, 474], "norm": "infinity", "cost": 138.41, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 476455038592, "columns": 1057024, "gsa": [4592, 144.83, 496], "lgsa": [1057024, 117.97, 404], "norm": "infinity", "cost": 117.97, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 572662306000, "columns": 4075776, "gsa": [4592, 142.5, 488], "lgsa": [4075776, 110.08, 377], "norm": "infinity", "cost": 110.08, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 595568798240, "columns": 520448, "gsa": [4592, 141.91, 486], "lgsa": [520448, 118.84, 407], "norm": "infinity", "cost": 118.84, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 595568798240, "columns": 2044160, "gsa": [4592, 141.91, 486], "lgsa": [2044160, 112.71, 386], "norm": "infinity", "cost": 112.71, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 785365448320, "columns": 4194304, "gsa": [4592, 138.7, 475], "lgsa": [4194304, 106.87, 366], "norm": "infinity", "cost": 106.87, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 785365448320, "columns": 11019520, "gsa": [4592, 138.7, 475], "lgsa": [11019520, 103.08, 353], "norm": "infinity", "cost": 103.08, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 785365448320, "columns": 16777216, "gsa": [4592, 138.7, 475], "lgsa": [16777216, 101.32, 347], "norm": "infinity", "cost": 101.32, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 981706810400, "columns": 2762496, "gsa": [4592, 136.07, 466], "lgsa": [2762496, 106.58, 365], "norm": "infinity", "cost": 106.58, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 981706810400, "columns": 4194304, "gsa": [4592, 136.07, 466], "lgsa": [4194304, 104.83, 359], "norm": "infinity", "cost": 104.83, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 1020975082816, "columns": 354048, "gsa": [4592, 135.49, 464], "lgsa": [354048, 115.05, 394], "norm": "infinity", "cost": 115.05, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 1020975082816, "columns": 698112, "gsa": [4592, 135.49, 464], "lgsa": [698112, 112.13, 384], "norm": "infinity", "cost": 112.13, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 1060243355232, "columns": 182016, "gsa": [4592, 135.2, 463], "lgsa": [176063, 117.68, 403], "norm": "infinity", "cost": 117.68, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2473901162352, "columns": 11008, "gsa": [4592, 125.85, 431], "lgsa": [11008, 120.89, 414], "norm": "infinity", "cost": 120.89, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2473901162352, "columns": 139520, "gsa": [4592, 125.85, 431], "lgsa": [139520, 110.38, 378], "norm": "infinity", "cost": 110.38, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2473901162352, "columns": 266496, "gsa": [4592, 125.85, 431], "lgsa": [253531, 107.75, 369], "norm": "infinity", "cost": 107.75, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2695576893824, "columns": 859136, "gsa": [4592, 124.98, 428], "lgsa": [859136, 102.2, 350], "norm": "infinity", "cost": 102.2, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2695576893824, "columns": 1711104, "gsa": [4592, 124.98, 428], "lgsa": [1711104, 99.57, 341], "norm": "infinity", "cost": 99.57, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2837449361920, "columns": 859136, "gsa": [4592, 124.68, 427], "lgsa": [859136, 101.91, 349], "norm": "infinity", "cost": 101.91, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 2837449361920, "columns": 4194304, "gsa": [4592, 124.68, 427], "lgsa": [4194304, 95.78, 328], "norm": "infinity", "cost": 95.78, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 3546811702400, "columns": 20736, "gsa": [3827, 122.35, 419], "lgsa": [20736, 114.46, 392], "norm": "infinity", "cost": 114.46, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 3546811702400, "columns": 60672, "gsa": [3827, 122.35, 419], "lgsa": [60672, 110.08, 377], "norm": "infinity", "cost": 110.08, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 3688684170496, "columns": 220672, "gsa": [3827, 121.76, 417], "lgsa": [211275, 104.83, 359], "norm": "infinity", "cost": 104.83, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 3688684170496, "columns": 433408, "gsa": [3827, 121.76, 417], "lgsa": [433408, 102.2, 350], "norm": "infinity", "cost": 102.2, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 3830556638592, "columns": 220672, "gsa": [3827, 121.18, 415], "lgsa": [211275, 104.54, 358], "norm": "infinity", "cost": 104.54, "meets": [100]}
+{"q": 4611686018427387733, "rows": 1536, "bound": 6282923587200, "columns": 1385728, "gsa": [3827, 115.92, 397], "lgsa": [1385728, 93.44, 320], "norm": "infinity", "cost": 93.44, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 6597069766560, "columns": 1385728, "gsa": [3827, 115.34, 395], "lgsa": [1308164, 93.15, 319], "norm": "infinity", "cost": 93.15, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 50263388698240, "columns": 262144, "gsa": [3827, 96.36, 330], "lgsa": [253531, 83.51, 286], "norm": "infinity", "cost": 83.51, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 50263388698240, "columns": 1385728, "gsa": [3827, 96.36, 330], "lgsa": [1308164, 78.55, 269], "norm": "infinity", "cost": 78.55, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 67855574742624, "columns": 20480, "gsa": [3827, 94.02, 322], "lgsa": [19746, 89.06, 305], "norm": "infinity", "cost": 89.06, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 90798379584000, "columns": 433152, "gsa": [3827, 91.69, 314], "lgsa": [433152, 77.96, 267], "norm": "infinity", "cost": 77.96, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 90798379584000, "columns": 859136, "gsa": [3827, 91.69, 314], "lgsa": [859136, 76.21, 261], "norm": "infinity", "cost": 76.21, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 90798379584000, "columns": 1711104, "gsa": [3827, 91.69, 314], "lgsa": [1711104, 74.17, 254], "norm": "infinity", "cost": 74.17, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 90798379584000, "columns": 3415040, "gsa": [3827, 91.69, 314], "lgsa": [3255132, 72.42, 248], "norm": "infinity", "cost": 72.42, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 95338298563200, "columns": 33536, "gsa": [3827, 91.4, 313], "lgsa": [33536, 84.97, 291], "norm": "infinity", "cost": 84.97, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 95338298563200, "columns": 60160, "gsa": [3827, 91.4, 313], "lgsa": [60160, 83.22, 285], "norm": "infinity", "cost": 83.22, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 95338298563200, "columns": 113408, "gsa": [3827, 91.4, 313], "lgsa": [113408, 81.47, 279], "norm": "infinity", "cost": 81.47, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 95338298563200, "columns": 220160, "gsa": [3827, 91.4, 313], "lgsa": [211275, 79.72, 273], "norm": "infinity", "cost": 79.72, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 95338298563200, "columns": 433152, "gsa": [3827, 91.4, 313], "lgsa": [433152, 77.67, 266], "norm": "infinity", "cost": 77.67, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 99878217542400, "columns": 13568, "gsa": [3827, 91.1, 312], "lgsa": [13568, 87.31, 299], "norm": "infinity", "cost": 87.31, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 118037893459200, "columns": 220672, "gsa": [3827, 89.64, 307], "lgsa": [211275, 78.26, 268], "norm": "infinity", "cost": 78.26, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 122577812438400, "columns": 11008, "gsa": [3827, 89.35, 306], "lgsa": [11008, 86.43, 296], "norm": "infinity", "cost": 86.43, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 122577812438400, "columns": 14080, "gsa": [3827, 89.35, 306], "lgsa": [13712, 85.85, 294], "norm": "infinity", "cost": 85.85, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 122577812438400, "columns": 60672, "gsa": [3827, 89.35, 306], "lgsa": [60672, 81.47, 279], "norm": "infinity", "cost": 81.47, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 122577812438400, "columns": 220416, "gsa": [3827, 89.35, 306], "lgsa": [211275, 77.96, 267], "norm": "infinity", "cost": 77.96, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 126663739519680, "columns": 70784, "gsa": [3827, 89.35, 306], "lgsa": [70755, 80.88, 277], "norm": "infinity", "cost": 80.88, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 131354989131520, "columns": 21632, "gsa": [3827, 89.06, 305], "lgsa": [21632, 84.1, 288], "norm": "infinity", "cost": 84.1, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 3196102961359616, "columns": 10496, "gsa": [3189, 69.2, 237], "lgsa": [10496, 66.28, 227], "norm": "infinity", "cost": 66.28, "meets": []}
+{"q": 4611686018427387733, "rows": 1536, "bound": 4067767405366784, "columns": 11008, "gsa": [3189, 68.04, 233], "lgsa": [11008, 65.12, 223], "norm": "infinity", "cost": 65.12, "meets": []}
+{"q": 4611686018427387733, "rows": 2048, "bound": 6157265115456, "columns": 4194304, "gsa": [5101, 171.7, 588], "lgsa": [4194304, 136.07, 466], "norm": "infinity", "cost": 136.07, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 2048, "bound": 6157265115456, "columns": 4207616, "gsa": [5101, 171.7, 588], "lgsa": [4207616, 136.07, 466], "norm": "infinity", "cost": 136.07, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 2048, "bound": 6450468216192, "columns": 4194304, "gsa": [5101, 170.82, 585], "lgsa": [4194304, 135.49, 464], "norm": "infinity", "cost": 135.49, "meets": [100, 128]}
+{"q": 4611686018427387733, "rows": 2048, "bound": 6450468216192, "columns": 4207616, "gsa": [5101, 170.82, 585], "lgsa": [4207616, 135.49, 464], "norm": "infinity", "cost": 135.49, "meets": [100, 128]}

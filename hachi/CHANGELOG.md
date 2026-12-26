@@ -3,28 +3,73 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-26
 
-Choices, commitments, proofs and statements are those of 0.2.0, byte for byte. It needs
-kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.3 and kafes-simd 0.2.
+A level now admits a Module-SIS instance only if an instance that the Lattice Estimator costed
+covers it, under both of the estimator's models of a reduced basis, each the least over column
+counts up to the matrix's own. Of the 91 parameter sets of `docs/parameters.md` ("The parameter
+sets"), 24 keep their choices, tables, sizes and knowledge errors, 3 keep their choices with other
+schedules, 64 change their choices, and none loses them. It needs kafes-greyhound 0.2.2 (its feature
+`parallel`), kafes-math 0.1.4 and kafes-simd 0.2.2.
 
 ### Security
 
-- The levels of 0.2.0 rate Module-SIS with the Lattice Estimator's default model of a reduced
-  basis (GSA). Under its LGSA model, at the matrices' real widths, the binding of **A** in some
-  choices for polynomials in 20 variables costs less than the level, down to 72 bits at 100 bits
-  and 96 bits at 128 bits (`docs/security.md`). A minor release will derive the levels under the
-  LGSA with each matrix's width.
+- **Fixed: the shape of the reduced basis.** The levels of 0.2.0 rated Module-SIS with a table of
+  the Lattice Estimator under its default model of a reduced basis (GSA), which held at any
+  width. Under its LGSA model, at the matrices' real widths, the binding of **A** in seven
+  instances of 0.2.0's benchmarked choices costs less than the level, down to 72 bits at 100 bits
+  and 96 bits at 128 bits (`docs/security.md`). A level now admits an instance only if a costed
+  instance of the same modulus, with at most its rows, at least its bound and at least its
+  columns, costs at least 2<sup>λ</sup> under both models, each the least over a grid of the
+  column counts that the attack uses (`docs/parameters.md`, "Module-SIS: the costed instances").
+  The seven instances are refused, and every choice of `docs/parameters.md` has every instance
+  covered, with a least margin of 0.16 bits over all the sets and 0.77 bits over the benchmarked
+  ones. On finer grids the 36 instances within 3 bits of their levels keep them, and one least
+  falls by 0.29 bits, which leaves the 128-bit set with masks at 2<sup>48</sup> − 59, *K* = 8 and
+  20 variables a least margin of 1.36 bits, not 1.65 (`tools/sis_grid_check.py`).
+- The costed instances are those of the rules' choices for the parameter sets of
+  `docs/parameters.md`, and those that rule out the candidates ranked above them
+  (`tools/sis_costed.jsonl`, 925 instances, at the estimator's commit 6876cd0). For five sets the
+  loop that chose them was stopped before it settled them: their choices are covered, but a
+  better-ranked candidate relies on instances of 8 to 130 million columns that were not costed.
+  For other inputs the rules find choices only where costed instances cover a whole schedule.
 
 ### Added
 
 - The feature `parallel`, on by default: Rayon's threads (and the Greyhound tail's, with
   `greyhound`). Without it everything runs on the calling thread, with the same results.
+- `tools/sis_grid_check.py`, which costs the instances within 3 bits of their levels again on
+  finer grids of column counts, and its run, `tools/sis_grid_check.jsonl` (`docs/parameters.md`).
 
 ### Changed
 
 - On one thread the loops run on the calling thread, without Rayon's jobs (kafes-math's
   `par::loops`).
+- **Breaking.** `Security::sis_secure` takes the columns of ℤ<sub>*q*</sub> after the bound, and
+  decides by the costed instances: true only if a costed instance that meets the level has the
+  same modulus, at most the rows, at least the bound and at least the columns. Every other
+  instance is refused, but the bound 0, and there is no table or model at run time.
+  `security::check_iteration`, `security::check_commitment` and the split rule pass each matrix's
+  own columns: for **A** the ring elements that a chunk commits times *d* (with masks, also the
+  ν + *n*<sub>A</sub> columns of **A**′ = [**A**′<sub>1</sub> | **I**], which a weak opening binds
+  with **A**), for **B** 2<sup>*r*</sup>*n*<sub>A</sub>δ*d* and for **D** 2<sup>*r*</sup>δ*d* (with
+  masks δ(2<sup>*r*</sup> + 1 + *n*<sub>A</sub>)*d*).
+- **Breaking.** The rules (`HachiChoices::derive`, `HachiChoices::derive_hiding` and
+  `GreyhoundTail::derive`) keep their search, and find the choices of `docs/parameters.md`, which
+  change for 64 of the 91 sets. For an input whose schedules no costed instances cover they fail
+  with an error that points to `docs/parameters.md`, as do the checks that refuse an instance.
+  Six of the twelve benchmarked openings (`docs/performance.md`) change their choices: their
+  proofs grow by at most 1.8%, three commitments double with the ring degree, and proving
+  2<sup>20</sup> coefficients at 100 bits with 2<sup>32</sup> − 99 and *K* = 4 without the tail
+  takes 1.64 times as long, the others 0.97 to 1.07 times. The rules take 0.51 to 0.98 times as
+  long.
+- The split rule (`params::best_layout`) checks Module-SIS of **B** and **D** at their widths as
+  well as of **A**, the conditions of an iteration on the split: their widths grow with the number
+  of chunks, so a split that passed on **A** alone could fail its iteration, or the commitment of
+  a final witness of that layout, and end the schedules of choices that a narrower split keeps.
+- The rules try the heights of **B** and **D** from the least that the level admits at one column
+  to the least that it admits at 2<sup>22</sup> columns, since their widths come with the
+  schedule, and a height too low for a schedule's widths fails its checks.
 - The sumcheck's rounds over the pairs of a row run several pairs at a time
   (`kafes_math::lanes`): with AVX-512 IFMA where the processor has it and *q* admits it, else in
   doubles for *q* < 2<sup>50</sup>, compiled for AVX-512, or AVX2 with FMA, when the processor has
@@ -33,6 +78,14 @@ kafes-greyhound 0.2.2 (its feature `parallel`), kafes-math 0.1.3 and kafes-simd 
   point (`table_eval`) sums a row in a `LazySum`: the same field elements, fewer reductions.
 - The parameter rules make each candidate's rings from plans shared per modulus and degree
   (kafes-math), so they take less time.
+
+### Removed
+
+- The Module-SIS table of 0.2.0: `src/security/sis_table.rs`, `tools/sis_bounds.py`, which
+  computed it, and `tools/sis_table.jsonl`, its run. The costed instances replace it:
+  `tools/lgsa_actual.py` and `tools/sis_euclidean.py` cost them, `tools/sis_costed.py` writes
+  `tools/sis_costed.jsonl` and `src/security/sis_costed.rs` from the costs, and the ignored unit
+  test `security::oracle` is the loop that chose them (`docs/testing.md`).
 
 ### Fixed
 

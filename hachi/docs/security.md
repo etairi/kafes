@@ -20,10 +20,12 @@ The paper states no single theorem for the whole scheme: its Section 4.4 compose
 
 What this crate adds to that, and where it stops:
 
-- **Security levels.** Choices with a level of 128 or 100 bits keep every schedule to it: every
-  Module-SIS instance costs at least 2<sup>λ</sup> under the core-SVP model, as the Lattice
-  Estimator computes it, and the knowledge error of a whole opening, the sum over its rounds, is at
-  most 2<sup>−λ</sup>. `HachiChoices::derive` picks the choices with the smallest proof at a level.
+- **Security levels.** Choices with a level of 128 or 100 bits keep every schedule to it: a
+  costed instance covers every Module-SIS instance, at a cost of at least 2<sup>λ</sup> under the
+  core-SVP model as the Lattice Estimator computes it under both of its models of a reduced
+  basis, and the knowledge error of a whole opening, the sum over its rounds, is at most
+  2<sup>−λ</sup>. `HachiChoices::derive` picks the choices with the smallest proof at a level, and
+  finds choices for the parameter sets of `docs/parameters.md`, whose instances are costed.
   [docs/parameters.md](https://github.com/etairi/kafes/blob/main/hachi/docs/parameters.md) states
   every condition, its source and the parameter sets.
 - **The commitment the verifier recomputes.** The final step sends a witness in the clear, and the
@@ -72,9 +74,9 @@ It does not guarantee:
 
 1. **Module-SIS** in the infinity norm (the paper's Definition 1) over *R*<sub>*q*</sub> =
    ℤ<sub>*q*</sub>\[*X*\]/(*X*<sup>*d*</sup> + 1), for the matrices **A**, **B** and **D** of every
-   iteration, at the bounds of `docs/parameters.md`. They are expanded from the choices' 32-byte
-   seed through SHAKE128 (`docs/encodings.md`), which is uniform in the random oracle model, and no
-   party holds a trapdoor for them. `HachiChoices::derive` takes the seed 0. A seed chosen by a
+   iteration, at the bounds and widths of `docs/parameters.md`. They are expanded from the
+   choices' 32-byte seed through SHAKE128 (`docs/encodings.md`), which is uniform in the random
+   oracle model, and no party holds a trapdoor for them. `HachiChoices::derive` takes the seed 0. A seed chosen by a
    party that wants to cheat gives it no trapdoor in the random oracle model, but a deployment may
    prefer a seed derived from a public string.
 2. **The random oracle model** for SHAKE128: the transcript's challenges and the matrices.
@@ -107,48 +109,82 @@ It does not guarantee:
 | with masks: Module-LWE of the masks, core-SVP | at least 2<sup>128</sup> | at least 2<sup>100</sup> |
 | with masks: their statistical errors (`Hiding::lambda`) | at most 2<sup>−128</sup> | at most 2<sup>−100</sup> |
 
-The Module-SIS bounds come from a table of the Lattice Estimator, at the smallest modulus of each
-bit length and with the number of columns that minimises the attack's cost
-(`tools/sis_bounds.py`), and the Module-LWE dimensions from another, at the largest modulus of
-each bit length (`tools/mlwe_bounds.py`). Core-SVP counts one call to a sieve in dimension β and leaves out its
+A Module-SIS instance is admitted only if an instance that the Lattice Estimator costed covers it:
+the same modulus, at most its rows, at least its bound and at least its columns, at a cost that
+meets the level under both the GSA and the LGSA, each the least over a grid of the column counts
+that the attack uses (`docs/parameters.md`, "Module-SIS: the costed instances"). The Module-LWE
+dimensions come from a table of the estimator, at the largest modulus of each bit length
+(`tools/mlwe_bounds.py`). Core-SVP counts one call to a sieve in dimension β and leaves out its
 polynomial factors and memory: these are estimates, not proofs. With a quantum sieve the cost is
 2<sup>0.265β</sup>, about 116 and 91 bits at the two levels. The knowledge error is exact, in
-integers, for the schedule of each opening. `docs/parameters.md` gives the conditions, the
-tables and the derived parameter sets.
+integers, for the schedule of each opening. `docs/parameters.md` gives the conditions, the tables
+and the derived parameter sets.
 
 Against these levels, the paper's parameters (Section 5.1: *q* = 2<sup>32</sup> − 99, *K* = 4,
 *d* = 1024, *b* = 16, ω = 16, heights 1) are a 100-bit set: the ring switching alone loses
 2<sup>−117</sup> in 𝔽<sub>*q*<sup>4</sup></sub>, which has 2<sup>128</sup> elements.
 
-## Known issue: the shape of the reduced basis
+## The shape of the reduced basis (fixed in 0.3.0)
 
-The Module-SIS table behind the levels (`tools/sis_bounds.py`) costs the lattice attack with the
-Lattice Estimator's default model of a reduced basis, the geometric series assumption (GSA), and
-takes the least cost over at most 8*N* columns for *N* rows. Under the GSA a wider attack costs
-more, so the table holds for a matrix of any width. The same estimator (commit 6876cd0) has a
-second model, the LGSA (`red_shape_model="lgsa"`), for the L-shaped profile of reduced q-ary bases,
-under which a wider attack can cost less, since the unit vectors at the end of the basis stay
-short. Costed with it (ADPS16 classical, `SIS.lattice.cost_zeta` with no ignored columns, the
-least over the number of columns up to the matrix's own width, the real modulus), the binding of
-**A** in some of the choices of the benchmarks falls below the level:
+The levels of version 0.2.0 read a table of Module-SIS bounds that the Lattice Estimator computed
+with its default model of a reduced basis, the geometric series assumption (GSA), over at most 8*N*
+columns for *N* rows. Under the GSA a wider attack costs more, so the table held for a matrix of any
+width. The same estimator (commit 6876cd0) has a second model, the LGSA (`red_shape_model="lgsa"`),
+for the L-shaped profile of reduced q-ary bases, under which a wider attack can cost less, since the
+unit vectors at the end of the basis stay short. Costed with it (ADPS16 classical,
+`SIS.lattice.cost_zeta` with no ignored columns, the least over a grid of column counts up to the
+matrix's own width, the real modulus), the binding of **A** in seven instances of 0.2.0's
+benchmarked choices fell below the level:
 
 | choices (`docs/performance.md`) | **A**: rows, bound, columns | GSA | LGSA | level |
 |---|---|---|---|---|
-| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 20 variables, first iteration | 768, 1,572,768, 524,288 | 104.5 | 72.1 | 100 |
-| the same, second iteration | 768, 1,572,768, 262,144 | 104.5 | 75.9 | 100 |
-| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 16 variables, with the tail | 768, 480,480, 262,144 | 127.3 | 92.0 | 100 |
-| 128 bits, 2<sup>32</sup> − 99, *K* = 8, 20 variables, with the tail | 1,024, 3,595,008, 720,896 | 134.9 | 96.1 | 128 |
-| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, first iteration | 768, 8,668,096, 786,432 | 138.7 | 100.5 | 128 |
-| the same, second iteration | 768, 8,668,096, 262,144 | 138.7 | 107.2 | 128 |
-| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, with the tail | 768, 4,643,552, 1,048,576 | 152.1 | 107.5 | 128 |
+| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 20 variables, first iteration | 768, 1,572,768, 524,288 | 104.54 | 72.12 | 100 |
+| the same, second iteration | 768, 1,572,768, 262,144 | 104.54 | 75.92 | 100 |
+| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 16 variables, with the tail | 768, 480,480, 262,144 | 127.31 | 91.98 | 100 |
+| 128 bits, 2<sup>32</sup> − 99, *K* = 8, 20 variables, with the tail | 1,024, 3,595,008, 720,896 | 134.90 | 96.07 | 128 |
+| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, first iteration | 768, 8,668,096, 786,432 | 138.70 | 100.45 | 128 |
+| the same, second iteration | 768, 8,668,096, 262,144 | 138.70 | 107.16 | 128 |
+| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, with the tail | 768, 4,643,552, 1,048,576 | 152.13 | 107.46 | 128 |
 
-The costs are log<sub>2</sub> of the core-SVP cost. Every **B** and **D** of these choices stays
-above its level under the LGSA at its own width, and so does every other **A** of the twelve
-choices, one of them barely (128 bits, 2<sup>48</sup> − 59, *K* = 4, 16 variables: 128.8). Both
-models are heuristics about reduced bases, and the LGSA, which follows the profile that wide q-ary
-lattices have, is the more conservative one here. Choices for other sizes may fall below their
-level too. The next minor release derives the levels under the LGSA with each matrix's width, and
-until then the 128 and 100-bit levels of large polynomials are not established.
+The costs are log<sub>2</sub> of the core-SVP cost, from this version's costing
+(`tools/sis_costed.jsonl`), which gives the values that 0.2.0's note listed. Version 0.3.0 decides
+Module-SIS by costed instances only, each under both models at its own width, and refuses these
+seven. The rules then take other choices for those five openings, with taller matrices **A**, whose
+instances are covered at these costs (the dearest costed instance that covers each):
+
+| choices (`docs/performance.md`) | 0.3.0: *d*, *b*, ω, *n*<sub>A</sub> | **A**: rows, bound, columns | covered at | level |
+|---|---|---|---|---|
+| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 20 variables, first iteration | 256, 16, 18, 5 | 1,280, 5,033,088, 262,144 | 129.36 | 100 |
+| the same, second iteration | | 1,280, 5,033,088, 262,144 | 129.36 | 100 |
+| 100 bits, 2<sup>32</sup> − 99, *K* = 4, 16 variables, with the tail | 256, 4, 17, 4 | 1,024, 371,280, 262,144 | 138.41 | 100 |
+| 128 bits, 2<sup>32</sup> − 99, *K* = 8, 20 variables, with the tail | 256, 8, 24, 5 | 1,280, 3,595,008, 720,896 | 128.77 | 128 |
+| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, first iteration | 256, 16, 24, 4 | 1,024, 6,710,784, 393,216 | 160.02 | 128 |
+| the same, second iteration | | 1,024, 6,710,784, 262,144 | 165.56 | 128 |
+| 128 bits, 2<sup>48</sup> − 59, *K* = 4, 20 variables, with the tail | 256, 8, 24, 4 | 1,024, 3,595,008, 524,288 | 160.02 | 128 |
+
+Every other instance of these schedules is covered too (`docs/parameters.md` gives each set's
+least margin). The proofs grow by at most 1.8% (85,824 to 87,360 B), and the three commitments
+whose ring degree doubles double too (520 to 1,032 B and 776 to 1,544 B): `docs/performance.md`
+compares the times.
+
+Both models are heuristics about reduced bases. The LGSA follows the profile that wide q-ary
+lattices have and is the more conservative of the two for wide matrices, and the GSA for narrow
+ones, so a level asks both.
+
+**What is not covered.** The costed instances cover the choices of the parameter sets of
+`docs/parameters.md`. For another size, modulus or level the rules find choices only where costed
+instances cover every instance of a schedule, and fail otherwise, with an error that points to
+`docs/parameters.md`: such inputs need their instances costed first (the commands are there). A cost
+is the least over a grid of column counts (ratio 1.2), not over every count, and under the GSA over
+at most 16*N* columns. Finer grids for the 36 instances within 3 bits of their levels
+(`tools/sis_grid_check.py`) lower one least by 0.29 bits, and every instance keeps its levels. Where
+the estimator finds both costs infinite, for 17 instances of the final commitments' **A** at bounds
+of 4 to 32, the cost of Euclidean SIS at the bound times *m*<sup>1/2</sup> for *m* columns stands
+in, 762.70 to 1,631.99 bits: a lower estimate in the estimator's own model, not a proof. The 208
+instances for which the estimator gave no cost count as failing, and the 10 whose Euclidean cost is
+infinite too are refused, which can only rule choices out. Five of the 91 sets were not settled when
+the loop that chose the instances stopped (`docs/parameters.md`): their choices are covered, but
+they may not be the smallest proofs that more costed instances would allow.
 
 ## Deviations from the paper that bear on security
 

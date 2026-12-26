@@ -398,7 +398,7 @@ fn mask_widths(
 
 /// The bound $\beta$, the digits $\tau$, the mask parameter $\mathfrak s$ and $\mu$ of an iteration
 /// on `layout` ([`IterParams`]).
-fn witness_size(
+pub(crate) fn witness_size(
     choices: &HachiChoices,
     delta: usize,
     layout: &Layout,
@@ -516,7 +516,8 @@ fn iteration(choices: &HachiChoices, q: u64, k: usize, layout: Layout) -> Result
 /// The split $r + m = $ `vars` that minimises the next witness of an iteration on this witness
 /// (ties: the smaller $r$), with `extra` rows per chunk after the message ([`Layout::extra`]).
 /// With a level ([`HachiChoices::security`]) only the splits whose fold keeps to it count: the
-/// fold's knowledge error and Module-SIS of $\mathbf A$ ([`crate::security`]).
+/// fold's knowledge error and Module-SIS of $\mathbf A$, $\mathbf B$ and $\mathbf D$ at the
+/// split's widths ([`crate::security`]).
 ///
 /// # Errors
 /// [`Error::Parameter`] if no split is admissible.
@@ -552,7 +553,7 @@ pub fn best_layout(
         if masked && !digits_fit(choices.b, tau, q) {
             continue;
         }
-        if !security::split_keeps_level(choices, q, &layout, tau, ball.as_ref()) {
+        if !security::split_keeps_level(choices, q, &layout, tau, delta, ball.as_ref()) {
             continue;
         }
         if best.is_none_or(|(size, _)| mu < size) {
@@ -562,7 +563,7 @@ pub fn best_layout(
     best.map(|(_, l)| l).ok_or_else(|| match choices.security {
         Some(level) => Error::Parameter(format!(
             "no split of a witness of 2^{vars} ring elements keeps to {} bits (the fold's \
-             knowledge error or Module-SIS of A)",
+             knowledge error or Module-SIS of A, B or D)",
             level.lambda()
         )),
         None => Error::Parameter("no admissible split of the witness".into()),

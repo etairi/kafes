@@ -28,7 +28,7 @@ with masks), with Module-SIS and the masks' Module-LWE costed by the Lattice Est
 
 ```toml
 [dependencies]
-kafes-hachi = "0.2"
+kafes-hachi = "0.3"
 ```
 
 ## Usage
@@ -87,20 +87,24 @@ The crate documentation states each deviation where it is made:
 
 ## Security
 
-**Security note.** The levels of this version rate Module-SIS in the infinity norm with the Lattice
-Estimator's default model of a reduced basis (GSA), over at most 8 times as many columns as rows.
-Under the estimator's LGSA model, whose cost falls as a matrix gets wider, the binding of **A** in
-some of the rules' choices costs less than their level at the matrices' real widths: down to 72
-bits at the 100-bit level and 96 bits at the 128-bit level for polynomials in 20 variables
-([docs/security.md](https://github.com/etairi/kafes/blob/main/hachi/docs/security.md#known-issue-the-shape-of-the-reduced-basis)
-lists them). Until the next minor release, which derives the levels under LGSA with the matrices'
-widths, treat the 128 and 100-bit levels of large polynomials as unverified.
+**Module-SIS by costed instances.** A level admits a Module-SIS instance only if an instance
+that the Lattice Estimator costed covers it: the same modulus, at most its rows, at least its bound
+and at least its columns, at a cost of at least 2<sup>λ</sup> under both of the estimator's models
+of a reduced basis (the GSA and the LGSA), each the least over the column counts that an attack
+uses, up to the instance's own. Version 0.2.0 rated it with a table under the GSA alone, under
+which some of its choices for 20 variables were below their level under the LGSA, down to 72 bits
+at 100 bits
+([docs/security.md](https://github.com/etairi/kafes/blob/main/hachi/docs/security.md#the-shape-of-the-reduced-basis-fixed-in-030)).
+The costed instances cover the choices of the parameter sets of
+[docs/parameters.md](https://github.com/etairi/kafes/blob/main/hachi/docs/parameters.md): for
+other sizes, moduli or levels the rules find choices only where costed instances cover a whole
+schedule, and otherwise fail with an error that points there.
 
 Three rules pick the choices with the smallest proof at a level of 128 bits
 (`Security::bits128()`) or 100 bits (`Security::bits100()`): `HachiChoices::derive` without a
 tail, `GreyhoundTail::derive` with Greyhound as the tail (the choices and the tail together), and
 `HachiChoices::derive_hiding` with masks. Choices with a level keep every schedule to it. The
-tail makes the proofs 5 to 27 times smaller:
+tail makes the proofs 4.6 to 30 times smaller:
 
 ```rust,no_run
 use kafes_hachi::greyhound_tail::GreyhoundTail;
@@ -116,12 +120,12 @@ let pcs = HachiPcs::<8>::new(q, choices)?.with_tail(Arc::new(tail), TailMode::Si
 ```
 
 Without a tail the iterations stop shrinking the witness at a table of about 2<sup>20</sup> to
-2<sup>22</sup> digits, sent in the clear: proofs of 0.34 to 2.8 MB for 2<sup>16</sup> to
-2<sup>24</sup> coefficients. With the tail they are 66 to 136 KB: 80 to 136 KB at 128 bits, of which
-82 to 108 KB with *q* = 2<sup>32</sup> − 99 and *K* = 8, and 66 to 126 KB at 100 bits.
+2<sup>22</sup> digits, sent in the clear: proofs of 0.34 to 4.3 MB for 2<sup>16</sup> to
+2<sup>24</sup> coefficients. With the tail they are 67 to 161 KB: 80 to 161 KB at 128 bits, of which
+82 to 108 KB with *q* = 2<sup>32</sup> − 99 and *K* = 8, and 67 to 126 KB at 100 bits.
 
 A level asks Module-SIS of every matrix at a cost of at least 2<sup>λ</sup> under the core-SVP
-model, read from a table that the Lattice Estimator computes, and a knowledge error of at most
+model, by the costed instances, and a knowledge error of at most
 2<sup>−λ</sup> for a whole opening, the sum over its rounds. The ring switching alone loses about
 2*d*/*q*<sup>*K*</sup> per iteration, so 128 bits need more than 2<sup>139</sup> elements in
 𝔽<sub>*q*<sup>*K*</sup></sub>: *K* = 8 at a 32-bit modulus, or *K* = 4 from 35 bits. Against
@@ -130,7 +134,7 @@ these levels, the paper's parameters (*q* ≈ 2<sup>32</sup>, *K* = 4) are a 100
 2<sup>λ</sup>, from another table of the Lattice Estimator, and statistical errors of at most
 2<sup>−λ</sup>, and counts the retries of the masked fold in the knowledge error. Masks widen the
 first iteration's fold, so they need a larger modulus: from 48 bits `derive_hiding` finds choices
-at both levels, with proofs of 83 to 287 KB with the tail, and at 2<sup>32</sup> − 99 only at 100
+at both levels, with proofs of 83 to 217 KB with the tail, and at 2<sup>32</sup> − 99 only at 100
 bits for small polynomials.
 [docs/parameters.md](https://github.com/etairi/kafes/blob/main/hachi/docs/parameters.md) states the
 conditions, their sources and the parameter sets.
@@ -142,34 +146,34 @@ nothing beyond its value is not proved here. The crate makes no claim of constan
 
 ## Performance
 
-On one thread, for 2<sup>20</sup> coefficients over 𝔽<sub>*q*<sup>*K*</sup></sub>, with the choices
-and the Greyhound tail of `GreyhoundTail::derive`, on an AMD EPYC Genoa (AVX-512 with IFMA) and an
-EPYC Milan (AVX2):
+On one thread of an AMD EPYC Milan (AVX2), for 2<sup>20</sup> coefficients over
+𝔽<sub>*q*<sup>*K*</sup></sub>, with the choices and the Greyhound tail of `GreyhoundTail::derive`,
+version 0.3.0's (the faster of two runs):
 
-| level | *q*, *K* | machine | rule | commit | prove | verify | proof |
-|---|---|---|---|---|---|---|---|
-| 128 | 2<sup>32</sup> − 99, 8 | Genoa | 2.27 s | 516 ms | 6.32 s | 667 ms | 87,560 B |
-| 128 | 2<sup>48</sup> − 59, 4 | Genoa | 2.05 s | 852 ms | 2.89 s | 591 ms | 85,824 B |
-| 100 | 2<sup>32</sup> − 99, 4 | Genoa | 1.76 s | 258 ms | 1.40 s | 291 ms | 72,472 B |
-| 128 | 2<sup>32</sup> − 99, 8 | Milan | 3.46 s | 870 ms | 10.28 s | 1.52 s | 87,560 B |
-| 128 | 2<sup>48</sup> − 59, 4 | Milan | 3.17 s | 1.49 s | 5.82 s | 1.38 s | 85,824 B |
-| 100 | 2<sup>32</sup> − 99, 4 | Milan | 2.73 s | 453 ms | 2.84 s | 726 ms | 72,472 B |
+| level | *q*, *K* | rule | commit | prove | verify | proof |
+|---|---|---|---|---|---|---|
+| 128 | 2<sup>32</sup> − 99, 8 | 3.08 s | 969 ms | 10.26 s | 1.57 s | 87,560 B |
+| 128 | 2<sup>48</sup> − 59, 4 | 2.74 s | 1.11 s | 5.70 s | 1.38 s | 87,360 B |
+| 100 | 2<sup>32</sup> − 99, 4 | 2.29 s | 465 ms | 2.93 s | 740 ms | 72,472 B |
 
 The rule runs once per size and modulus, the tail's matrices included, and in parallel over its
 candidates with more threads. The sumcheck runs several pairs at a time with the processor's
 widest vector instructions (AVX-512 IFMA, AVX2, NEON), chosen at run time, and an opening without
 the tail takes 1.2 to 2.8 times less time than in version 0.2.0 on one thread of the same
-processor. With the tail, proving 2<sup>20</sup> coefficients is faster than without it, and
-verifying slower.
+processor, at the same choices. With the tail, proving 2<sup>20</sup> coefficients is faster than
+without it, and verifying slower.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/hachi/docs/performance.md) gives
-every measurement and its method.
+every measurement and its method, other processors among them for the choices that 0.3.0 keeps,
+and 0.3.0's choices against 0.2.0's.
 
 ## Testing
 
 The tests check honest openings of every kind with and without iterations, masks and tails,
 their rejection when a value, a point, a context or a word of the proof changes, the encodings
 and their sizes, the schedules, and the kernels of the sumchecks against direct computations.
-The levels are tested on their Module-SIS and Module-LWE tables (order, monotonicity, lookups),
+The levels are tested on their costed Module-SIS instances (the list against its JSON lines,
+the reductions that a costed instance covers and nothing more, every check reading the instances
+of its matrices) and their Module-LWE table (order, monotonicity, lookups),
 on the paper's parameters, and by openings with the choices of the three rules at 128 and 100
 bits, with and without the Greyhound tail and with masks. Property tests check that encodings round-trip and decode only from themselves,
 edge tests the moduli, sizes and choices at both ends of what the scheme takes, and fuzz targets

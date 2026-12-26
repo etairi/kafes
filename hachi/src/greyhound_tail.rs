@@ -260,9 +260,8 @@ impl<const K: usize> GreyhoundTail<K> {
                 Err(e) => last_error = Some(e),
             }
         }
-        let (_, choices, found) = best.ok_or_else(|| {
-            last_error.unwrap_or_else(|| HachiChoices::unreachable::<K>(security))
-        })?;
+        let (_, choices, found) =
+            best.ok_or_else(|| HachiChoices::unreachable::<K>(security, last_error))?;
         let tail = Self::new(
             q,
             &[found.table],
@@ -463,9 +462,14 @@ mod tests {
     const CONTEXT: [u8; 32] = [6u8; 32];
 
     fn exts(tag: &str, len: usize) -> Vec<Ext<K>> {
+        exts_mod(Q, tag, len)
+    }
+
+    /// `len` uniform elements of $\mathbb F_{q^K}$ from the stream `tag`.
+    fn exts_mod(q: u64, tag: &str, len: usize) -> Vec<Ext<K>> {
         uniform_mod_q(
             &mut ShakePrg::new(&[5u8; 32], tag.as_bytes(), 0),
-            Q,
+            q,
             len * K,
         )
         .unwrap()
@@ -475,6 +479,11 @@ mod tests {
         .map(|c| Ext(*c))
         .collect()
     }
+
+    /// $2^{48} - 59$: the rules find choices at a level only for the parameter sets of
+    /// `docs/parameters.md`, whose Module-SIS instances are costed, and this is one of their
+    /// moduli.
+    const Q48: u64 = (1 << 48) - 59;
 
     /// The scheme without a tail: the toy choices with base 16.
     fn scheme() -> HachiPcs<K> {
@@ -518,14 +527,14 @@ mod tests {
     fn the_tail_for_an_opening_verifies_at_its_level() {
         let shape = crate::Shape::MultilinearExt(16);
         let level = crate::Security::bits100();
-        let choices = HachiChoices::derive::<K>(Q, shape, level).unwrap();
-        let tail = GreyhoundTail::<K>::for_opening(Q, &choices, shape, [1u8; 32]).unwrap();
-        let pcs = HachiPcs::<K>::new(Q, choices)
+        let choices = HachiChoices::derive::<K>(Q48, shape, level).unwrap();
+        let tail = GreyhoundTail::<K>::for_opening(Q48, &choices, shape, [1u8; 32]).unwrap();
+        let pcs = HachiPcs::<K>::new(Q48, choices)
             .unwrap()
             .with_tail(Arc::new(tail), TailMode::Single)
             .unwrap();
-        let coeffs = exts("coefficients", 1 << 16);
-        let point = exts("point", 16);
+        let coeffs = exts_mod(Q48, "coefficients", 1 << 16);
+        let point = exts_mod(Q48, "point", 16);
         let (com, state) = pcs.commit_multilinear_ext(&coeffs, &[2u8; 32]).unwrap();
         let (y, proof) = pcs
             .prove_multilinear_ext(&state, &point, &CONTEXT, &[3u8; 32])
@@ -581,17 +590,17 @@ mod tests {
         let shape = crate::Shape::MultilinearExt(16);
         let level = crate::Security::bits100();
         let scheme = |choices: HachiChoices, tail: GreyhoundTail<K>| {
-            HachiPcs::<K>::new(Q, choices)
+            HachiPcs::<K>::new(Q48, choices)
                 .unwrap()
                 .with_tail(Arc::new(tail), TailMode::Single)
                 .unwrap()
         };
-        let plain = HachiChoices::derive::<K>(Q, shape, level).unwrap();
-        let plain_tail = GreyhoundTail::<K>::for_opening(Q, &plain, shape, [1u8; 32]).unwrap();
+        let plain = HachiChoices::derive::<K>(Q48, shape, level).unwrap();
+        let plain_tail = GreyhoundTail::<K>::for_opening(Q48, &plain, shape, [1u8; 32]).unwrap();
         let plain = scheme(plain, plain_tail)
             .multilinear_ext_proof_words(16)
             .unwrap();
-        let (choices, tail) = GreyhoundTail::<K>::derive(Q, shape, level, [1u8; 32]).unwrap();
+        let (choices, tail) = GreyhoundTail::<K>::derive(Q48, shape, level, [1u8; 32]).unwrap();
         assert_eq!(choices.security, Some(level));
         let pcs = scheme(choices, tail);
         let words = pcs.multilinear_ext_proof_words(16).unwrap();
@@ -599,8 +608,8 @@ mod tests {
             words <= plain,
             "{words} words with the tail's rule, {plain} without"
         );
-        let coeffs = exts("coefficients", 1 << 16);
-        let point = exts("point", 16);
+        let coeffs = exts_mod(Q48, "coefficients", 1 << 16);
+        let point = exts_mod(Q48, "point", 16);
         let (com, state) = pcs.commit_multilinear_ext(&coeffs, &[2u8; 32]).unwrap();
         let (y, proof) = pcs
             .prove_multilinear_ext(&state, &point, &CONTEXT, &[3u8; 32])

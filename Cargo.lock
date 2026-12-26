@@ -625,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-hachi"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "kafes-greyhound",
@@ -636,6 +636,7 @@ dependencies = [
  "num-bigint",
  "proptest",
  "rand",
+ "serde_json",
  "sha2",
  "thiserror",
 ]

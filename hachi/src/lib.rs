@@ -53,11 +53,13 @@
 //!
 //! - **Security levels** ([`security`]): 128 bits ([`Security::bits128`], the default) and 100
 //!   bits ([`Security::bits100`]). Choices with a level ([`HachiChoices::security`]) keep every
-//!   schedule to it: Module-SIS of every matrix by the Lattice Estimator, a knowledge error of at
-//!   most $2^{-\lambda}$ for a whole opening, and with masks Module-LWE of their rank by the
-//!   Lattice Estimator and their statistical errors. The rules pick the choices with the smallest
+//!   schedule to it: Module-SIS of every matrix, covered by an instance that the Lattice
+//!   Estimator costed, a knowledge error of at most $2^{-\lambda}$ for a whole opening, and with
+//!   masks Module-LWE of their rank by the Lattice Estimator and their statistical errors. A
+//!   level admits only the costed Module-SIS instances, which cover the parameter sets of
+//!   `docs/parameters.md`. The rules pick the choices with the smallest
 //!   proof at a level: [`HachiChoices::derive`] without a tail, `greyhound_tail::GreyhoundTail::derive`
-//!   with the Greyhound tail (choices and tail together, proofs of 66 to 136 KB), and
+//!   with the Greyhound tail (choices and tail together, proofs of 67 to 161 KB), and
 //!   [`HachiChoices::derive_hiding`] with masks (`docs/parameters.md`).
 //!   `greyhound_tail::GreyhoundTail::for_opening` gives the Greyhound tail of the smallest proof for
 //!   given choices. [`HachiChoices::toy`] and [`HachiChoices::toy_hiding`] are test parameters with

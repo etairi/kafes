@@ -9,8 +9,8 @@ For each level lambda, base b and bit length k, this finds the least n, in steps
 8192, such that the Lattice Estimator's lattice attacks on LWE (primal uSVP, BDD and its two
 hybrids, the dual attack and its hybrid) cost at least 2^lambda:
 
-- the cost model is ADPS16 in its classical mode, core-SVP 2^(0.292 b), as for the Module-SIS
-  table (`sis_bounds.py`),
+- the cost model is ADPS16 in its classical mode, core-SVP 2^(0.292 b), as for the costed
+  Module-SIS instances (`lgsa_actual.py`),
 - the modulus is q = 2^k, above every modulus of k bits: for a given noise a larger modulus only
   makes the attacks cheaper, so an entry holds for every modulus of k bits,
 - the attacker has as many samples as it wants (m = oo): the commitments of all chunks share
