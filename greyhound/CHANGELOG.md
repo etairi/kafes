@@ -3,6 +3,15 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+### Fixed
+
+- On 32-bit targets the rule overflowed for long vectors: it multiplied the length by κ + 1, up to
+  33, in `usize`, a panic with overflow checks and ranks from a wrapped product without them. It
+  multiplies in `u64`, which leaves the parameters of 64-bit targets as they were. The tests build
+  and pass on 32-bit targets, and CI runs them on i686.
+
 ## [0.3.0] - 2026-12-26
 
 Version 0.3.0 takes LaBRADOR from jali-labrador in place of jali. Parameters, commitments and

@@ -3,6 +3,14 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [Unreleased]
+
+### Fixed
+
+- `Schedule::check` refused a level of 2<sup>ℓ</sup> entries with ℓ ≥ 63 (ℓ ≥ 31 where `usize` has
+  32 bits) as not filling one block of ring elements. It now says that they do not fit `isize`.
+  On 32-bit targets a test met this at ℓ = 40 and failed.
+
 ## [0.2.1] - 2026-12-26
 
 Commitments, proofs, their encodings and the verifier's verdicts are those of 0.2.0, byte for byte,

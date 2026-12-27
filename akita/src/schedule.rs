@@ -761,8 +761,9 @@ impl Schedule {
     /// $b^\star$ (or, for the root's $b$, at most $2^{32}$), a $b^\star$ outside $\lbrace 4, \dots,
     /// 64 \rbrace$, a zero rank or count, response digits outside $\[1, 32\]$, a certified
     /// response envelope or a terminal bound not below $q/2$, a response whose sums could leave
-    /// `i64`, a compressed image of more than 2048 residues, more than $2^{16}$ relation rows, or
-    /// a size that does not fit `usize` (module documentation).
+    /// `i64`, a compressed image of more than 2048 residues, more than $2^{16}$ relation rows, a
+    /// level of $2^\ell$ entries that do not fit `isize`, or a size that does not fit `usize`
+    /// (module documentation).
     pub fn check(&self) -> Result<()> {
         self.plan().map(|_| ())
     }
@@ -1103,7 +1104,10 @@ fn geometry(
         ));
     }
     let need = d_a.trailing_zeros() as usize + block.trailing_zeros() as usize;
-    if variables >= usize::BITS as usize - 1 || variables < need {
+    if variables >= usize::BITS as usize - 1 {
+        return Err(format!("2^{variables} entries do not fit isize"));
+    }
+    if variables < need {
         return Err(format!(
             "2^{variables} entries do not fill one block of {block} ring elements of degree {d_a}"
         ));
@@ -1403,8 +1407,9 @@ mod tests {
         assert!(s.plan().is_ok());
     }
 
-    /// Sizes that do not fit `usize`, too many rows and responses whose sums could leave `i64`
-    /// are refused before anything is allocated, and the terminal's bound is below $q/2$.
+    /// Sizes that do not fit `usize` or `isize`, too many rows and responses whose sums could
+    /// leave `i64` are refused before anything is allocated, and the terminal's bound is below
+    /// $q/2$.
     #[test]
     fn overflows_are_refused() {
         let mut s = two_levels();
@@ -1413,12 +1418,20 @@ mod tests {
         let mut s = three_levels(false);
         s.levels[1].n_b = 1 << 16;
         assert!(refused(&s, "more than 2^16 rows"));
-        // 2^33 blocks of challenges of l1 norm 16 on digits of 2^31: 2^68, beyond 2^63.
+        // 2^33 blocks of challenges of l1 norm 16 on digits of 2^31: 2^68, beyond 2^63. Where
+        // `usize` has 32 bits, the 2^40 entries do not fit `isize`, which is refused first.
         let mut s = two_levels();
         s.variables = 40;
         s.base = 1 << 32;
         s.levels[0].block = 1;
-        assert!(refused(&s, "could leave i64"));
+        let reason = if usize::BITS == 64 {
+            "could leave i64"
+        } else {
+            "do not fit isize"
+        };
+        assert!(refused(&s, reason));
+        s.variables = usize::BITS as usize - 1;
+        assert!(refused(&s, "do not fit isize"));
         let mut s = two_levels();
         s.terminal.bound = (P32 - 1) / 2;
         assert!(s.plan().is_ok());

@@ -423,7 +423,11 @@ impl Params {
         let set = &security.challenges;
         let mut chosen = None;
         for kappa in 1..=MAX_RANK {
-            let m = (((len * (kappa + 1)) as f64 / 2.0).sqrt().round() as usize).max(1);
+            // L (kappa + 1) in u64: a `usize` of 32 bits cannot hold it for long vectors.
+            let m = (((len as u64 * (kappa as u64 + 1)) as f64 / 2.0)
+                .sqrt()
+                .round() as usize)
+                .max(1);
             let n = len.div_ceil(m);
             if !security.challenges_suffice(n) {
                 continue;
@@ -498,7 +502,10 @@ impl Params {
         let b = (logq + f as u32 / 2) / f as u32;
         let mut chosen = None;
         for kappa in 1..=MAX_RANK {
-            let m = ((len * (kappa + 1)) as f64 / 2.0).sqrt().round() as usize;
+            // L (kappa + 1) in u64: a `usize` of 32 bits cannot hold it for long vectors.
+            let m = ((len as u64 * (kappa as u64 + 1)) as f64 / 2.0)
+                .sqrt()
+                .round() as usize;
             let m = m.max(1);
             let n = (len as f64 / m as f64).ceil() as usize;
             let varz = 2f64.powi(2 * b as i32) / 12.0 * n as f64 * set.norm_sq() as f64;

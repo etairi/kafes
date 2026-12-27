@@ -121,7 +121,8 @@ fn moduli_outside_the_range_are_refused() {
     ));
 }
 
-/// Lengths: 0 and 2^40 + 1 are refused, 2^40 is not (the rule may find no ranks there).
+/// Lengths: 0 and 2^40 + 1 are refused, 2^40 is not (the rule may find no ranks there). Where
+/// `usize` has 32 bits, the longest length is `usize::MAX`, within the range.
 #[test]
 fn lengths_at_the_ends_of_the_range() {
     for q in [Q32, Q_MAX] {
@@ -129,11 +130,14 @@ fn lengths_at_the_ends_of_the_range() {
             Params::derive(0, q, Security::bits128()),
             Err(Error::Parameter("the length must be in [1, 2^40]"))
         ));
-        assert!(matches!(
-            Params::derive((1 << 40) + 1, q, Security::bits128()),
-            Err(Error::Parameter("the length must be in [1, 2^40]"))
-        ));
-        if let Ok(p) = Params::derive(1 << 40, q, Security::bits128()) {
+        if let Ok(len) = usize::try_from((1u64 << 40) + 1) {
+            assert!(matches!(
+                Params::derive(len, q, Security::bits128()),
+                Err(Error::Parameter("the length must be in [1, 2^40]"))
+            ));
+        }
+        let longest = usize::try_from(1u64 << 40).unwrap_or(usize::MAX);
+        if let Ok(p) = Params::derive(longest, q, Security::bits128()) {
             p.validate().unwrap();
         }
     }

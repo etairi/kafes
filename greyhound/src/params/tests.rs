@@ -328,13 +328,14 @@ fn encoding_round_trips_and_rejects_garbage() {
 /// Long polynomials at large moduli: the predicted norm exceeds 2^64 from about 2^28.5 ring
 /// elements at q = 2^62 - 171 and 2^37.1 at 2^48 - 59, where 64-bit arithmetic overflowed (a
 /// panic with overflow checks, wrong ranks without). The rule must return parameters that hold
-/// for their predicted norm, or no parameters.
+/// for their predicted norm, or no parameters. Where `usize` has 32 bits, the lengths beyond it
+/// become `usize::MAX`, the longest there.
 #[test]
 fn long_polynomials_do_not_overflow() {
     let q48 = 281_474_976_710_597u64;
     let q62 = 4_611_686_018_427_387_733u64;
     for (q, len) in [
-        (q62, 368_994_413usize),
+        (q62, 368_994_413u64),
         (q62, 1 << 30),
         (q62, 1 << 35),
         (q62, 1 << 40),
@@ -342,6 +343,7 @@ fn long_polynomials_do_not_overflow() {
         (q48, 1 << 40),
         (Q32, 1 << 40),
     ] {
+        let len = usize::try_from(len).unwrap_or(usize::MAX);
         if let Ok(p) = Params::derive_first(len, q, Security::REFERENCE) {
             p.validate().unwrap();
             let norm_sq = predicted_norm_sq(
