@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-hachi"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "criterion",
  "kafes-greyhound",

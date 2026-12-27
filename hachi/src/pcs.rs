@@ -148,7 +148,8 @@ use crate::iteration::{
     table_eval,
 };
 use crate::params::{
-    HachiChoices, Layout, MAX_TABLE_VARS, Schedule, best_layout, max_digit, too_large,
+    HachiChoices, Layout, MAX_TABLE_LEN, MAX_TABLE_VARS, Schedule, best_layout, max_digit,
+    too_large,
 };
 use crate::partials::{self, RoundValues};
 use crate::security;
@@ -2741,7 +2742,7 @@ impl<const K: usize> HachiPcs<K> {
             }
             extra = extra
                 .checked_add(len.div_ceil(self.ctx.d_over_k()) + 1)
-                .filter(|rows| *rows <= 1 << MAX_TABLE_VARS)
+                .filter(|rows| (*rows as u64) <= MAX_TABLE_LEN)
                 .ok_or_else(too_large)?;
         }
         best_layout(

@@ -297,8 +297,12 @@ pub const MAX_NU: usize = 4096;
 /// The largest table an iteration makes: $2^{48}$ entries, far above what any schedule needs. A
 /// schedule search may try iterations whose witness grows (the first one does, by its $\delta$
 /// digits, and with heavy choices later ones may too), and the bound ends such a search with an
-/// error ([`Schedule::candidates`]) before any size outgrows a word.
+/// error ([`Schedule::candidates`]) before any size outgrows 64 bits.
 pub const MAX_TABLE_VARS: usize = 48;
+
+/// $2^{48}$ ([`MAX_TABLE_VARS`]) entries, a `u64`: a `usize` of 32 bits cannot hold it, so the
+/// checks compare sizes with it in `u64`.
+pub(crate) const MAX_TABLE_LEN: u64 = 1 << MAX_TABLE_VARS;
 
 /// The largest base $b$ that [`check`] accepts: the tables keep digits in an `i8`, and the
 /// balanced digits of base 256 are $[-128, 127]$.
@@ -416,7 +420,7 @@ pub(crate) fn witness_size(
     // The whole witness, its extra and masking rows included, keeps within the bound too.
     if chunks
         .checked_mul(chunk_len)
-        .is_none_or(|total| total > 1 << MAX_TABLE_VARS)
+        .is_none_or(|total| total as u64 > MAX_TABLE_LEN)
     {
         return Err(too_large());
     }

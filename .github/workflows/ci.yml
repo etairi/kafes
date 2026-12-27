@@ -161,9 +161,9 @@ jobs:
       - run: cargo test --locked -p kafes-hachi --no-default-features --features greyhound
       - run: cargo test --locked -p kafes-jindo --no-default-features
 
-  # 32-bit x86, where `usize` has 32 bits: the crates build for i686, kafes-hachi aside for now
-  # (two shifts of a `usize` by 48 bits in its parameter checks), and the tests of every other crate
-  # pass there. gcc-multilib compiles and links the C of criterion's `alloca` and the test binaries
+  # 32-bit x86, where `usize` has 32 bits: the crates build for i686, and the tests of every crate
+  # but kafes-hachi pass there (one of its tests checks layouts of up to 2^50 entries with a 64-bit
+  # `usize`). gcc-multilib compiles and links the C of criterion's `alloca` and the test binaries
   # for i686.
   i686:
     runs-on: ubuntu-latest
@@ -174,7 +174,7 @@ jobs:
           toolchain: stable
           targets: i686-unknown-linux-gnu
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-multilib
-      - run: cargo build --locked --target i686-unknown-linux-gnu --workspace --exclude kafes-hachi
+      - run: cargo build --locked --target i686-unknown-linux-gnu --workspace
       - run: cargo test --locked --target i686-unknown-linux-gnu --workspace --exclude kafes-hachi
 
   # The benchmarks (benches/ of each crate) build and link on x86-64 and arm64 Linux. Running them

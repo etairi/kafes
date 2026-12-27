@@ -3,6 +3,18 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.3.2] - 2026-12-28
+
+The choices, commitments and proofs are those of 0.3.1, byte for byte, and the API of 0.3.1 is
+unchanged.
+
+### Fixed
+
+- The crate builds for 32-bit targets. Two checks compared sizes with 2<sup>48</sup> entries
+  (`params::MAX_TABLE_VARS`) as a `usize`, which overflowed where `usize` has 32 bits, so a build
+  for `i686-unknown-linux-gnu` failed with "this arithmetic operation will overflow". They compare
+  in `u64`. CI now builds kafes-hachi for i686 too.
+
 ## [0.3.1] - 2026-12-27
 
 The choices, commitments and proofs are those of 0.3.0, byte for byte, with the Greyhound tail too.
