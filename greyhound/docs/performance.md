@@ -100,6 +100,86 @@ jali-labrador's LaBRADOR proof and its verification take 92% to 97% of the time 
 Greyhound front end, its reduction to LaBRADOR's relation and the statement in jali-labrador's form
 take the rest.
 
+## Against the C reference
+
+The authors' C implementation, [lattice-dogs/labrador](https://github.com/lattice-dogs/labrador) at
+commit 8b6626b, from whose front end this crate is ported, builds only for x86-64 with AVX-512 (its
+README) and takes AVX-512 VBMI and VAES besides: of the five machines it runs on the Sapphire Rapids
+and the Genoa. It runs on one thread. It was built with its Makefile's flags (gcc 12.2, `-O3
+-march=native -mtune=native -flto=auto`) and timed through the Greyhound Pack of its test
+(`test_pack` of `test_greyhound.c`: `polcom_commit`, `composite_prove_polcom` and
+`composite_verify_polcom`), with the length as an argument and wall-clock times, four times per
+degree, the first left out since it grows the reference's commitment key. kafes-greyhound ran
+`examples/greyhound.rs`, built for x86-64-v3 as above, three times per degree after its setup: at
+128 bits, at 100 bits, and with the reference's rule (`Params::derive_first` with
+`Security::REFERENCE`, the reference's parameters for the commitments with jali-labrador's levels
+at block size 439). The two ran on the same core (`taskset`, `RAYON_NUM_THREADS=1`), alternated, in
+two rounds, and the tables give the medians of the second. The polynomials have uniform
+coefficients modulo *q* = 2<sup>32</sup> − 99, the reference's default, and the point is *x* = 43.
+
+| Xeon Sapphire Rapids, 2<sup>32</sup> − 99 | the reference | kafes, the reference's rule | kafes, 100 bits | kafes, 128 bits |
+|---|---|---|---|---|
+| commit, 2<sup>20</sup> | 41.9 ms | 127 ms | 143 ms | 179 ms |
+| prove, 2<sup>20</sup> | 74.5 ms | 595 ms | 717 ms | 751 ms |
+| verify, 2<sup>20</sup> | 37.3 ms | 251 ms | 340 ms | 403 ms |
+| commit, 2<sup>22</sup> | rejected | 578 ms | 752 ms | 710 ms |
+| prove, 2<sup>22</sup> | rejected | 951 ms | 1.57 s | 1.67 s |
+| verify, 2<sup>22</sup> | rejected | 468 ms | 770 ms | 841 ms |
+| commit, 2<sup>24</sup> | 826 ms | 2.31 s | 2.59 s | 2.76 s |
+| prove, 2<sup>24</sup> | 562 ms | 2.09 s | 3.18 s | 3.49 s |
+| verify, 2<sup>24</sup> | 188 ms | 958 ms | 1.41 s | 1.59 s |
+| commit, 2<sup>25</sup> | 1.61 s | 4.55 s | 6.44 s | 8.00 s |
+| prove, 2<sup>25</sup> | 914 ms | 3.25 s | 3.95 s | 7.77 s |
+| verify, 2<sup>25</sup> | 269 ms | 1.35 s | 1.67 s | 3.10 s |
+| commit, 2<sup>26</sup> | 4.50 s | 15.4 s | 12.4 s | 14.4 s |
+| prove, 2<sup>26</sup> | 1.83 s | 7.41 s | 6.67 s | 11.6 s |
+| verify, 2<sup>26</sup> | 518 ms | 3.37 s | 2.41 s | 4.23 s |
+
+| EPYC Genoa, 2<sup>32</sup> − 99 | the reference | kafes, the reference's rule | kafes, 100 bits | kafes, 128 bits |
+|---|---|---|---|---|
+| commit, 2<sup>20</sup> | 39.3 ms | 96.0 ms | 109 ms | 135 ms |
+| prove, 2<sup>20</sup> | 86.1 ms | 530 ms | 623 ms | 641 ms |
+| verify, 2<sup>20</sup> | 58.6 ms | 229 ms | 308 ms | 356 ms |
+| commit, 2<sup>22</sup> | rejected | 435 ms | 571 ms | 524 ms |
+| prove, 2<sup>22</sup> | rejected | 800 ms | 1.31 s | 1.44 s |
+| verify, 2<sup>22</sup> | rejected | 415 ms | 696 ms | 719 ms |
+| commit, 2<sup>24</sup> | 786 ms | 1.75 s | 1.85 s | 2.07 s |
+| prove, 2<sup>24</sup> | 478 ms | 1.74 s | 2.64 s | 2.91 s |
+| verify, 2<sup>24</sup> | 247 ms | 857 ms | 1.27 s | 1.37 s |
+| commit, 2<sup>25</sup> | 1.67 s | 3.42 s | 4.67 s | 5.83 s |
+| prove, 2<sup>25</sup> | 720 ms | 2.70 s | 3.23 s | 6.30 s |
+| verify, 2<sup>25</sup> | 333 ms | 1.21 s | 1.46 s | 2.76 s |
+| commit, 2<sup>26</sup> | 5.00 s | 11.1 s | 9.10 s | 10.7 s |
+| prove, 2<sup>26</sup> | 1.41 s | 6.00 s | 5.19 s | 9.16 s |
+| verify, 2<sup>26</sup> | 616 ms | 2.78 s | 2.05 s | 3.55 s |
+
+At degree 2<sup>22</sup> the reference's verifier rejected the reference's own proof in every run
+("Outer commitments not secure", in `reduce_amortize`, for the same polynomial each time), and the
+driver stops there. The sizes of the proofs, the same on both machines:
+
+| proof | 2<sup>20</sup> | 2<sup>22</sup> | 2<sup>24</sup> | 2<sup>25</sup> | 2<sup>26</sup> |
+|---|---|---|---|---|---|
+| the reference | 46,766 B | rejected | 54,712 B | 51,835 B | 51,415 B |
+| kafes, the reference's rule | 63,056 B | 67,193 B | 71,550 B | 70,563 B | 81,214 B |
+| kafes, 100 bits | 56,378 B | 60,715 B | 61,715 B | 63,284 B | 65,990 B |
+| kafes, 128 bits | 64,849 B | 67,890 B | 70,315 B | 71,040 B | 73,230 B |
+
+kafes-greyhound took 1.8 to 5.0 times as long as the reference to commit, 3.6 to 10.1 times as long
+to prove and 3.3 to 11.5 times as long to verify, and its proofs are 13% to 58% larger. With the
+reference's rule, so with the reference's parameters for the commitments, it took 2.1 to 3.4, 3.6
+to 8.0 and 3.5 to 6.7 times as long. Most of a proof is jali-labrador's LaBRADOR: at degree
+2<sup>20</sup> its proof alone took 489 to 631 ms, against 74.5 and 86.1 ms for the reference's
+whole proof, and its verification 214 to 355 ms, against 37.3 and 58.6 ms.
+
+Built with `-C target-cpu=native` in place of x86-64-v3, in runs of the same kind without the
+reference, kafes-greyhound committed in 0.87 to 1.00 times the time on these two machines, but
+proved in 1.15 to 1.48 times and verified in 1.31 to 1.79 times (on the Sapphire Rapids LLVM's
+tuning for the processor keeps vector code at 256 bits, as the repository's `.cargo/config.toml`
+notes). Built for 2<sup>48</sup> − 59 (`-DLOGQ=48`), the reference's verifier rejected its own
+proofs at degrees 2<sup>20</sup> and 2<sup>24</sup> ("Aggregated dot-product constraint doesn't
+hold"), so that modulus is left out. On the EPYC Milan and the two Neoverse machines the reference
+does not run.
+
 ## Against jali 0.4.1
 
 Version 0.2.2 took LaBRADOR from jali 0.4.1, whose kernels were for AVX-512 only. The second runs on

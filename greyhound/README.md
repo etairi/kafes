@@ -109,6 +109,10 @@ vector instructions at run time, so a build for baseline x86-64 commits as fast 
 x86-64-v3 and proves 6% slower. Against version 0.2.2, whose LaBRADOR came from jali 0.4.1 with
 kernels for AVX-512 only, proving takes 0.48 to 0.55 of its time on the EPYC Milan, 0.32 to 0.43 on
 a Neoverse V2 and N1 (NEON) and 0.88 to 0.98 on a Xeon Sapphire Rapids and the EPYC Genoa.
+Against the authors' C implementation, which runs only on processors with AVX-512, kafes-greyhound
+took 1.8 to 5.0 times as long to commit, 3.6 to 10.1 times as long to prove and 3.3 to 11.5 times
+as long to verify, on one core of the Sapphire Rapids and the Genoa at degrees 2<sup>20</sup> to
+2<sup>26</sup>, most of it in jali-labrador's LaBRADOR.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/performance.md)
 gives every measurement, its method and these comparisons.
 

@@ -3,6 +3,49 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.3.2] - 2026-12-28
+
+Parameters, commitments and proofs are those of 0.3.1, byte for byte, for every claim that 0.3.1
+could prove on a 64-bit target, and the API of 0.3.1 is unchanged. The tail now refuses, when it
+makes its parameters, the claims that it could never prove, and on 32-bit targets it chooses the
+parameters of 64-bit ones.
+
+### Added
+
+- `docs/performance.md` compares the crate with the authors' C implementation
+  (lattice-dogs/labrador at 8b6626b) on the two machines of the five where it runs, a Xeon Sapphire
+  Rapids and an EPYC Genoa (it needs AVX-512). On one core kafes-greyhound took 1.8 to 5.0 times
+  as long to commit, 3.6 to 10.1 times as long to prove and 3.3 to 11.5 times as long to verify, at
+  degrees 2<sup>20</sup> to 2<sup>26</sup> and *q* = 2<sup>32</sup> − 99, most of it in
+  jali-labrador's LaBRADOR. The reference's verifier rejected its own proof at degree
+  2<sup>22</sup>, and built for 2<sup>48</sup> − 59 its proofs at both degrees tried.
+
+### Fixed
+
+- The tail gave parameters that no proof could use. `TailParams::new`, `with_degree` and `sizes`
+  took tables of up to 2<sup>40</sup> digits without checking that the witnesses of the claims fit
+  one statement of jali-labrador, at most 2<sup>24</sup> coefficients
+  (`jali_labrador::MAX_WITNESS_COEFFICIENTS`). They exceed it from 2<sup>32</sup> digits for one
+  table (2<sup>33</sup> in some cases, `docs/parameters.md`), and for smaller tables together,
+  such as two of 2<sup>30</sup> digits. Such parameters were made, `new` with matrices of hundreds
+  of megabytes and more, and every proof and verification failed with `Error::Labrador`. The three
+  now return `Error::Parameter`, "the witness exceeds jali's statements", as `Params::derive` does
+  for polynomials beyond it.
+- On 32-bit targets the tail's rule overflowed. It formed the sizes of its candidates in `usize`:
+  the cost 2*m* + (κ + *K*) *f*<sub>u</sub> *n* of candidates far from the best one passes
+  2<sup>32</sup> from tables of 2<sup>31</sup> digits at the moduli of 53.3 and 61.1 bits with
+  digit bounds 1 and 8, the product (κ + *K*) *n* from 2<sup>32</sup> digits, and the powers
+  2<sup>μ</sup> and 2<sup>*v* − 6 − μ</sup> from 2<sup>38</sup>. With overflow checks the rule
+  panicked. Without them it refused tables of 2<sup>32</sup> digits and more that 64-bit targets
+  take, and for some tables of 2<sup>38</sup> and 2<sup>40</sup> digits it returned the shapes of
+  tables of 2<sup>6</sup> and 2<sup>8</sup> digits. It counts in `u64`, so it chooses the shapes
+  of 64-bit targets, and it refuses tables of 2<sup>32</sup> digits or more, which a 32-bit
+  `usize` does not count. The sums of the claims' columns and witnesses are checked too.
+- Tests: the shapes of tables of 2<sup>31</sup> digits, pinned from x86-64, where version 0.3.1
+  panicked on i686 with overflow checks, the refusals of witnesses beyond jali's statements, for
+  one table and for several together, and on 32-bit targets the refusal of 2<sup>32</sup> to
+  2<sup>40</sup> digits. CI runs them on i686.
+
 ## [0.3.1] - 2026-12-27
 
 Parameters, commitments and proofs are those of 0.3.0, byte for byte, but for the long vectors of

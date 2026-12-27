@@ -614,3 +614,70 @@ fn sizes_are_those_of_the_parameters() {
     assert!(TailParams::sizes(Q53, &[5], 8, 100, 4).is_err());
     assert!(TailParams::sizes(Q53, &[12], 8, 100, 9).is_err());
 }
+
+/// Tables of 2^31 digits, where candidates far from the best one have more than 2^32 ring
+/// elements: the rule counts them in u64 and takes the shapes found on x86-64 on every target
+/// (where `usize` has 32 bits, version 0.3.1 panicked here with overflow checks).
+#[test]
+fn large_tables_have_the_shapes_of_64_bit_targets() {
+    for (q, vars, bound, lambda, degree, (mbits, fu, bu, kappa, kappa1)) in [
+        (Q53, 31, 8, 128, 4, (16, 9, 6, 13, 5)),
+        (2402958527344632421, 31, 1, 128, 8, (16, 12, 5, 10, 4)),
+        ((1 << 32) - 99, 30, 8, 100, 4, (15, 5, 6, 18, 7)),
+    ] {
+        let plan = Plan::new(q, &[vars], bound, lambda, degree).unwrap();
+        let s = plan.shapes[0];
+        assert_eq!(
+            (s.mbits, s.m, s.n, s.fu, s.bu, s.kappa, s.kappa1),
+            (
+                mbits,
+                1 << mbits,
+                1 << (vars - 6 - mbits),
+                fu,
+                bu,
+                kappa,
+                kappa1
+            ),
+            "q {q}, 2^{vars} digits"
+        );
+    }
+}
+
+/// One statement of jali's holds at most 2^24 coefficients: the witnesses of claims beyond it
+/// are refused, for one table and for several together, where version 0.3.1 gave parameters
+/// that no proof could use.
+#[test]
+fn witnesses_beyond_jali_statements_are_refused() {
+    let sizes = |vars: &[usize]| TailParams::sizes(Q53, vars, 8, 128, 4);
+    let beyond = |vars: &[usize]| {
+        matches!(
+            sizes(vars),
+            Err(Error::Parameter("the witness exceeds jali's statements"))
+        )
+    };
+    // 2^31 digits: 209,408 ring elements of witness, within 2^18.
+    assert!(sizes(&[31]).is_ok());
+    assert!(sizes(&[30]).is_ok());
+    // Two tables of 2^30 digits: 2 * 148,480 ring elements together.
+    assert!(beyond(&[30, 30]));
+    assert!(beyond(&[28, 28, 28, 28]));
+    // 2^32 digits: beyond jali on 64-bit targets, and beyond usize on 32-bit ones.
+    assert!(matches!(sizes(&[32]), Err(Error::Parameter(_))));
+    #[cfg(target_pointer_width = "64")]
+    assert!(beyond(&[32]));
+    assert!(matches!(sizes(&[40]), Err(Error::Parameter(_))));
+}
+
+/// Where `usize` has 32 bits, tables of 2^32 digits or more are refused before the rule.
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn tables_beyond_a_32_bit_usize_are_refused() {
+    for vars in 32..=40 {
+        assert!(matches!(
+            TailParams::sizes(Q53, &[vars], 8, 100, 4),
+            Err(Error::Parameter(
+                "tables of 2^32 digits or more on a target with a 32-bit usize"
+            ))
+        ));
+    }
+}

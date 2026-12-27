@@ -66,6 +66,13 @@
 //! them. Parameters of degree 8 absorb it after the seed, and those of a degree up to 4 are the
 //! parameters of [`TailParams::new`], byte for byte.
 //!
+//! **Sizes.** A table has $2^6$ to $2^{40}$ digits. One statement of jali's holds the witnesses
+//! of all claims, at most $2^{24}$ coefficients (`jali_labrador::MAX_WITNESS_COEFFICIENTS`), and
+//! [`TailParams::new`] refuses claims whose witnesses exceed it with [`Error::Parameter`]: one
+//! table fits up to $2^{31}$ or $2^{32}$ digits, several claims fewer (`docs/parameters.md`).
+//! Where `usize` has 32 bits it also refuses tables of $2^{32}$ digits or more, and its rule
+//! counts in `u64`, so that such a target chooses the shapes of a 64-bit one.
+//!
 //! **Security** (not knowledge soundness, which is out of scope here): the level of $\lambda$
 //! bits of [`Security::bits`], that is Greyhound's rule of [`crate::params`] with jali's slack
 //! $\sqrt{337/30}$ and $\delta = \delta_0(b)$ for the BKZ block size $b = \lceil \lambda / 0.292
@@ -303,13 +310,14 @@ fn eq_table<const K: usize>(field: &Fqk<K>, a: &[Ext<K>]) -> Vec<Ext<K>> {
 /// The predicted squared norm of one claim's witness for the inner rank $\kappa$: the rule of
 /// [`crate::params`] with $f = 1$ and digits of second moment at most $\mathrm{bound}^2$ (any
 /// table, not only uniform ones), for challenges of squared norm `challenge_norm_sq` and claims
-/// over $\mathbb F_{q^K}$ for $K$ = `degree`.
+/// over $\mathbb F_{q^K}$ for $K$ = `degree`. The sizes $m$ and $n$ are those of a candidate of
+/// [`shape_for`], in `u64`.
 #[allow(clippy::too_many_arguments)]
 fn claim_norm_sq(
     logq: u32,
     bound: u64,
-    m: usize,
-    n: usize,
+    m: u64,
+    n: u64,
     fu: usize,
     bu: u32,
     kappa: usize,
@@ -321,13 +329,13 @@ fn claim_norm_sq(
     let e2bu = 2f64.powi(2 * bu as i32);
     let top = 2f64.powi(2 * (logq as i32 - ((fu - 1) * bu as usize) as i32));
     let z = (e2bu / 12.0 + varz / e2bu) * m as f64;
-    let digits = (e2bu * (fu - 1) as f64 + top) / 12.0 * ((kappa + degree) * n) as f64;
+    let digits = (e2bu * (fu - 1) as f64 + top) / 12.0 * ((kappa + degree) as u64 * n) as f64;
     N as f64 * (z + digits)
 }
 
 /// The base and digits of $z$, $t_i$ and $w_{i,k}$ for $n$ columns and challenges of squared
 /// norm `challenge_norm_sq`.
-fn bases(logq: u32, bound: u64, n: usize, challenge_norm_sq: u64) -> (u32, usize) {
+fn bases(logq: u32, bound: u64, n: u64, challenge_norm_sq: u64) -> (u32, usize) {
     let var_d = (bound * bound) as f64;
     let varz = var_d * n as f64 * challenge_norm_sq as f64;
     let bu = ((0.25 * (12.0 * varz).log2()).round() as u32).clamp(1, 61);
@@ -341,6 +349,11 @@ fn bases(logq: u32, bound: u64, n: usize, challenge_norm_sq: u64) -> (u32, usize
 /// The shape of a claim on $2^v$ digits whose ranks hold for the joint squared norm `joint`
 /// (its own predicted norm when `joint` is smaller): the $\mu$ of the fewest witness ring
 /// elements $2m + (\kappa + K) f_u n$ for $K$ = `degree`, each with its least ranks.
+///
+/// The candidates are counted in `u64`: far from the best one, $(\kappa + K) f_u n$ exceeds a
+/// `usize` of 32 bits for large tables, and in `u64` a 32-bit target chooses the shape of a
+/// 64-bit one. [`Plan::new`] refuses tables of $2^{32}$ digits or more there, so $m$ and $n$
+/// of every candidate fit a `usize`.
 fn shape_for(
     q: u64,
     vars: usize,
@@ -351,9 +364,9 @@ fn shape_for(
 ) -> Result<(ClaimShape, f64)> {
     let logq = bit_length(q);
     let total = vars - 6;
-    let mut best: Option<(usize, ClaimShape, f64)> = None;
+    let mut best: Option<(u64, ClaimShape, f64)> = None;
     for mbits in 0..=total {
-        let (m, n) = (1usize << mbits, 1usize << (total - mbits));
+        let (m, n) = (1u64 << mbits, 1u64 << (total - mbits));
         let (bu, fu) = bases(logq, bound, n, security.challenges.norm_sq());
         let mut chosen = None;
         for kappa in 1..=64 {
@@ -387,12 +400,12 @@ fn shape_for(
         else {
             continue;
         };
-        let cost = 2 * m + (kappa + degree) * fu * n;
+        let cost = 2 * m + (kappa + degree) as u64 * fu as u64 * n;
         let shape = ClaimShape {
             vars,
             mbits,
-            m,
-            n,
+            m: m as usize,
+            n: n as usize,
             fu,
             bu,
             kappa,
@@ -435,6 +448,12 @@ impl Plan {
         if vars.is_empty() || vars.iter().any(|v| !(6..=40).contains(v)) {
             return Err(Error::Parameter("tables of 2^6 to 2^40 digits"));
         }
+        // A usize counts the digits of a table, so a 32-bit target takes fewer than 2^32.
+        if vars.iter().any(|v| *v >= usize::BITS as usize) {
+            return Err(Error::Parameter(
+                "tables of 2^32 digits or more on a target with a 32-bit usize",
+            ));
+        }
         if !(1..=1 << 20).contains(&bound) {
             return Err(Error::Parameter("the digit bound must be in [1, 2^20]"));
         }
@@ -458,10 +477,36 @@ impl Plan {
             joint = results.iter().map(|(_, own)| own).sum();
             shapes = results.into_iter().map(|(s, _)| s).collect();
         }
-        if !security.challenges_suffice(shapes.iter().map(|s| s.n).sum()) {
+        let columns = shapes
+            .iter()
+            .try_fold(0usize, |sum, s| sum.checked_add(s.n));
+        if columns.is_none_or(|c| !security.challenges_suffice(c)) {
             return Err(Error::Parameter(
                 "too many columns for the challenges at this level",
             ));
+        }
+        // One statement of jali's holds the witnesses of all claims, at most
+        // MAX_WITNESS_COEFFICIENTS coefficients for claims over F_{q^K} for every K up to the
+        // degree, in u64 before the lengths in usize.
+        let limit = jali_labrador::MAX_WITNESS_COEFFICIENTS;
+        let elements = shapes
+            .iter()
+            .map(|s| 2 * s.m as u64 + (s.kappa + degree) as u64 * s.fu as u64 * s.n as u64)
+            .fold(0u64, u64::saturating_add);
+        if elements > (limit / N) as u64 {
+            return Err(Error::Parameter("the witness exceeds jali's statements"));
+        }
+        for k in [1, 2, 4, 8].into_iter().filter(|k| *k <= degree) {
+            let lengths: Vec<usize> = shapes.iter().flat_map(|s| s.lengths(k)).collect();
+            let layout = Layout::choose(&lengths);
+            if layout
+                .r
+                .checked_mul(layout.n)
+                .and_then(|x| x.checked_mul(N))
+                .is_none_or(|x| x > limit)
+            {
+                return Err(Error::Parameter("the witness exceeds jali's statements"));
+            }
         }
         // jali's planner predicts its proof from the statement's shape and bound alone.
         let lengths: Vec<usize> = shapes.iter().flat_map(|s| s.lengths(degree)).collect();
@@ -492,7 +537,8 @@ impl TailParams {
     /// at $\lambda$ bits (module documentation), and the matrices from `seed`.
     ///
     /// # Errors
-    /// [`Error::Parameter`] for an invalid input or no ranks, and arithmetic errors.
+    /// [`Error::Parameter`] for an invalid input, no ranks, or claims beyond the sizes of the
+    /// module documentation (Sizes), and arithmetic errors.
     pub fn new(q: u64, vars: &[usize], bound: u64, lambda: u32, seed: [u8; 32]) -> Result<Self> {
         Self::with_degree(q, vars, bound, lambda, seed, PARAM_K)
     }
