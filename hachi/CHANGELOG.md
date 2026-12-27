@@ -3,36 +3,30 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
-
-### Fixed
-
-- On 32-bit targets the layouts of 2<sup>32</sup> to 2<sup>48</sup> ring elements computed
-  2<sup>*r*</sup> and 2<sup>*m*</sup> as `usize` shifts. With overflow checks they panicked, and
-  without them they wrapped and gave wrong layouts, schedules and word counts, for example at the
-  insecure test choices a split with 2<sup>32</sup> message elements counted as one and a proof of
-  17 words for 34 variables over the field, and the verifiers checked statements of those sizes
-  against them. These sizes are now refused with `Error::Parameter`, as those beyond
-  2<sup>48</sup> are, and so are the statements of the verifiers. 64-bit targets are unchanged.
-- On 32-bit targets a schedule failed when the word count of one candidate, such as the message in
-  the clear, overflowed a `usize`, at the test choices for 2<sup>30</sup> and 2<sup>31</sup> ring
-  elements. The choice now skips such a candidate, which cannot have the fewest words, so it takes
-  the schedule of a 64-bit target whenever that schedule's word count fits a `usize`.
-- The tests build and pass on 32-bit targets, where the test of sizes up to 2<sup>50</sup>
-  elements, which needs a 64-bit `usize`, gives way to one of the refusals there. CI runs them on
-  i686.
-
 ## [0.3.2] - 2026-12-28
 
 The choices, commitments and proofs are those of 0.3.1, byte for byte, and the API of 0.3.1 is
-unchanged.
+unchanged. On 32-bit targets it needs kafes-math 0.1.5, the first version that builds there.
 
 ### Fixed
 
 - The crate builds for 32-bit targets. Two checks compared sizes with 2<sup>48</sup> entries
   (`params::MAX_TABLE_VARS`) as a `usize`, which overflowed where `usize` has 32 bits, so a build
   for `i686-unknown-linux-gnu` failed with "this arithmetic operation will overflow". They compare
-  in `u64`. CI now builds kafes-hachi for i686 too.
+  in `u64`.
+- On 32-bit targets the layouts, schedules and word counts of 2<sup>32</sup> to 2<sup>48</sup>
+  ring elements are refused with `Error::Parameter`, as those beyond 2<sup>48</sup> are, and the
+  verifiers refuse statements of those sizes. The powers 2<sup>*r*</sup> and 2<sup>*m*</sup> are
+  computed in checked arithmetic: as `usize` shifts they overflow there, which panics with
+  overflow checks and gives wrong layouts and word counts without them. 64-bit targets are
+  unchanged.
+- On 32-bit targets a schedule skips a candidate whose word count overflows a `usize`, such as the
+  message in the clear at the test choices for 2<sup>30</sup> and 2<sup>31</sup> ring elements,
+  which cannot have the fewest words. It takes the schedule of a 64-bit target whenever that
+  schedule's word count fits a `usize`.
+- The tests build and pass on 32-bit targets, where the test of sizes up to 2<sup>50</sup>
+  elements, which needs a 64-bit `usize`, gives way to one of the refusals there. CI builds and
+  tests kafes-hachi for i686.
 
 ## [0.3.1] - 2026-12-27
 

@@ -3,7 +3,11 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-27
+
+Parameters, commitments and proofs are those of 0.3.0, byte for byte, but for the long vectors of
+32-bit targets below, and the API of 0.3.0 is unchanged. On 32-bit targets it needs kafes-math
+0.1.5, the first version that builds there.
 
 ### Fixed
 
