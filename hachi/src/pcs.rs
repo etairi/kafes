@@ -663,7 +663,11 @@ impl<const K: usize> HachiPcs<K> {
             {
                 continue;
             }
-            let words = self.proof_words(&schedule, reduction)?;
+            // A candidate whose word count overflows a `usize` (where it has 32 bits, the message
+            // of a long schedule in the clear) has more words than any other: skip it.
+            let Ok(words) = self.proof_words(&schedule, reduction) else {
+                continue;
+            };
             if best.as_ref().is_none_or(|(least, _)| words < *least) {
                 best = Some((words, schedule));
             }

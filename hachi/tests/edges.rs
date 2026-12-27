@@ -454,7 +454,10 @@ fn ring_degrees_at_both_ends() {
 /// choices have layouts up to 17 variables and refuse 18 and more with a parameter error, as no
 /// split has masks whose digits stay within $q/2$. The verifier refuses the proof of a smaller
 /// object for statements of 24 variables and of $2^{12}$ elements, before it forms their weights.
+/// These sizes need a 64-bit `usize`: `many_variables_and_long_vectors_on_32_bits` covers the
+/// targets where it has 32 bits.
 #[test]
+#[cfg(target_pointer_width = "64")]
 fn many_variables_and_long_vectors() {
     let pcs = HachiPcs::<K>::new(Q, HachiChoices::toy(16)).unwrap();
     let hiding = HachiPcs::<K>::new(Q, HachiChoices::toy_hiding(16)).unwrap();
@@ -570,6 +573,91 @@ fn many_variables_and_long_vectors() {
             .verify_inner_product(&o.com, 1 << 12, &weights, &o.value, &o.proof, &CONTEXT)
             .is_err()
     );
+}
+
+/// Where `usize` has 32 bits, the sizes of `many_variables_and_long_vectors` from $2^{32}$ ring
+/// elements on do not fit it, and each is refused with a parameter error, never with a panic or a
+/// wrapped size: the layouts, schedules and word counts of every number of variables from 12 to
+/// 130 (also masked and with one fixed iteration), those of vectors of $2^s$ and $2^s + 1$
+/// elements for every $s$ and of `usize::MAX`, and the statements that the verifiers take. Below
+/// $2^{32}$ ring elements the layouts, schedules and word counts exist, and at the largest,
+/// $2^{31}$ (33 variables over the field, 35 over $\mathbb Z_q$), they are those of a 64-bit
+/// target.
+#[test]
+#[cfg(target_pointer_width = "32")]
+fn many_variables_and_long_vectors_on_32_bits() {
+    /// The value, or `None` for a parameter error: any other error fails the test, as a panic does.
+    fn value<T>(what: &str, res: Result<T, Error>) -> Option<T> {
+        match res {
+            Ok(v) => Some(v),
+            Err(Error::Parameter(_)) => None,
+            Err(e) => panic!("{what}: {e:?}"),
+        }
+    }
+    let pcs = HachiPcs::<K>::new(Q, HachiChoices::toy(16)).unwrap();
+    let hiding = HachiPcs::<K>::new(Q, HachiChoices::toy_hiding(16)).unwrap();
+    let one = HachiPcs::<K>::new(Q, fixed(1)).unwrap();
+    let (alpha, kappa) = (pcs.ctx().alpha(), pcs.ctx().kappa());
+    for vars in 12..=130usize {
+        // 2^(vars - alpha + kappa) ring elements over the field, 2^(vars - alpha) over Z_q.
+        let ext = (
+            vars + kappa - alpha,
+            value("layout", pcs.multilinear_ext_layout(vars)),
+            value("schedule", pcs.multilinear_ext_schedule(vars)).is_some(),
+            value("words", pcs.multilinear_ext_proof_words(vars)).is_some(),
+        );
+        let zq = (
+            vars - alpha,
+            value("layout", pcs.multilinear_layout(vars)),
+            value("schedule", pcs.multilinear_schedule(vars)).is_some(),
+            value("words", pcs.multilinear_proof_words(vars)).is_some(),
+        );
+        for (n, layout, schedule, words) in [ext, zq] {
+            assert_eq!(
+                (layout.is_some(), schedule, words),
+                (n < 32, n < 32, n < 32),
+                "vars {vars}"
+            );
+            if let Some(layout) = layout {
+                assert_eq!(layout.r + layout.m, n, "vars {vars}");
+            }
+        }
+        value("one iteration", one.multilinear_ext_schedule(vars));
+        value("masked layout", hiding.multilinear_ext_layout(vars));
+        value("masked words", hiding.multilinear_ext_proof_words(vars));
+    }
+    let split = |layout: Result<_, Error>| layout.map(|l: params::Layout| (l.r, l.m)).unwrap();
+    assert_eq!(split(pcs.multilinear_ext_layout(33)), (17, 14));
+    assert_eq!(pcs.multilinear_ext_proof_words(33).unwrap(), 5594);
+    assert_eq!(split(pcs.multilinear_layout(35)), (17, 14));
+    assert_eq!(pcs.multilinear_proof_words(35).unwrap(), 5699);
+    let mut lens: Vec<usize> = (0..usize::BITS)
+        .flat_map(|s| [1usize << s, (1usize << s) + 1])
+        .collect();
+    lens.push(usize::MAX);
+    for len in lens {
+        // At most 2^30 ring elements of d/K = 4 elements: every length has a layout.
+        assert!(value("layout", pcs.vector_layout(len)).is_some(), "{len}");
+        value("schedule", pcs.vector_schedule(len));
+        value("words", pcs.vector_proof_words(len));
+        value("masked words", hiding.vector_proof_words(len));
+        value("merged layout", hiding.merged_layout(16, [len, 1]));
+    }
+    let o = Opening::new(Q, fixed(1), Kind::Ext(6)).unwrap();
+    let top = MAX_TABLE_VARS + alpha;
+    for vars in [24, 34, 36, 40, top - kappa, top] {
+        let point = exts(Q, 3, vars);
+        assert!(
+            o.pcs
+                .verify_multilinear_ext(&o.com, vars, &point, &o.value, &o.proof, &CONTEXT)
+                .is_err()
+        );
+        assert!(
+            o.pcs
+                .verify_multilinear(&o.com, vars, &point, &o.value, &o.proof, &CONTEXT)
+                .is_err()
+        );
+    }
 }
 
 /// Points and weights of the wrong length, and states of another kind, are refused by the prover
@@ -1386,7 +1474,8 @@ fn huge_lambda_is_refused() {
 }
 
 /// The layouts, schedules and word counts of 58 to 130 variables and of vectors of $2^{55}$
-/// elements or more, at which the products of powers of two overflowed, give errors and no panic.
+/// elements or more (where a `usize` holds such lengths), at which the products of powers of two
+/// overflowed, give errors and no panic.
 #[test]
 fn many_variables_are_errors() {
     let pcs = HachiPcs::<K>::new(Q, HachiChoices::toy(16)).unwrap();
@@ -1398,9 +1487,9 @@ fn many_variables_are_errors() {
         assert!(pcs.multilinear_proof_words(vars).is_err());
         assert!(hiding.multilinear_ext_proof_words(vars).is_err());
     }
-    for shift in 55..usize::BITS {
-        assert!(pcs.vector_proof_words(1 << shift).is_err());
-        assert!(hiding.vector_proof_words(1 << shift).is_err());
-        assert!(hiding.merged_proof_words(4, [1 << shift, 1]).is_err());
+    for len in (55..u64::BITS).filter_map(|shift| 1usize.checked_shl(shift)) {
+        assert!(pcs.vector_proof_words(len).is_err());
+        assert!(hiding.vector_proof_words(len).is_err());
+        assert!(hiding.merged_proof_words(4, [len, 1]).is_err());
     }
 }

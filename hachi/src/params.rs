@@ -315,11 +315,14 @@ pub const MAX_HEIGHT: usize = 1024;
 /// The largest $\lambda$ of [`Hiding`] that [`check`] accepts.
 pub const MAX_LAMBDA: u32 = 256;
 
-/// The error of a witness or table beyond [`MAX_TABLE_VARS`].
+/// The error of a witness or table beyond [`MAX_TABLE_VARS`], or, where `usize` has 32 bits,
+/// beyond the sizes it counts.
 pub(crate) fn too_large() -> Error {
-    Error::Parameter(format!(
-        "the witness of an iteration exceeds 2^{MAX_TABLE_VARS} entries"
-    ))
+    let mut message = format!("the witness of an iteration exceeds 2^{MAX_TABLE_VARS} entries");
+    if usize::BITS < 64 {
+        message += &format!(" or the sizes that a {}-bit usize counts", usize::BITS);
+    }
+    Error::Parameter(message)
 }
 
 /// The largest absolute value of a digit of base $b$: $\lfloor b/2 \rfloor$.
@@ -410,10 +413,17 @@ pub(crate) fn witness_size(
     if layout.r + layout.m > MAX_TABLE_VARS {
         return Err(too_large());
     }
-    let chunks = layout.chunks();
+    // `Layout::chunks` and `Layout::message_len` in checked arithmetic: where `usize` has 32
+    // bits, neither 2^r nor 2^m fits from 32 on.
+    let power = |bits: usize| {
+        u32::try_from(bits)
+            .ok()
+            .and_then(|bits| 1usize.checked_shl(bits))
+            .ok_or_else(too_large)
+    };
+    let chunks = power(layout.r)?;
     // `Layout::width` in checked arithmetic: a schedule may be asked for on any layout.
-    let chunk_len = layout
-        .message_len()
+    let chunk_len = power(layout.m)?
         .checked_add(layout.extra)
         .and_then(|x| x.checked_add(usize::from(layout.masked)))
         .ok_or_else(too_large)?;
