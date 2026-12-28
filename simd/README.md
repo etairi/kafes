@@ -22,6 +22,9 @@ chosen at run time, each returning what the portable code returns.
   beyond their build's. kafes-math's transforms and the sumcheck of kafes-hachi run this way.
 - `dot_u32x8`: sums of products of 32-bit words into eight 64-bit columns, with NEON's widening
   multiply-accumulates on AArch64, for kafes-akita's matrices at a point.
+- `block_products`: sums of products of 32-bit words, lane by lane in blocks of eight, into 64-bit
+  sums, in register tiles of rows by vectors with AVX-512F, AVX2 and NEON, for the products of
+  kafes-math's matrices in its word form.
 
 Part of [kafes](https://github.com/etairi/kafes), Rust implementations of lattice-based
 polynomial commitment schemes. Not audited.
@@ -104,8 +107,10 @@ to 2.2 times as long in some processes as in others. On the Neoverse V2 the kern
 states, two with NEON and one in general-purpose registers, permutes a state 3.5 times faster than
 the portable code (149 against 515 ns in the tests' timings). A process uses only the kernels that
 gain on its processor: none on a Neoverse N1, and for one state only the AVX-512VL kernel. The
-loops that `vectorize` compiles gain in kafes-math and kafes-hachi, whose performance notes give
-their numbers.
+kernels of `block_products` take 0.29 to 0.72 of the portable loop's time for the products of a
+commitment in kafes-math's word form: 0.29 on the Neoverse V2, 0.45 on the Sapphire Rapids, 0.72 on
+the EPYC Milan. The loops that `vectorize` compiles gain in kafes-math and kafes-hachi, whose
+performance notes give their numbers.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/simd/docs/performance.md) gives
 every measurement and its method.
 

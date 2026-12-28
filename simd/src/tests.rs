@@ -531,3 +531,137 @@ fn half_products_are_the_sums_of_the_halves() {
     half_products_acc(&x, &y, &mut low, &mut middle, &mut high);
     assert_eq!(middle, [3, 3, 3, 0]);
 }
+
+/// [`block_products`] under every choice of its kernels against the portable loop, and the portable
+/// loop against its definition in 128-bit integers: 0 to 5 rows by 0 to 9 vectors (every tile shape
+/// and remainder), 1 to 3 coefficients, 0 to 17 blocks, strides with gaps, words over the whole
+/// range of `i32` (so that the sums wrap, and must wrap alike) and below 2^28, and sums that start
+/// from random values. And the refusals of blocks or sums out of bounds.
+#[test]
+#[allow(clippy::needless_range_loop)] // the definition, index by index
+fn block_products_are_the_portable_sums() {
+    let mut rng = SplitMix(13);
+    let mut avx2 = Kernels::PORTABLE;
+    avx2.blocks_avx2 = true;
+    let mut avx512 = avx2;
+    avx512.blocks_avx512 = true;
+    let mut neon = Kernels::PORTABLE;
+    neon.blocks_neon = true;
+    let choices = [Kernels::PORTABLE, avx2, avx512, neon, kernels()];
+    for rows in 0..=5usize {
+        for vectors in 0..=9usize {
+            for (coefficients, blocks) in [(1usize, 17usize), (2, 1), (3, 7), (2, 0), (1, 16)] {
+                for wide in [true, false] {
+                    let word = |rng: &mut SplitMix| -> i32 {
+                        if wide {
+                            rng.next() as u32 as i32
+                        } else {
+                            (rng.next() % (1 << 29)) as i32 - (1 << 28)
+                        }
+                    };
+                    let (a_coefficient, y_coefficient) = (blocks + 3, blocks + 1);
+                    let (a_row, y_vector) = (
+                        coefficients * a_coefficient + 2,
+                        coefficients * y_coefficient,
+                    );
+                    let a: Vec<[i32; 8]> = (0..rows.max(1) * a_row)
+                        .map(|_| core::array::from_fn(|_| word(&mut rng)))
+                        .collect();
+                    let y: Vec<[i32; 8]> = (0..vectors.max(1) * y_vector)
+                        .map(|_| core::array::from_fn(|_| word(&mut rng)))
+                        .collect();
+                    let products = BlockProducts {
+                        a: &a,
+                        a_row,
+                        a_coefficient,
+                        y: &y,
+                        y_vector,
+                        y_coefficient,
+                        rows,
+                        vectors,
+                        coefficients,
+                        blocks,
+                    };
+                    let start: Vec<[i64; 8]> = (0..rows * vectors * coefficients + 1)
+                        .map(|_| core::array::from_fn(|_| rng.next() as i64))
+                        .collect();
+                    let mut want = start.clone();
+                    blocks::portable(&products, &mut want);
+                    // The definition, in 128 bits, then modulo 2^64.
+                    for r in 0..rows {
+                        for v in 0..vectors {
+                            for j in 0..coefficients {
+                                let at = (r * vectors + v) * coefficients + j;
+                                for l in 0..8 {
+                                    let mut s = i128::from(start[at][l]);
+                                    for b in 0..blocks {
+                                        let x = a[r * a_row + j * a_coefficient + b][l];
+                                        let z = y[v * y_vector + j * y_coefficient + b][l];
+                                        s += i128::from(x) * i128::from(z);
+                                    }
+                                    assert_eq!(
+                                        want[at][l], s as i64,
+                                        "definition, {rows} x {vectors}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    assert_eq!(want.last(), start.last(), "no sum past the last is written");
+                    for k in choices {
+                        let mut got = start.clone();
+                        block_products_with(k, &products, &mut got);
+                        assert_eq!(
+                            got, want,
+                            "{k:?}: {rows} rows, {vectors} vectors, {coefficients} coefficients, {blocks} blocks"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // Out of bounds: a row's last block past `a`, a vector's past `y`, too few sums.
+    let a = vec![[1i32; 8]; 10];
+    let y = vec![[1i32; 8]; 10];
+    let fits = BlockProducts {
+        a: &a,
+        a_row: 5,
+        a_coefficient: 2,
+        y: &y,
+        y_vector: 5,
+        y_coefficient: 2,
+        rows: 2,
+        vectors: 2,
+        coefficients: 2,
+        blocks: 3,
+    };
+    let mut sums = vec![[0i64; 8]; 8];
+    block_products(&fits, &mut sums);
+    assert_eq!(sums[0], [3; 8]);
+    let refuses = |p: BlockProducts, sums: usize| {
+        std::panic::catch_unwind(|| block_products(&p, &mut vec![[0i64; 8]; sums])).is_err()
+    };
+    assert!(
+        refuses(BlockProducts { blocks: 4, ..fits }, 8),
+        "a row past a"
+    );
+    assert!(
+        refuses(BlockProducts { a_row: 6, ..fits }, 8),
+        "the last row past a"
+    );
+    assert!(
+        refuses(
+            BlockProducts {
+                y_vector: 6,
+                ..fits
+            },
+            8
+        ),
+        "the last vector past y"
+    );
+    assert!(refuses(fits, 7), "too few sums");
+    assert!(
+        !refuses(BlockProducts { blocks: 0, ..fits }, 8),
+        "no blocks reads nothing"
+    );
+}

@@ -11,6 +11,7 @@
 //! | `keccak/{4,8}-states/{portable,kernels}` | on four and eight states ([`keccak_f1600_with`]) |
 //! | `shake128-lanes/{1,4,8}/{portable,kernels}` | SHAKE128 of that many 48-byte messages, 16 blocks of 168 bytes from each |
 //! | `keep-below/{portable,kernels}` | the words of one block below a 33-bit bound ([`keep_below_with`]), `kernels` with the AVX-512F selection where present |
+//! | `blocks/{portable,kernels}` | the sums of 8 rows by 16 vectors of 64 coefficients, 16 blocks of eight words each ([`block_products_with`]), the shape of a commitment's products in kafes-math's word form |
 //!
 //! `kernels` is what [`kernels`] finds on the processor (printed first), and `portable` is
 //! [`Kernels::PORTABLE`]. On a processor without a kernel the two rows run the same code.
@@ -18,7 +19,8 @@
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use kafes_simd::{
-    Kernels, Shake128Lanes, keccak_f1600_one_with, keccak_f1600_with, keep_below_with, kernels,
+    BlockProducts, Kernels, Shake128Lanes, block_products_with, keccak_f1600_one_with,
+    keccak_f1600_with, keep_below_with, kernels,
 };
 use std::hint::black_box;
 
@@ -93,5 +95,40 @@ fn keep_below(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, keccak, shake128_lanes, keep_below);
+fn blocks(c: &mut Criterion) {
+    let mut group = c.benchmark_group("blocks");
+    let (rows, vectors, coefficients, blocks) = (8usize, 16usize, 64usize, 16usize);
+    // Words below 2^27 in absolute value, as the residues of kafes-math's word primes.
+    let word = |i: usize| (i as i32).wrapping_mul(0x2f6b_1d35) >> 4;
+    let block = |i: usize| -> [i32; 8] { core::array::from_fn(|l| word(8 * i + l)) };
+    let a: Vec<[i32; 8]> = (0..rows * coefficients * blocks).map(block).collect();
+    let y: Vec<[i32; 8]> = (0..vectors * coefficients * blocks)
+        .map(|i| block(i + 1))
+        .collect();
+    let products = BlockProducts {
+        a: &a,
+        a_row: coefficients * blocks,
+        a_coefficient: blocks,
+        y: &y,
+        y_vector: coefficients * blocks,
+        y_coefficient: blocks,
+        rows,
+        vectors,
+        coefficients,
+        blocks,
+    };
+    group.throughput(Throughput::Elements(
+        (rows * vectors * coefficients * blocks * 8) as u64,
+    ));
+    for (name, choice) in choices() {
+        group.bench_function(name, |b| {
+            // The sums wrap modulo 2^64 from one call to the next, as `block_products` defines.
+            let mut sums = vec![[0i64; 8]; rows * vectors * coefficients];
+            b.iter(|| block_products_with(choice, black_box(&products), &mut sums));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, keccak, shake128_lanes, keep_below, blocks);
 criterion_main!(benches);

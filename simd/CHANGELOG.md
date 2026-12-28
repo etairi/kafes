@@ -3,6 +3,27 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.2.4] - 2026-12-28
+
+Every kernel returns the bits of the portable code, as before, and the API of 0.2.3 is unchanged but
+for the additions below.
+
+### Added
+
+- `block_products` and `block_products_with`, with `BlockProducts`: sums of products of 32-bit
+  words, lane by lane in blocks of eight words, into 64-bit sums that wrap modulo 2<sup>64</sup>,
+  for rows of such blocks times vectors of them, coefficient by coefficient, with strides that
+  place each row, vector and coefficient. The kernels keep two rows by four vectors of sums in
+  registers with AVX-512F and AVX2 (the words sign-extended to 64 bits, then VPMULDQ) and two by
+  two with NEON (SMLAL, SMLAL2), and the portable loop runs elsewhere or with `KAFES_SCALAR`.
+  Every call checks first that the blocks it reads lie in its operands and that it has a sum for
+  each row, vector and coefficient, and panics otherwise. kafes-math multiplies its matrices in
+  the word form with them. On one core, for 8 rows by 16 vectors of 64 coefficients, 16 blocks
+  each, the kernels took 0.29 to 0.72 of the portable loop's time on the five machines of
+  `docs/performance.md`.
+- `Kernels::blocks_avx512`, `Kernels::blocks_avx2` and `Kernels::blocks_neon`, the kernels of
+  `block_products`, which `kernels()` chooses where the processor has their instructions.
+
 ## [0.2.3] - 2026-12-27
 
 Every kernel returns the bits of the portable code, as before, and the API of 0.2.2 is unchanged.

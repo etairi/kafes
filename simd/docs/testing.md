@@ -14,6 +14,12 @@ The unit tests (`src/tests.rs`) compare every kernel with the portable code:
 * **SHAKE128 in lockstep and in pieces** against the `shake` crate's readers, for messages of every
   length class around the rate and up to 40 blocks of output.
 * **The kept words** of `keep_below` against the portable selection.
+* **`block_products`** under each choice of its kernels against the portable loop, and the
+  portable loop against its definition in 128-bit integers: 0 to 5 rows by 0 to 9 vectors (every
+  shape of the register tiles and their remainders), 1 to 3 coefficients, 0 to 17 blocks, strides
+  with gaps, words over the whole range of `i32` (whose sums wrap, and must wrap alike) and below
+  2<sup>28</sup>, sums that start from random values and no sum written past the last, and the
+  refusal of blocks or sums out of bounds.
 * **`vectorize`**: a computation with fused products, roundings and integer operations, which LLVM
   vectorizes, gives the same bits under every choice of instructions.
 * **The IFMA products** of `Ifma` against their definitions (`madd52lo_portable`,

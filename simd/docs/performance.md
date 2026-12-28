@@ -89,5 +89,22 @@ NEON kernels are slower than the portable code for one state, which those proces
 processors (4.9 against 4.1 ns on the Sapphire Rapids, 4.5 against 3.6 ns on the Genoa), so a
 process does not use it, and the tests still run it.
 
+**Block products (0.2.4).** `blocks/{portable,kernels}` times `block_products_with` on the
+products of a commitment in kafes-math's word form: 8 rows by 16 vectors of 64 coefficients, 16
+blocks of eight words each, 1,048,576 products of two words. Measured with version 0.2.4 on idle
+virtual machines with 8 vCPUs (the EPYC Milan an EPYC 7B13, the others as above), Linux 6.1
+(Debian 12) and rustc 1.101.0, on one core, the median of criterion's 100 samples:
+
+| `blocks`, 1,048,576 products | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| portable | 119.6 µs | 176.8 µs | 108.3 µs | 379.4 µs | 499.2 µs |
+| kernels | 86.53 µs | 80.17 µs | 74.55 µs | 111.0 µs | 202.7 µs |
+
+The kernels take 0.29 of the portable loop's time on the Neoverse V2, 0.41 on the N1, 0.45 on the
+Sapphire Rapids (AVX-512F), 0.69 on the Genoa (AVX-512F) and 0.72 on the EPYC Milan (AVX2). The
+portable loop is the build's code, for x86-64-v3 on the x86-64 machines and for the baseline on
+AArch64. In eight new processes of one build on the EPYC Milan the AVX2 kernel's times were within
+6% of each other, and its code has no stack moves of vector registers.
+
 **`vectorize` and `vectorize_ifma`** run the loops of other crates: their gains are in the
 performance notes of kafes-math and kafes-hachi.

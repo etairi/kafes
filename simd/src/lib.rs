@@ -26,10 +26,18 @@
 //! - [`dot_u32x8`]: sums of products of 32-bit words into eight 64-bit columns, with NEON's
 //!   widening multiply-accumulates on AArch64 (UMLAL by element), where the compiler keeps the
 //!   portable loop scalar, for the polynomials of kafes-akita's matrices at a point.
+//! - [`block_products`]: rows of 32-bit words times vectors of them, lane by lane over blocks of
+//!   eight, into 64-bit sums, in register tiles of rows by vectors with AVX-512F, AVX2 or NEON,
+//!   for kafes-math's products in the NTT form of its word primes.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
 
+mod blocks;
+#[cfg(target_arch = "aarch64")]
+mod blocks_arm;
+#[cfg(target_arch = "x86_64")]
+mod blocks_x86;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[macro_use]
 mod keccak_lanes;
@@ -47,6 +55,7 @@ mod shake;
 #[cfg(target_arch = "x86_64")]
 mod vectorize_x86;
 
+pub use blocks::BlockProducts;
 pub use ifma::{
     Ifma, U64x8, VectorizeIfma, madd52hi_portable, madd52lo_portable, vectorize_ifma,
     vectorize_ifma_with,
@@ -115,6 +124,12 @@ pub struct Kernels {
     pub ifma: bool,
     /// [`dot_u32x8`] with NEON (AArch64).
     pub dot_neon: bool,
+    /// [`block_products`] with AVX-512F.
+    pub blocks_avx512: bool,
+    /// [`block_products`] with AVX2, where AVX-512F is not chosen.
+    pub blocks_avx2: bool,
+    /// [`block_products`] with NEON (AArch64).
+    pub blocks_neon: bool,
 }
 
 impl Kernels {
@@ -131,6 +146,9 @@ impl Kernels {
         x3_hybrid: false,
         ifma: false,
         dot_neon: false,
+        blocks_avx512: false,
+        blocks_avx2: false,
+        blocks_neon: false,
     };
 
     /// The instructions that [`vectorize`] compiles for with these kernels on this processor:
@@ -213,6 +231,8 @@ fn detected() -> Kernels {
         vectorize_avx2: vectorize_x86::has_avx2(),
         vectorize_avx512: vectorize_x86::has_avx512(),
         ifma: vectorize_x86::has_ifma(),
+        blocks_avx512: avx512f,
+        blocks_avx2: std::is_x86_feature_detected!("avx2"),
         ..Kernels::PORTABLE
     }
 }
@@ -225,6 +245,7 @@ fn detected() -> Kernels {
         x2_sha3: std::arch::is_aarch64_feature_detected!("sha3"),
         x3_hybrid: true,
         dot_neon: true,
+        blocks_neon: true,
         ..Kernels::PORTABLE
     }
 }
@@ -357,6 +378,9 @@ fn kernels_present(wanted: Kernels) -> Kernels {
         x3_hybrid: wanted.x3_hybrid && have.x3_hybrid,
         ifma: wanted.ifma && have.ifma,
         dot_neon: wanted.dot_neon && have.dot_neon,
+        blocks_avx512: wanted.blocks_avx512 && have.blocks_avx512,
+        blocks_avx2: wanted.blocks_avx2 && have.blocks_avx2,
+        blocks_neon: wanted.blocks_neon && have.blocks_neon,
     }
 }
 
@@ -396,6 +420,59 @@ fn dot_u32x8_portable(scalars: &[u64], rows: &[[u32; 8]]) -> [u64; 8] {
         }
     }
     out
+}
+
+/// Sums of products of 32-bit words, lane by lane and block by block: for every row $r$, vector
+/// $v$ and coefficient $j$ of `products` ([`BlockProducts`]), and each lane $l < 8$, lane $l$ of
+/// `sums[(r * vectors + v) * coefficients + j]` gets $\sum_{b < \mathrm{blocks}} a_{r,j,b,l}
+/// \, y_{v,j,b,l}$ added, wrapping modulo $2^{64}$, with $a_{r,j,b,l}$ word $l$ of block $b$ of
+/// coefficient $j$ of row $r$ and $y_{v,j,b,l}$ that of vector $v$. Each product of two words is
+/// exact in 64 bits, so the sums are exact while they do not wrap (as for words below $2^{28}$ in
+/// absolute value and at most 128 blocks). The kernels of [`kernels`] keep two rows by four
+/// vectors of sums in registers with AVX-512F or AVX2, two by two with NEON, and multiply-add each
+/// block's words as signed 32-bit halves; the portable loop runs otherwise or with
+/// `KAFES_SCALAR`. The same sums either way, which the tests compare.
+///
+/// # Panics
+/// If a block that the products read lies outside `products.a` or `products.y`, or `sums` has
+/// fewer than rows $\times$ vectors $\times$ coefficients sums.
+#[inline]
+pub fn block_products(products: &BlockProducts, sums: &mut [[i64; 8]]) {
+    block_products_with(kernels(), products, sums);
+}
+
+/// [`block_products`] with the given kernels, those the processor has among them (for the
+/// tests): AVX-512F, then AVX2, then NEON, else the portable loop.
+///
+/// # Panics
+/// As [`block_products`].
+#[inline]
+pub fn block_products_with(use_kernels: Kernels, products: &BlockProducts, sums: &mut [[i64; 8]]) {
+    products.check(sums.len());
+    let have = kernels_present(use_kernels);
+    #[cfg(target_arch = "x86_64")]
+    {
+        if have.blocks_avx512 {
+            // SAFETY: the processor has AVX-512F (`kernels_present`), the instructions of the
+            // kernel, which reads and writes only within the checked bounds.
+            unsafe { blocks_x86::products_avx512(products, sums) };
+            return;
+        }
+        if have.blocks_avx2 {
+            // SAFETY: as above, with AVX2.
+            unsafe { blocks_x86::products_avx2(products, sums) };
+            return;
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    if have.blocks_neon {
+        // SAFETY: NEON is part of the AArch64 baseline, and the kernel reads and writes only within
+        // the checked bounds.
+        unsafe { blocks_arm::products_neon(products, sums) };
+        return;
+    }
+    let _ = have;
+    blocks::portable(products, sums);
 }
 
 /// A computation that [`vectorize`] compiles for each instruction set it may choose: the build's
