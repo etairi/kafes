@@ -38,8 +38,10 @@ use crate::encode::{pack, packed_len, unpack};
 use crate::error::{Error, Result};
 use crate::params::{ATTEMPTS, N, Params};
 use crate::pcs::PublicParams;
+use core::ops::Range;
 use kafes_math::Poly;
 use kafes_math::par::loops::*;
+use kafes_simd::Vectorize;
 use kafes_transcript::Transcript;
 
 /// The domain of the transcript.
@@ -271,96 +273,142 @@ fn evaluations(pp: &PublicParams, poly: &[u64], xpow: &[u64]) -> Vec<Vec<u64>> {
 }
 
 /// Rows of the polynomial's columns that one task of [`amortize`] takes.
-const AMORTIZE_ROWS: usize = 32;
+const AMORTIZE_ROWS: usize = 16;
 
-/// `to += w from` for a weight $w \in \{\pm 1, \pm 2\}$, in loops that vectorize.
-#[inline(always)]
-fn add_scaled(to: &mut [i32], from: &[i32], w: i32) {
-    debug_assert_eq!(to.len(), from.len());
-    match w {
-        1 => to.iter_mut().zip(from).for_each(|(a, s)| *a += *s),
-        -1 => to.iter_mut().zip(from).for_each(|(a, s)| *a -= *s),
-        _ => to.iter_mut().zip(from).for_each(|(a, s)| *a += w * *s),
+/// The positions of a challenge's coefficients by value: those of $+1$, $-1$, $+2$, $-2$, $+3$ and
+/// $-3$, in this order, or `None` for a coefficient of another value (which no challenge set
+/// has).
+fn grouped_terms(c: &Challenge) -> Option<[Vec<usize>; 6]> {
+    let mut groups: [Vec<usize>; 6] = Default::default();
+    for (pos, v) in c.coeffs.iter().enumerate() {
+        let group = match *v {
+            0 => continue,
+            1 => 0,
+            -1 => 1,
+            2 => 2,
+            -2 => 3,
+            3 => 4,
+            -3 => 5,
+            _ => return None,
+        };
+        groups[group].push(pos);
+    }
+    Some(groups)
+}
+
+/// The rows `rows` of every digit of the amortized opening ([`amortize`]), as a computation of
+/// [`kafes_simd::vectorize`]: digit $k$ of row $j$ at $((j - j_0) f + k) \cdot 64$ of `out`.
+struct AmortizedRows<'a> {
+    poly: &'a [u64],
+    terms: &'a [[Vec<usize>; 6]],
+    digits: Digits,
+    q: u64,
+    m: usize,
+    f: usize,
+    rows: Range<usize>,
+    out: &'a mut [i32],
+}
+
+impl Vectorize for AmortizedRows<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let (q, half) = (self.q, self.q / 2);
+        let len = self.poly.len() / N;
+        // The digits of one row of one column, negated in the first half: the term X^pos of a
+        // challenge adds the window from 64 - pos on (module documentation of `amortize`).
+        let mut window = [0i32; 2 * N];
+        for (t, j) in self.rows.clone().enumerate() {
+            for k in 0..self.f {
+                // The sums of the terms of absolute value 1, 2 and 3.
+                let mut sums = [[0i32; N]; 3];
+                for (i, groups) in self.terms.iter().enumerate() {
+                    let index = i * self.m + j;
+                    if index >= len {
+                        // The later columns end before this row.
+                        break;
+                    }
+                    for (c, x) in self.poly[index * N..(index + 1) * N].iter().enumerate() {
+                        let centred = if *x > half {
+                            *x as i64 - q as i64
+                        } else {
+                            *x as i64
+                        };
+                        let digit = self.digits.digit(centred, k) as i32;
+                        window[N + c] = digit;
+                        window[c] = -digit;
+                    }
+                    for (g, sum) in sums.iter_mut().enumerate() {
+                        for &pos in &groups[2 * g] {
+                            for (a, w) in sum.iter_mut().zip(&window[N - pos..2 * N - pos]) {
+                                *a += *w;
+                            }
+                        }
+                        for &pos in &groups[2 * g + 1] {
+                            for (a, w) in sum.iter_mut().zip(&window[N - pos..2 * N - pos]) {
+                                *a -= *w;
+                            }
+                        }
+                    }
+                }
+                let out = &mut self.out[(t * self.f + k) * N..][..N];
+                for (c, o) in out.iter_mut().enumerate() {
+                    *o = sums[0][c] + 2 * sums[1][c] + 3 * sums[2][c];
+                }
+            }
+        }
     }
 }
 
 /// The amortized opening $z = \sum_i c_i \hat{\mathbf s}_i$ over the integers, entry $km + j$ at
 /// `z[(k m + j) * 64..]`, in `i32` when $n \Vert c \Vert_1 \max |\hat s|$ fits it (else
-/// [`amortize_reference`]). A task takes [`AMORTIZE_ROWS`] rows $j$ of every digit and holds them
-/// transposed, coefficient by coefficient, so that a term $v X^p$ of a challenge adds the block
-/// of coefficient rows $0, \dots, 63 - p$ of the digits to rows $p, \dots, 63$ of the sums and
-/// subtracts the other block from rows $0, \dots, p - 1$: two long contiguous additions per term
-/// for all the task's rows at once.
+/// [`amortize_reference`]). A task takes [`AMORTIZE_ROWS`] rows $j$, and for each row and digit
+/// $k$ keeps three sums of 64 coefficients, of the challenges' terms of absolute value 1, 2 and
+/// 3, while it runs through the columns: the digits $d$ of row $j$ of column $i$ are written
+/// after their negations, $(-d, d)$, so that the product by $X^{p}$ (negacyclic) is the window of
+/// 64 words from $64 - p$ on, and each term $\pm X^p$ of $c_i$ adds or subtracts one window, in
+/// loops without multiplications that [`kafes_simd::vectorize`] compiles for the processor's
+/// widest vectors. The sums, $s_1 + 2 s_2 + 3 s_3$, are those of [`amortize_reference`].
 fn amortize(pp: &PublicParams, poly: &[u64], cs: &[Challenge]) -> Result<Vec<i64>> {
     let p = pp.params();
     let l1 = cs.iter().map(Challenge::l1_norm).max().unwrap_or(0);
     let bound = u128::from(l1) * p.n as u128 * u128::from(digit_bound(p.q, p.b, p.f));
+    let Some(terms) = cs.iter().map(grouped_terms).collect::<Option<Vec<_>>>() else {
+        return amortize_reference(pp, p, poly, cs);
+    };
     if bound >= i32::MAX as u128 {
         return amortize_reference(pp, p, poly, cs);
     }
-    let zq = pp.ring().zq();
     let (m, f) = (p.m, p.f);
     let digits = Digits::new(p.b, f);
     const R: usize = AMORTIZE_ROWS;
-    let terms: Vec<Vec<(usize, i32)>> = cs
-        .iter()
-        .map(|c| {
-            c.coeffs
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| **v != 0)
-                .map(|(pos, v)| (pos, i32::from(*v)))
-                .collect()
-        })
-        .collect();
     let chunks: Vec<Vec<i32>> = (0..m.div_ceil(R))
         .into_par_iter()
         .map(|chunk| {
-            let j0 = chunk * R;
-            let rows = R.min(m - j0);
-            // Digit k, coefficient c, row jj at (k 64 + c) R + jj.
-            let mut acc = vec![0i32; f * N * R];
-            let mut digit_rows = vec![0i32; f * N * R];
-            for (i, column_terms) in terms.iter().enumerate() {
-                for jj in 0..R {
-                    let idx = i * m + j0 + jj;
-                    if jj < rows && idx < p.len {
-                        for (c, x) in poly[idx * N..(idx + 1) * N].iter().enumerate() {
-                            let centred = zq.to_centered(*x);
-                            for k in 0..f {
-                                digit_rows[(k * N + c) * R + jj] = digits.digit(centred, k) as i32;
-                            }
-                        }
-                    } else {
-                        for kc in 0..f * N {
-                            digit_rows[kc * R + jj] = 0;
-                        }
-                    }
-                }
-                for &(pos, v) in column_terms {
-                    for k in 0..f {
-                        // X^pos moves coefficient rows 0..64-pos up to pos..64 and the others,
-                        // negated, down to 0..pos: two contiguous blocks.
-                        let acc_k = &mut acc[k * N * R..(k + 1) * N * R];
-                        let src_k = &digit_rows[k * N * R..(k + 1) * N * R];
-                        let (low, high) = acc_k.split_at_mut(pos * R);
-                        let (stays, wraps) = src_k.split_at((N - pos) * R);
-                        add_scaled(high, stays, v);
-                        add_scaled(low, wraps, -v);
-                    }
-                }
-            }
-            acc
+            let rows = chunk * R..m.min((chunk + 1) * R);
+            let mut out = vec![0i32; rows.len() * f * N];
+            kafes_simd::vectorize(AmortizedRows {
+                poly,
+                terms: &terms,
+                digits,
+                q: p.q,
+                m,
+                f,
+                rows,
+                out: &mut out,
+            });
+            out
         })
         .collect();
     let mut z = vec![0i64; p.z_len() * N];
-    for (chunk, acc) in chunks.iter().enumerate() {
-        let j0 = chunk * R;
-        for k in 0..f {
-            for jj in 0..R.min(m - j0) {
-                let to = (k * m + j0 + jj) * N;
-                for c in 0..N {
-                    z[to + c] = i64::from(acc[(k * N + c) * R + jj]);
+    for (chunk, out) in chunks.iter().enumerate() {
+        for (t, row) in out.chunks_exact(f * N).enumerate() {
+            let j = chunk * R + t;
+            for (k, digit) in row.as_chunks::<N>().0.iter().enumerate() {
+                let to = (k * m + j) * N;
+                for (z, x) in z[to..to + N].iter_mut().zip(digit) {
+                    *z = i64::from(*x);
                 }
             }
         }
@@ -561,10 +609,11 @@ mod tests {
     use kafes_sampling::ShakePrg;
     use rand::Rng;
 
-    /// The transposed `i32` sums are the sparse products, for columns of any length (a partial
-    /// last column, $m$ not a multiple of the task's rows) and both moduli.
+    /// The windowed `i32` sums are the sparse products, for columns of any length (a partial
+    /// last column, $m$ not a multiple of the task's rows), both moduli and both challenge sets
+    /// (terms of absolute value up to 2, and up to 3).
     #[test]
-    fn transposed_amortization_is_the_sparse_products() {
+    fn windowed_amortization_is_the_sparse_products() {
         for (q, len, security) in [
             (4294967197u64, 300usize, Security::bits100()),
             (4294967197, 1, Security::bits100()),

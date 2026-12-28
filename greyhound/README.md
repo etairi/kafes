@@ -96,22 +96,23 @@ and an EPYC Milan (AVX2, no AVX-512), each with jali-labrador's kernels for its 
 
 | degree, *q* | parameters | commit | prove | verify |
 |---|---|---|---|---|
-| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 616 ms | 9.78 ms | 207 ms | 109 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 907 ms | 138 ms | 648 ms | 366 ms |
-| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 725 ms | 11.5 ms | 209 ms | 108 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 1.07 s | 162 ms | 653 ms | 373 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 616 ms | 7.15 ms | 208 ms | 106 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 907 ms | 79.4 ms | 645 ms | 375 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 725 ms | 11.6 ms | 211 ms | 110 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 1.07 s | 144 ms | 639 ms | 371 ms |
 
 The parameters are the rule's choice, once per length and modulus. jali-labrador's LaBRADOR proof
 and its verification take most of the rest. The rule takes the factor of the smallest proof, which
 at 32 bits is not the fastest: there *f* = 6 proves in 11% less time, with a 2% larger proof
 (`docs/performance.md`). The products of kafes-math and the kernels of jali-labrador choose their
 vector instructions at run time, so a build for baseline x86-64 commits as fast as one for
-x86-64-v3 and proves 6% slower. Against version 0.2.2, whose LaBRADOR came from jali 0.4.1 with
+x86-64-v3 and proves 5% slower. Against version 0.2.2, whose LaBRADOR came from jali 0.4.1 with
 kernels for AVX-512 only, proving takes 0.48 to 0.55 of its time on the EPYC Milan, 0.32 to 0.43 on
 a Neoverse V2 and N1 (NEON) and 0.88 to 0.98 on a Xeon Sapphire Rapids and the EPYC Genoa.
 Against the authors' C implementation, which runs only on processors with AVX-512, kafes-greyhound
-took 1.8 to 5.0 times as long to commit, 3.6 to 10.1 times as long to prove and 3.3 to 11.5 times
-as long to verify, on one core of the Sapphire Rapids and the Genoa at degrees 2<sup>20</sup> to
+with the reference's parameters commits in 0.58 to 1.28 times its time, faster from degree
+2<sup>24</sup> on, and takes 2.98 to 7.73 times as long to prove and 3.56 to 6.60 times as long to
+verify, on one core of the Sapphire Rapids and the Genoa at degrees 2<sup>20</sup> to
 2<sup>26</sup>, most of it in jali-labrador's LaBRADOR.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/performance.md)
 gives every measurement, its method and these comparisons.

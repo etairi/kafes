@@ -27,11 +27,12 @@ codegen unit), and on AArch64 for the target's baseline, with jali-labrador 0.5.
 features (`simd`, `zeroize`) and `parallel`. jali-labrador chooses its vector kernels at run time:
 those for AVX-512 on the Sapphire Rapids and the Genoa, for AVX2 on the EPYC Milan and for NEON on
 the two AArch64 processors. A value is the median of criterion's 10 samples (its estimate in
-`estimates.json`) in the second of two runs, each after a run of the same code with jali 0.4.1
-(version 0.2.2's LaBRADOR, compared below). The polynomials have uniform coefficients from a fixed
-seed, the point is *x* = 43, the level `Security::bits128()` and the seed of the matrices 32 zero
-bytes. Greyhound and jali-labrador divide their work among Rayon's threads, and this file measures
-one.
+`estimates.json`) in the second of two runs, alternated with runs of version 0.3.2 (compared below),
+the setup's rows from runs of their own of the same kind. The rule's rows come from version 0.3.0's
+runs: the rule has changed since only in the integer type of one product (version 0.3.1). The
+polynomials have uniform coefficients from a fixed seed, the point is *x* = 43, the level
+`Security::bits128()` and the seed of the matrices 32 zero bytes. Greyhound and jali-labrador divide
+their work among Rayon's threads, and this file measures one.
 
 ## Results
 
@@ -49,39 +50,41 @@ find them without jali-labrador's kernels too (`JALI_SCALAR`).
 | rule, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 1.066 s | 995.8 ms | 907.1 ms | 802.4 ms | 1.218 s |
 | rule, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 1.133 s | 1.044 s | 959.5 ms | 841.7 ms | 1.274 s |
 | rule, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 792.4 ms | 728.4 ms | 670.6 ms | 586.5 ms | 886.1 ms |
-| setup, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 2.874 ms | 2.353 ms | 1.991 ms | 2.979 ms | 5.957 ms |
-| setup, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 12.54 ms | 9.248 ms | 7.833 ms | 12.72 ms | 26.93 ms |
-| setup, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 60.29 ms | 51.13 ms | 44.69 ms | 61.34 ms | 138.3 ms |
-| setup, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 12.32 ms | 9.603 ms | 7.867 ms | 14.57 ms | 29.72 ms |
-| setup, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 11.92 ms | 8.697 ms | 7.077 ms | 13.76 ms | 28.26 ms |
-| commit, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 1.478 ms | 1.573 ms | 1.183 ms | 1.763 ms | 3.289 ms |
-| commit, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 11.47 ms | 12.74 ms | 9.783 ms | 14.80 ms | 28.87 ms |
-| commit, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 161.9 ms | 183.2 ms | 137.9 ms | 185.0 ms | 368.7 ms |
-| commit, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 14.88 ms | 16.24 ms | 12.46 ms | 19.20 ms | 38.60 ms |
-| commit, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 12.54 ms | 12.59 ms | 9.453 ms | 16.12 ms | 32.25 ms |
-| prove, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 36.07 ms | 39.61 ms | 36.15 ms | 40.44 ms | 64.14 ms |
-| prove, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 209.2 ms | 234.2 ms | 207.4 ms | 232.6 ms | 394.0 ms |
-| prove, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 652.6 ms | 758.8 ms | 648.5 ms | 783.6 ms | 1.280 s |
-| prove, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 255.1 ms | 280.9 ms | 251.8 ms | 255.0 ms | 434.7 ms |
-| prove, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 260.8 ms | 282.2 ms | 246.3 ms | 266.6 ms | 456.4 ms |
-| verify, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 23.38 ms | 26.05 ms | 25.34 ms | 30.58 ms | 43.73 ms |
-| verify, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 108.0 ms | 115.6 ms | 108.8 ms | 136.2 ms | 213.2 ms |
-| verify, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 372.6 ms | 418.1 ms | 366.0 ms | 502.1 ms | 710.7 ms |
-| verify, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 112.7 ms | 121.5 ms | 113.1 ms | 130.1 ms | 213.8 ms |
-| verify, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 95.02 ms | 103.8 ms | 95.94 ms | 118.2 ms | 202.2 ms |
+| setup, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 2.675 ms | 2.543 ms | 1.988 ms | 3.449 ms | 7.011 ms |
+| setup, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 12.32 ms | 9.785 ms | 8.116 ms | 14.84 ms | 31.51 ms |
+| setup, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 56.04 ms | 51.68 ms | 44.18 ms | 71.35 ms | 150.0 ms |
+| setup, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 11.94 ms | 9.902 ms | 7.703 ms | 16.12 ms | 33.08 ms |
+| setup, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 11.09 ms | 8.666 ms | 6.943 ms | 14.38 ms | 29.74 ms |
+| commit, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 1.375 ms | 1.521 ms | 1.132 ms | 1.754 ms | 3.191 ms |
+| commit, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 11.55 ms | 9.603 ms | 7.153 ms | 12.96 ms | 23.16 ms |
+| commit, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 144.3 ms | 101.5 ms | 79.41 ms | 134.9 ms | 249.8 ms |
+| commit, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 13.29 ms | 10.70 ms | 7.773 ms | 14.20 ms | 26.35 ms |
+| commit, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 11.37 ms | 9.571 ms | 6.805 ms | 12.99 ms | 24.00 ms |
+| prove, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 35.31 ms | 38.69 ms | 34.50 ms | 40.57 ms | 63.42 ms |
+| prove, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 210.7 ms | 230.8 ms | 208.0 ms | 233.2 ms | 393.1 ms |
+| prove, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 639.3 ms | 715.5 ms | 645.3 ms | 765.8 ms | 1.237 s |
+| prove, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 253.2 ms | 273.4 ms | 247.8 ms | 253.4 ms | 431.8 ms |
+| prove, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 260.1 ms | 276.7 ms | 245.7 ms | 266.7 ms | 452.7 ms |
+| verify, 2<sup>12</sup>, 2<sup>32</sup> − 99 | 23.35 ms | 26.15 ms | 24.08 ms | 29.39 ms | 43.40 ms |
+| verify, 2<sup>16</sup>, 2<sup>32</sup> − 99 | 110.3 ms | 117.2 ms | 106.3 ms | 135.5 ms | 215.0 ms |
+| verify, 2<sup>20</sup>, 2<sup>32</sup> − 99 | 371.1 ms | 422.4 ms | 375.1 ms | 487.7 ms | 703.4 ms |
+| verify, 2<sup>16</sup>, 2<sup>48</sup> − 59 | 114.5 ms | 120.9 ms | 114.3 ms | 130.2 ms | 214.2 ms |
+| verify, 2<sup>16</sup>, 2<sup>62</sup> − 171 | 97.03 ms | 103.0 ms | 96.46 ms | 118.5 ms | 202.1 ms |
 
 The rule is `Params::derive`, which runs jali-labrador's planner for each expansion factor that it
 predicts. The setup is `PublicParams::with_params` (the matrices) and `prover_key` (*A* in the
-transform domain), so that `PublicParams::new` takes the sum of the two. Stored parameters
-(`Params::to_bytes`) skip the rule. Every proof took the first attempt.
+transform domain, in kafes-math's word form where it multiplies faster), so that
+`PublicParams::new` takes the sum of the two. Stored parameters (`Params::to_bytes`) skip the rule.
+Every proof took the first attempt.
 
 Proving and verifying are mostly jali-labrador's LaBRADOR. With its kernels for AVX2 the EPYC Milan
-proves and verifies in 0.86 to 1.06 times the time of the Sapphire Rapids and the Genoa with its
+proves and verifies in 0.88 to 1.06 times the time of the Sapphire Rapids and the Genoa with its
 kernels for AVX-512, where with jali 0.4.1 it took 1.5 to 2.0 times theirs. The setup reads the
 public matrices eight streams at a time with the Keccak kernels of kafes-simd (version 0.2.0 took
 150 ms at degree 2<sup>20</sup> on an EPYC Milan with 128 vCPUs, built for the processor, and
 version 0.2.2 81 ms), and the commitments are products of kafes-math, whose transforms take the
-processor's widest instructions.
+processor's widest instructions and whose products in the word form take kafes-simd's kernels
+(`block_products`).
 
 **Where the time goes.** Measured on the EPYC Milan, built with `-C target-cpu=native`, the median
 of three runs each: `examples/greyhound.rs` times the phases of a proof (`RAYON_NUM_THREADS=1 cargo
@@ -89,16 +92,17 @@ run --release -p kafes-greyhound --example greyhound -- 16 Q 3 LEVEL` at degree 
 
 | level | *q* | *f* | front end | reduction | LaBRADOR proof | verifier's reduction | LaBRADOR verification | proof |
 |---|---|---|---|---|---|---|---|---|
-| 128 | 2<sup>32</sup> − 99 | 7 | 4.7 ms | 11.1 ms | 197 ms | 8.4 ms | 98.5 ms | 57,608 B |
-| 128 | 2<sup>48</sup> − 59 | 8 | 5.5 ms | 5.4 ms | 250 ms | 5.8 ms | 107 ms | 60,179 B |
-| 128 | 2<sup>62</sup> − 171 | 6 | 4.3 ms | 4.2 ms | 259 ms | 4.3 ms | 94.7 ms | 66,603 B |
-| 100 | 2<sup>32</sup> − 99 | 8 | 4.6 ms | 9.1 ms | 179 ms | 6.6 ms | 87.7 ms | 50,835 B |
-| 100 | 2<sup>48</sup> − 59 | 7 | 5.0 ms | 3.9 ms | 208 ms | 4.3 ms | 87.1 ms | 53,880 B |
-| 100 | 2<sup>62</sup> − 171 | 8 | 5.4 ms | 3.5 ms | 224 ms | 3.7 ms | 92.3 ms | 60,917 B |
+| 128 | 2<sup>32</sup> − 99 | 7 | 2.9 ms | 7.3 ms | 201 ms | 7.2 ms | 100 ms | 57,608 B |
+| 128 | 2<sup>48</sup> − 59 | 8 | 3.3 ms | 6.1 ms | 251 ms | 6.1 ms | 108 ms | 60,179 B |
+| 128 | 2<sup>62</sup> − 171 | 6 | 2.8 ms | 4.4 ms | 257 ms | 4.6 ms | 95.2 ms | 66,603 B |
+| 100 | 2<sup>32</sup> − 99 | 8 | 2.5 ms | 5.8 ms | 176 ms | 5.6 ms | 87.5 ms | 50,835 B |
+| 100 | 2<sup>48</sup> − 59 | 7 | 2.9 ms | 4.2 ms | 210 ms | 4.5 ms | 87.4 ms | 53,880 B |
+| 100 | 2<sup>62</sup> − 171 | 8 | 3.2 ms | 4.0 ms | 224 ms | 3.9 ms | 92.2 ms | 60,917 B |
 
-jali-labrador's LaBRADOR proof and its verification take 92% to 97% of the time on both sides. The
+jali-labrador's LaBRADOR proof and its verification take 93% to 97% of the time on both sides. The
 Greyhound front end, its reduction to LaBRADOR's relation and the statement in jali-labrador's form
-take the rest.
+take the rest. The front end took 4.4 to 5.6 ms in version 0.3.2 in the same runs (alternated with
+this version, the second of two rounds), for the same proofs.
 
 ## Against the C reference
 
@@ -119,39 +123,39 @@ coefficients modulo *q* = 2<sup>32</sup> − 99, the reference's default, and th
 
 | Xeon Sapphire Rapids, 2<sup>32</sup> − 99 | the reference | kafes, the reference's rule | kafes, 100 bits | kafes, 128 bits |
 |---|---|---|---|---|
-| commit, 2<sup>20</sup> | 41.9 ms | 127 ms | 143 ms | 179 ms |
-| prove, 2<sup>20</sup> | 74.5 ms | 595 ms | 717 ms | 751 ms |
-| verify, 2<sup>20</sup> | 37.3 ms | 251 ms | 340 ms | 403 ms |
-| commit, 2<sup>22</sup> | rejected | 578 ms | 752 ms | 710 ms |
-| prove, 2<sup>22</sup> | rejected | 951 ms | 1.57 s | 1.67 s |
-| verify, 2<sup>22</sup> | rejected | 468 ms | 770 ms | 841 ms |
-| commit, 2<sup>24</sup> | 826 ms | 2.31 s | 2.59 s | 2.76 s |
-| prove, 2<sup>24</sup> | 562 ms | 2.09 s | 3.18 s | 3.49 s |
-| verify, 2<sup>24</sup> | 188 ms | 958 ms | 1.41 s | 1.59 s |
-| commit, 2<sup>25</sup> | 1.61 s | 4.55 s | 6.44 s | 8.00 s |
-| prove, 2<sup>25</sup> | 914 ms | 3.25 s | 3.95 s | 7.77 s |
-| verify, 2<sup>25</sup> | 269 ms | 1.35 s | 1.67 s | 3.10 s |
-| commit, 2<sup>26</sup> | 4.50 s | 15.4 s | 12.4 s | 14.4 s |
-| prove, 2<sup>26</sup> | 1.83 s | 7.41 s | 6.67 s | 11.6 s |
-| verify, 2<sup>26</sup> | 518 ms | 3.37 s | 2.41 s | 4.23 s |
+| commit, 2<sup>20</sup> | 41.5 ms | 53.0 ms | 90.0 ms | 105 ms |
+| prove, 2<sup>20</sup> | 74.5 ms | 576 ms | 671 ms | 718 ms |
+| verify, 2<sup>20</sup> | 37.9 ms | 250 ms | 342 ms | 418 ms |
+| commit, 2<sup>22</sup> | rejected | 207 ms | 408 ms | 362 ms |
+| prove, 2<sup>22</sup> | rejected | 886 ms | 1.35 s | 1.52 s |
+| verify, 2<sup>22</sup> | rejected | 468 ms | 769 ms | 822 ms |
+| commit, 2<sup>24</sup> | 813 ms | 750 ms | 1.30 s | 1.33 s |
+| prove, 2<sup>24</sup> | 560 ms | 1.81 s | 2.61 s | 2.93 s |
+| verify, 2<sup>24</sup> | 182 ms | 954 ms | 1.45 s | 1.60 s |
+| commit, 2<sup>25</sup> | 1.61 s | 1.42 s | 1.84 s | 3.69 s |
+| prove, 2<sup>25</sup> | 920 ms | 2.74 s | 3.26 s | 5.94 s |
+| verify, 2<sup>25</sup> | 260 ms | 1.34 s | 1.68 s | 3.08 s |
+| commit, 2<sup>26</sup> | 4.45 s | 3.71 s | 3.68 s | 6.57 s |
+| prove, 2<sup>26</sup> | 1.83 s | 6.50 s | 5.19 s | 8.39 s |
+| verify, 2<sup>26</sup> | 510 ms | 3.23 s | 2.40 s | 4.08 s |
 
 | EPYC Genoa, 2<sup>32</sup> − 99 | the reference | kafes, the reference's rule | kafes, 100 bits | kafes, 128 bits |
 |---|---|---|---|---|
-| commit, 2<sup>20</sup> | 39.3 ms | 96.0 ms | 109 ms | 135 ms |
-| prove, 2<sup>20</sup> | 86.1 ms | 530 ms | 623 ms | 641 ms |
-| verify, 2<sup>20</sup> | 58.6 ms | 229 ms | 308 ms | 356 ms |
-| commit, 2<sup>22</sup> | rejected | 435 ms | 571 ms | 524 ms |
-| prove, 2<sup>22</sup> | rejected | 800 ms | 1.31 s | 1.44 s |
-| verify, 2<sup>22</sup> | rejected | 415 ms | 696 ms | 719 ms |
-| commit, 2<sup>24</sup> | 786 ms | 1.75 s | 1.85 s | 2.07 s |
-| prove, 2<sup>24</sup> | 478 ms | 1.74 s | 2.64 s | 2.91 s |
-| verify, 2<sup>24</sup> | 247 ms | 857 ms | 1.27 s | 1.37 s |
-| commit, 2<sup>25</sup> | 1.67 s | 3.42 s | 4.67 s | 5.83 s |
-| prove, 2<sup>25</sup> | 720 ms | 2.70 s | 3.23 s | 6.30 s |
-| verify, 2<sup>25</sup> | 333 ms | 1.21 s | 1.46 s | 2.76 s |
-| commit, 2<sup>26</sup> | 5.00 s | 11.1 s | 9.10 s | 10.7 s |
-| prove, 2<sup>26</sup> | 1.41 s | 6.00 s | 5.19 s | 9.16 s |
-| verify, 2<sup>26</sup> | 616 ms | 2.78 s | 2.05 s | 3.55 s |
+| commit, 2<sup>20</sup> | 39.0 ms | 39.8 ms | 68.2 ms | 80.3 ms |
+| prove, 2<sup>20</sup> | 83.5 ms | 509 ms | 601 ms | 628 ms |
+| verify, 2<sup>20</sup> | 57.5 ms | 228 ms | 306 ms | 378 ms |
+| commit, 2<sup>22</sup> | rejected | 158 ms | 317 ms | 280 ms |
+| prove, 2<sup>22</sup> | rejected | 746 ms | 1.18 s | 1.34 s |
+| verify, 2<sup>22</sup> | rejected | 416 ms | 674 ms | 716 ms |
+| commit, 2<sup>24</sup> | 771 ms | 590 ms | 1.03 s | 1.05 s |
+| prove, 2<sup>24</sup> | 465 ms | 1.58 s | 2.29 s | 2.57 s |
+| verify, 2<sup>24</sup> | 242 ms | 861 ms | 1.29 s | 1.37 s |
+| commit, 2<sup>25</sup> | 1.57 s | 1.13 s | 1.45 s | 2.90 s |
+| prove, 2<sup>25</sup> | 700 ms | 2.38 s | 2.88 s | 5.13 s |
+| verify, 2<sup>25</sup> | 327 ms | 1.20 s | 1.48 s | 2.74 s |
+| commit, 2<sup>26</sup> | 5.01 s | 2.92 s | 2.83 s | 5.18 s |
+| prove, 2<sup>26</sup> | 1.39 s | 5.40 s | 4.42 s | 7.11 s |
+| verify, 2<sup>26</sup> | 613 ms | 2.76 s | 2.06 s | 3.57 s |
 
 At degree 2<sup>22</sup> the reference's verifier rejected the reference's own proof in every run
 ("Outer commitments not secure", in `reduce_amortize`, for the same polynomial each time), and the
@@ -164,21 +168,66 @@ driver stops there. The sizes of the proofs, the same on both machines:
 | kafes, 100 bits | 56,378 B | 60,715 B | 61,715 B | 63,284 B | 65,990 B |
 | kafes, 128 bits | 64,849 B | 67,890 B | 70,315 B | 71,040 B | 73,230 B |
 
-kafes-greyhound took 1.8 to 5.0 times as long as the reference to commit, 3.6 to 10.1 times as long
-to prove and 3.3 to 11.5 times as long to verify, and its proofs are 13% to 58% larger. With the
-reference's rule, so with the reference's parameters for the commitments, it took 2.1 to 3.4, 3.6
-to 8.0 and 3.5 to 6.7 times as long. Most of a proof is jali-labrador's LaBRADOR: at degree
-2<sup>20</sup> its proof alone took 489 to 631 ms, against 74.5 and 86.1 ms for the reference's
-whole proof, and its verification 214 to 355 ms, against 37.3 and 58.6 ms.
+With the reference's rule, so with the reference's parameters for the commitments, kafes-greyhound
+committed in 0.58 to 1.28 times the reference's time: faster from degree 2<sup>24</sup> on, on both
+machines, about as fast at 2<sup>20</sup> on the Genoa (39.8 against 39.0 ms), and slower at
+2<sup>20</sup> on the Sapphire Rapids (53.0 against 41.5 ms). It took 2.98 to 7.73 times as long to
+prove and 3.56 to 6.60 times as long to verify. At 100 and 128 bits it took 0.56 to 2.53 times the
+reference's time to commit, 2.84 to 9.63 times to prove and 3.36 to 11.83 times to verify, and its
+proofs are 13% to 58% larger. Most of a proof is jali-labrador's LaBRADOR: at degree 2<sup>20</sup>
+its proof alone took 485 to 629 ms, against 74.5 and 83.5 ms for the reference's whole proof, and
+its verification 213 to 356 ms, against 37.9 and 57.5 ms. Version 0.3.2, in runs of the same kind on
+other instances of the same machines, took 2.1 to 3.4 times the reference's time to commit with the
+reference's rule, and 1.8 to 5.0 times at 100 and 128 bits, with the same proofs.
 
 Built with `-C target-cpu=native` in place of x86-64-v3, in runs of the same kind without the
-reference, kafes-greyhound committed in 0.87 to 1.00 times the time on these two machines, but
+reference, version 0.3.2 committed in 0.87 to 1.00 times the time on these two machines, but
 proved in 1.15 to 1.48 times and verified in 1.31 to 1.79 times (on the Sapphire Rapids LLVM's
 tuning for the processor keeps vector code at 256 bits, as the repository's `.cargo/config.toml`
 notes). Built for 2<sup>48</sup> − 59 (`-DLOGQ=48`), the reference's verifier rejected its own
 proofs at degrees 2<sup>20</sup> and 2<sup>24</sup> ("Aggregated dot-product constraint doesn't
 hold"), so that modulus is left out. On the EPYC Milan and the two Neoverse machines the reference
 does not run.
+
+## Against version 0.3.2
+
+This version commits faster and builds the proof's front end faster, with the same parameters,
+commitments and proofs. The prover's key holds *A* in kafes-math's word form
+(`Ring::prepare_short_words`): its entries' residues modulo up to six primes below 2<sup>29</sup>,
+in 32-bit words, whose products by the digits kafes-simd's `block_products` adds in 64-bit integers.
+Each row's sums are brought back modulo *q* once per span of the primes, in place of once per 128
+columns, a commitment multiplies *A* by up to 16 columns at a time, and their digits are formed in
+vector code. The front end forms the amortized opening *z* from three sums per row, of the
+challenges' terms ±1, ±2 and ±3, each term a window of the column's digits. On the EPYC Milan, whose
+widest kernel is AVX2, the key stays in doubles where the word form takes more primes than they do:
+in the word form there, its commitments took 0.84 to 1.11 of version 0.3.2's time from one process
+to another. The benchmarks of the results, this version over version 0.3.2 in the same runs, the
+least and the largest of the five degrees and moduli:
+
+| machine | setup | commit | prove | verify |
+|---|---|---|---|---|
+| EPYC Milan (AVX2) | 0.99 to 1.01 | 0.88 to 0.95 | 0.98 to 1.01 | 1.00 to 1.02 |
+| Xeon Sapphire Rapids (AVX-512) | 0.99 to 1.10 | 0.58 to 0.95 | 0.92 to 0.99 | 1.00 to 1.01 |
+| EPYC Genoa (AVX-512) | 0.89 to 1.01 | 0.61 to 0.97 | 0.99 to 1.00 | 0.96 to 1.05 |
+| Neoverse V2 (NEON) | 1.03 to 1.17 | 0.72 to 0.99 | 0.98 to 1.00 | 0.97 to 1.01 |
+| Neoverse N1 (NEON) | 1.04 to 1.20 | 0.68 to 0.98 | 0.97 to 1.00 | 0.98 to 1.00 |
+
+Commitments gain the most at degree 2<sup>20</sup> and at 48 and 62 bits, and the least at
+2<sup>12</sup>, with four columns. In the comparison with the reference above, against version
+0.3.2's tables there (on other instances of the same machines), commitments took 0.24 to 0.63 of
+0.3.2's time at degrees 2<sup>20</sup> to 2<sup>26</sup>, the least at the largest degrees.
+
+The setup transforms each entry of *A* modulo its word primes, two at 32 bits where the doubles took
+one, and the Neoverse machines, whose vectors hold two doubles, take up to 1.20 times version
+0.3.2's time for it. The matrices' expansion, about half of the setup, is unchanged.
+
+The front end (`prove_front`, timed alone in alternated runs on one core) took 0.33 to 0.59 of
+version 0.3.2's time on the Sapphire Rapids and the Genoa at degrees 2<sup>20</sup> and
+2<sup>24</sup>. At the benchmarks'
+degrees LaBRADOR takes most of a proof, 93% to 97% in the table of phases above, so proofs move
+little there, but its share falls as the degree grows: in the comparison with the reference, proofs
+took 0.72 to 0.91 of version 0.3.2's time at degrees 2<sup>24</sup> to 2<sup>26</sup>. Verifying
+runs neither changed part and takes the same time.
 
 ## Against jali 0.4.1
 
@@ -279,18 +328,18 @@ A dependency is built for the target's baseline unless the final build asks for 
 SSE2 without AVX2 and FMA. kafes-math's products and jali-labrador's kernels choose AVX2 or AVX-512
 at run time, so committing is as fast in such a build and proving nearly so. On the EPYC Milan, one
 thread on 1 of 8 vCPUs, at degree 2<sup>16</sup>, *q* = 2<sup>32</sup> − 99 and 128 bits
-(`examples/greyhound.rs`), the median of six runs each:
+(`examples/greyhound.rs`), the median of six runs of three repetitions each:
 
-| | jali-labrador: baseline x86-64 | x86-64-v3 | `-C target-cpu=native` | jali 0.4.1: baseline x86-64 | x86-64-v3 | `-C target-cpu=native` |
-|---|---|---|---|---|---|---|
-| commit | 12.9 ms | 12.8 ms | 13.0 ms | 13.2 ms | 13.3 ms | 13.0 ms |
-| prove | 225 ms | 213 ms | 214 ms | 902 ms | 417 ms | 407 ms |
-| verify | 110 ms | 107 ms | 107 ms | 407 ms | 210 ms | 205 ms |
+| | baseline x86-64 | x86-64-v3 | `-C target-cpu=native` |
+|---|---|---|---|
+| commit | 12.3 ms | 12.2 ms | 12.3 ms |
+| prove | 217 ms | 206 ms | 205 ms |
+| verify | 110 ms | 107 ms | 106 ms |
 
-A baseline build proves 6% and verifies 2% slower than one for x86-64-v3. With jali 0.4.1, whose
-kernels were for AVX-512 only, it proved and verified half as fast, so version 0.2.2 advised
-building for x86-64-v3 or for the processor. Version 0.2.0 committed 18 times slower in a baseline
-build.
+A baseline build commits as fast as one for x86-64-v3, and proves 5% and verifies 3% slower. With
+jali 0.4.1, whose kernels were for AVX-512 only, a baseline build of version 0.2.2 proved in 902 ms
+against 417 ms for x86-64-v3 and verified in 407 against 210 ms, so that version advised building
+for x86-64-v3 or for the processor. Version 0.2.0 committed 18 times slower in a baseline build.
 
 ## The tail
 
@@ -299,10 +348,13 @@ commitment of 1,296 B and a proof of 62,720 B:
 
 | the tail, one table of 2<sup>16</sup> digits | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
 |---|---|---|---|---|---|
-| setup | 18.57 ms | 17.29 ms | 15.21 ms | 14.18 ms | 24.82 ms |
-| commit | 1.714 ms | 1.811 ms | 1.323 ms | 2.314 ms | 4.279 ms |
-| prove | 56.84 ms | 64.87 ms | 57.59 ms | 60.34 ms | 100.8 ms |
-| verify | 37.10 ms | 43.57 ms | 38.05 ms | 42.16 ms | 67.30 ms |
+| setup | 18.59 ms | 17.31 ms | 15.25 ms | 14.22 ms | 24.69 ms |
+| commit | 1.747 ms | 1.787 ms | 1.242 ms | 2.275 ms | 4.223 ms |
+| prove | 56.93 ms | 65.65 ms | 56.59 ms | 60.52 ms | 101.0 ms |
+| verify | 37.35 ms | 43.28 ms | 38.86 ms | 42.24 ms | 67.19 ms |
+
+The tail's matrices stay in the doubles of `Ring::prepare_short`, and its times are within 4% of
+version 0.3.2's in the same runs (commitments 0.96 to 1.02 of theirs).
 
 ## Threads
 
@@ -312,12 +364,15 @@ degree 2<sup>20</sup>, *q* = 2<sup>32</sup> − 99 and 128 bits, the second of t
 
 | degree 2<sup>20</sup>, 2<sup>32</sup> − 99 | 1 thread | 2 threads | 4 threads | 8 threads | 16 threads |
 |---|---|---|---|---|---|
-| commit | 134 ms | 73.7 ms | 47.6 ms | 25.2 ms | 30.4 ms |
-| prove | 643 ms | 508 ms | 420 ms | 374 ms | 379 ms |
-| its LaBRADOR proof | 565 ms | 454 ms | 382 ms | 345 ms | 350 ms |
-| verify | 358 ms | 286 ms | 243 ms | 224 ms | 227 ms |
-| its LaBRADOR verification | 330 ms | 260 ms | 224 ms | 206 ms | 210 ms |
+| commit | 81.9 ms | 43.1 ms | 29.4 ms | 24.2 ms | 19.0 ms |
+| prove | 630 ms | 489 ms | 411 ms | 386 ms | 371 ms |
+| its LaBRADOR proof | 563 ms | 447 ms | 379 ms | 361 ms | 346 ms |
+| verify | 377 ms | 294 ms | 243 ms | 222 ms | 225 ms |
+| its LaBRADOR verification | 331 ms | 264 ms | 226 ms | 204 ms | 208 ms |
 
-On 8 threads committing takes 5.3 times less time than on one, but proving only 1.7 times and
-verifying 1.6 times: jali-labrador's LaBRADOR, most of both, takes 1.6 times less. On 16 threads,
-the cores' second threads included, committing takes 30.4 ms, proving 379 ms and verifying 227 ms.
+On 16 threads, the cores' second threads included, committing takes 4.3 times less time than on
+one, and on 8 threads 3.4 times. Version 0.3.2, alternated with this version in the same runs,
+committed in 134 ms on one thread, 24.4 ms on 8 and 35.4 ms on 16. With 43 columns at this degree,
+a commitment has six products of at most eight columns, which leaves threads without one from 8
+threads on, in both versions. Proving takes 1.7 times less time on 16 threads than on one, and
+verifying 1.7 times on 8: jali-labrador's LaBRADOR, most of both, takes 1.6 times less.

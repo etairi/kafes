@@ -256,11 +256,12 @@ dependencies = [
 
 [[package]]
 name = "kafes-greyhound"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "jali-labrador",
  "kafes-math",
  "kafes-sampling",
+ "kafes-simd",
  "kafes-transcript",
  "rand",
  "thiserror",

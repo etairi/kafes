@@ -116,7 +116,8 @@ impl PublicParams {
     }
 
     /// The prover's key: $A$ in the transform domain, with the primes that products by digits
-    /// of the polynomial need.
+    /// of the polynomial need, in kafes-math's word form (32-bit residues, products summed in
+    /// 64-bit integers) where the digits allow it.
     ///
     /// # Errors
     /// Arithmetic errors.
@@ -124,7 +125,7 @@ impl PublicParams {
         let p = &self.params;
         let norm = crate::commit::digit_bound(p.q, p.b, p.f);
         Ok(ProverKey {
-            a: self.ring.prepare_short(&self.key.a, norm)?,
+            a: self.ring.prepare_short_words(&self.key.a, norm)?,
         })
     }
 

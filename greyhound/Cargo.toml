@@ -1,6 +1,6 @@
 [package]
 name = "kafes-greyhound"
-version = "0.3.2"
+version = "0.3.3"
 description = "Greyhound (Nguyen and Seiler, CRYPTO 2024): commitments to polynomials over prime fields, evaluation proofs reduced to LaBRADOR's principal relation, and the LaBRADOR proof of that relation by jali"
 documentation = "https://docs.rs/kafes-greyhound"
 readme = "README.md"
@@ -39,6 +39,8 @@ parallel = ["kafes-math/parallel", "jali-labrador/parallel"]
 [dependencies]
 kafes-math.workspace = true
 kafes-sampling.workspace = true
+# kafes-math's vectorized computations, for the amortized opening's loops (`eval.rs`).
+kafes-simd.workspace = true
 kafes-transcript.workspace = true
 # jali-labrador 0.5.0 is the module `labrador` of jali 0.4.4 as a crate of its own, without the
 # other proof systems of jali. Its proofs and transcripts are those of jali 0.4.1, which this crate

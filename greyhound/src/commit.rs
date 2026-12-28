@@ -18,9 +18,22 @@ use crate::params::{N, Params};
 use crate::pcs::{ProverKey, PublicParams};
 use kafes_math::par::loops::*;
 use kafes_math::{Poly, Ring, rns::NADDS};
+use kafes_simd::Vectorize;
 
-/// Columns committed together by one sequential product (they share the reads of $A$).
-const GROUP: usize = 8;
+/// The most columns committed together by one sequential product: they share the reads of $A$,
+/// so more columns read it fewer times.
+const GROUP: usize = 16;
+
+/// The fewest columns of one sequential product, which the threads share when there are few
+/// columns ([`group`]).
+const MIN_GROUP: usize = 8;
+
+/// The columns of one sequential product for $n$ columns: [`GROUP`], or fewer, down to
+/// [`MIN_GROUP`], so that every thread of the pool has two products when it can.
+fn group(n: usize) -> usize {
+    let products = 2 * kafes_math::par::current_num_threads();
+    n.div_ceil(products.max(1)).clamp(MIN_GROUP, GROUP)
+}
 
 /// A commitment: $u_1 \in \mathcal R_q^{\kappa_1}$.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,24 +128,41 @@ pub(crate) fn digit_bound(q: u64, d: u32, parts: usize) -> u64 {
     Digits::new(d, parts).bound((q - 1) / 2)
 }
 
-/// `out` = digits `digit` of the centred coefficients of ring element `idx` of `poly`, or zero
-/// past its end.
-#[inline]
-pub(crate) fn fill_digit(
-    ring: &Ring,
-    poly: &[u64],
-    idx: usize,
-    digits: &Digits,
-    digit: usize,
-    out: &mut [i64],
-) {
-    if (idx + 1) * N <= poly.len() {
-        let zq = ring.zq();
-        for (o, x) in out.iter_mut().zip(&poly[idx * N..(idx + 1) * N]) {
-            *o = digits.digit(zq.to_centered(*x), digit);
+/// The entries `piece` of column `col`'s digit vector $\hat{\mathbf s}_{col}$, $N$ values each
+/// into `out`: entry $km + j$ is digit $k$ of the centred coefficients of ring element
+/// $col \cdot m + j$ of `poly`, residues below $q$ ([`check_poly`]), or zero past its end. A
+/// computation of [`kafes_simd::vectorize`], whose loops the processor's widest vectors run.
+struct ColumnDigits<'a> {
+    poly: &'a [u64],
+    q: u64,
+    digits: Digits,
+    m: usize,
+    col: usize,
+    piece: core::ops::Range<usize>,
+    out: &'a mut [i64],
+}
+
+impl Vectorize for ColumnDigits<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let (q, half) = (self.q, self.q / 2);
+        for (e, slot) in self.piece.clone().zip(self.out.as_chunks_mut::<N>().0) {
+            let (k, idx) = (e / self.m, self.col * self.m + e % self.m);
+            if (idx + 1) * N <= self.poly.len() {
+                for (o, x) in slot.iter_mut().zip(&self.poly[idx * N..(idx + 1) * N]) {
+                    let centred = if *x > half {
+                        *x as i64 - q as i64
+                    } else {
+                        *x as i64
+                    };
+                    *o = self.digits.digit(centred, k);
+                }
+            } else {
+                slot.fill(0);
+            }
         }
-    } else {
-        out.fill(0);
     }
 }
 
@@ -152,11 +182,10 @@ pub fn commit(pp: &PublicParams, pk: &ProverKey, poly: &[u64]) -> Result<(Commit
         .step_by(NADDS)
         .map(|s| s..(s + NADDS).min(mf))
         .collect();
-    let groups: Vec<core::ops::Range<usize>> = (0..n)
-        .step_by(GROUP)
-        .map(|s| s..(s + GROUP).min(n))
-        .collect();
-    // Inner commitments t_i = A s_i, GROUP columns per sequential product.
+    let size = group(n);
+    let groups: Vec<core::ops::Range<usize>> =
+        (0..n).step_by(size).map(|s| s..(s + size).min(n)).collect();
+    // Inner commitments t_i = A s_i, `group(n)` columns per sequential product.
     let t: Vec<Vec<Poly>> = groups
         .par_iter()
         .map(|cols| {
@@ -165,10 +194,15 @@ pub fn commit(pp: &PublicParams, pk: &ProverKey, poly: &[u64]) -> Result<(Commit
                 cols.len(),
                 pieces.iter().cloned(),
                 |v, piece, out| {
-                    let col = cols.start + v;
-                    for (slot, e) in out.as_chunks_mut::<N>().0.iter_mut().zip(piece) {
-                        fill_digit(ring, poly, col * m + e % m, &digits, e / m, slot);
-                    }
+                    kafes_simd::vectorize(ColumnDigits {
+                        poly,
+                        q: p.q,
+                        digits,
+                        m,
+                        col: cols.start + v,
+                        piece,
+                        out,
+                    });
                     Ok(())
                 },
             )

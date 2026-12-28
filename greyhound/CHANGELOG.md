@@ -3,6 +3,35 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.3.3] - 2026-12-29
+
+Parameters, commitments and proofs are those of 0.3.2, byte for byte, and the API of 0.3.2 is
+unchanged. It needs kafes-math 0.1.6 and kafes-simd 0.2.4.
+
+### Changed
+
+- Commitments are faster. The prover's key holds *A* in kafes-math's word form
+  (`Ring::prepare_short_words`), whose products kafes-simd's `block_products` multiplies and adds in
+  64-bit integers, each row's sums brought back modulo *q* once per span of its primes in place of
+  once per 128 columns, and a commitment multiplies *A* by up to 16 columns at a time (as few as 8,
+  so that each of Rayon's threads has two products when it can), their digits formed in vector code
+  without branches. Where the widest kernel of `block_products` is AVX2, the key stays in doubles
+  for digits that take more word primes than primes of doubles. On one core, with the reference's
+  parameters at *q* = 2<sup>32</sup> − 99, a commitment at degree 2<sup>24</sup> took 0.750 s on a
+  Xeon Sapphire Rapids and 0.590 s on an EPYC Genoa, where version 0.3.2 took 2.31 and 1.75 s and
+  the authors' C implementation 0.813 and 0.771 s. In the benchmarks at 128 bits commitments take
+  0.58 to 0.99 of version 0.3.2's time on the five machines of `docs/performance.md`.
+- The front end forms the amortized opening *z* = ∑ *c*<sub>*i*</sub> ŝ<sub>*i*</sub> from three
+  sums per row, of the challenges' terms ±1, ±2 and ±3, each term a window of the column's digits
+  laid out after their negations, in vector code: 0.33 to 0.59 of version 0.3.2's time at degrees
+  2<sup>20</sup> and 2<sup>24</sup> on the Sapphire Rapids and the Genoa. Proofs at degrees
+  2<sup>24</sup> to 2<sup>26</sup> take 0.72 to 0.91 of version 0.3.2's time there, and at the
+  benchmarks' smaller degrees, where jali-labrador's LaBRADOR takes 93% to 97% of a proof, 0.92 to
+  1.01.
+- The setup takes 0.89 to 1.10 of version 0.3.2's time on the three x86-64 machines and 1.03 to
+  1.20 on the Neoverse machines: the word form transforms each entry of *A* modulo two primes at
+  32 bits, where the doubles took one.
+
 ## [0.3.2] - 2026-12-28
 
 Parameters, commitments and proofs are those of 0.3.1, byte for byte, for every claim that 0.3.1
