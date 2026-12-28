@@ -408,6 +408,20 @@ impl Ring {
         self.plan.prepare_short(m, norm)
     }
 
+    /// [`Ring::prepare_short`] in the word form of [`crate::rns::Plan::prepare_short_words`]: the
+    /// same products, multiplied and added in 64-bit integers, for a matrix that multiplies many
+    /// vectors in pieces ([`Ring::mat_vec_prepared_pieces_many_with`]). For norms from the
+    /// smallest word prime on (536,543,233, about $2^{29}$), sums that six word primes do not hold,
+    /// and where the doubles multiply as fast on this processor, the matrix of
+    /// [`Ring::prepare_short`].
+    ///
+    /// # Errors
+    /// [`Error::Length`] for polynomials without $d$ coefficients, and in the word form for rows of
+    /// different lengths.
+    pub fn prepare_short_words(&self, m: &[Vec<Poly>], norm: u64) -> Result<Prepared> {
+        self.plan.prepare_short_words(m, norm)
+    }
+
     /// [`Ring::mat_vec`] of a vector of centered coefficients of absolute value at most `norm`,
     /// with fewer primes when they suffice ([`crate::rns`]).
     ///

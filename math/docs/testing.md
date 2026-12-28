@@ -28,6 +28,16 @@ Part of the documentation of kafes-math, whose
   *q* = 2<sup>32</sup> − 99, 2<sup>52</sup> − 395 and 2<sup>61</sup> − 259 and seven pairs (*d*, *K*).
 * Unit tests of the word arithmetic, the CRT, the FMA transforms, the residue number system, the
   Montgomery forms and the range polynomials (`nodes`), each against a direct computation.
+* **The word form** (unit tests of `rns::words` and `fma`): the products of `prepare_short_words`
+  against those of `prepare_short` with doubles, for moduli of 4 to 63 bits, degrees 4, 16 and 64,
+  rows and vectors in every remainder of the kernels' tiles, norms at the limit of each number of
+  word primes with entries at the norm, rows long enough for several folds and flushes, and covers
+  in pieces of 1, 7, 9 and `NADDS` entries and an irregular one, through
+  `mat_vec_prepared_pieces_many_with`, `mat_vec_prepared_pieces` and `mat_vec_prepared`; the
+  refusal of a coefficient above the norm, the fallback to `prepare_short` where the word primes do
+  not suffice, and ragged rows; the fold for every word prime at 0, around the multiples of the
+  prime, at the ends of `i64` and on random values, a congruent residue below 0.57 *p*; the word
+  primes against their rule, and their transforms and products against the schoolbook product.
 * **The vector instructions** (unit tests of `fma`): every transform, product and reduction under
   every choice of `kafes_simd::vectorize` that the processor has (the build's code, AVX2 with FMA,
   AVX-512) against the build's code, bit for bit, for every prime, every size from 2 to 4096 and
@@ -47,8 +57,8 @@ The random tests use fixed seeds, so every run checks the same cases.
 
 * `tests/fixtures/subfield_*.json` come from `tools/gen_fixtures.py`, which runs the Sage
   reference `tools/subfield.py`: `sage -python math/tools/gen_fixtures.py`.
-* `tools/ntt_primes.sage` prints the NTT primes of `src/ntt.rs` and `src/fma.rs`:
-  `sage math/tools/ntt_primes.sage`.
+* `tools/ntt_primes.sage` prints the NTT primes of `src/ntt.rs` and `src/fma.rs` (`FMA_PRIMES` and
+  `WORD_PRIMES`, SageMath 10.9): `sage math/tools/ntt_primes.sage`.
 
 ## Running
 

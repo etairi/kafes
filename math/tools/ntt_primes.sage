@@ -1,4 +1,5 @@
-# NTT primes of kafes-math (math/src/ntt.rs, NTT_PRIMES, and math/src/fma.rs, FMA_PRIMES).
+# NTT primes of kafes-math (math/src/ntt.rs, NTT_PRIMES, and math/src/fma.rs, FMA_PRIMES and
+# WORD_PRIMES).
 #
 # Run:  sage math/tools/ntt_primes.sage
 #
@@ -62,4 +63,7 @@ table("NTT_PRIMES", 62, 9)
 # The primes of the fused multiply-add transforms (math/src/fma.rs), which work on doubles:
 # below 2^50 their residues and lazy sums are exact integers.
 table("FMA_PRIMES", 50, 3)
+# The word primes (math/src/fma.rs, WORD_PRIMES): below 2^29, whose residues fit 32-bit words and
+# whose products of two centered residues, below 2^56, add up exactly in 64 bits.
+table("WORD_PRIMES", 29, 6)
 print(version())

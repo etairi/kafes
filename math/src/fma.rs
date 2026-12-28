@@ -57,6 +57,22 @@ pub const FMA_PRIMES: [(u64, u64); 3] = [
     (1125899906424833, 250104509277401),
 ];
 
+/// The word primes, in descending order, each with a primitive $2^{13}$-th root of unity: the six
+/// largest primes below $2^{29}$ with $p \equiv 1 \pmod{2^{13}}$, from `tools/ntt_primes.sage`
+/// (the rule of [`FMA_PRIMES`]). A residue, centered, fits a 32-bit word with room to spare, and a
+/// product of two is below $2^{56}$, so 64-bit integers add up more than a hundred of them exactly:
+/// the products of [`crate::rns::Plan::prepare_short_words`] multiply and add in those words, and
+/// their transforms are the transforms of this module, which hold for every prime below $2^{50}$.
+/// The product of the six exceeds $2^{173.99}$.
+pub const WORD_PRIMES: [(u64, u64); 6] = [
+    (536813569, 327210582),
+    (536690689, 176946644),
+    (536641537, 321217896),
+    (536616961, 275934377),
+    (536608769, 210129542),
+    (536543233, 448696700),
+];
+
 /// The most polynomials of one forward transform: enough that the shortest loop of a transform
 /// fills a vector of 512 bits, and the loops of narrower vectors run several times.
 pub const LANES: usize = 8;
@@ -128,7 +144,7 @@ pub(crate) struct FmaPlan {
     inverse_twiddles: Vec<(f64, f64)>,
     /// $d^{-1}$, centered, with its ratio to $p$.
     scale: (f64, f64),
-    /// $g = 2^{50} - p$, below $2^{19}$.
+    /// $g = 2^{50} - p$, below $2^{19}$ ([`FmaPlan::lift`]), or zero for a word prime.
     gap: u64,
 }
 
@@ -151,6 +167,25 @@ impl FmaPlan {
             .ok_or(Error::Parameter(
                 "an FMA prime is 2^50 less a number below 2^19",
             ))?;
+        Ok(Self::with_prime(prime, root, d, gap))
+    }
+
+    /// The plan of word prime `index` of [`WORD_PRIMES`] and a power of two $2 \le d \le$
+    /// [`crate::ntt::MAX_DEGREE`]: the same transforms, for doubles of absolute value below $p$,
+    /// without [`FmaPlan::lift`] (its inputs are already below $p$).
+    ///
+    /// # Errors
+    /// [`Error::Parameter`] for an index outside the table.
+    pub(crate) fn word(index: usize, d: usize) -> Result<Self> {
+        let (prime, root) = *WORD_PRIMES
+            .get(index)
+            .ok_or(Error::Parameter("word prime index"))?;
+        Ok(Self::with_prime(prime, root, d, 0))
+    }
+
+    /// The plan of `prime`, with its root of order $2^{13}$, for size $d$; `gap` as for
+    /// [`FmaPlan::lift`], zero for a plan without it.
+    fn with_prime(prime: u64, root: u64, d: usize, gap: u64) -> Self {
         let psi = root_of_unity(prime, root, d);
         let psi_inverse = pow_mod(psi, prime - 2, prime);
         let p = prime as f64;
@@ -170,7 +205,7 @@ impl FmaPlan {
                 .map(|i| centered(powers[((i as u32).reverse_bits() >> (32 - bits)) as usize]))
                 .collect()
         };
-        Ok(Self {
+        Self {
             prime,
             d,
             p,
@@ -179,7 +214,7 @@ impl FmaPlan {
             inverse_twiddles: twiddles(psi_inverse),
             scale: centered(pow_mod(d as u64, prime - 2, prime)),
             gap,
-        })
+        }
     }
 
     /// The prime $p$.
@@ -193,6 +228,7 @@ impl FmaPlan {
     /// of $p$ at most gives $|c| \bmod p$, without a division.
     #[inline(always)]
     pub(crate) fn lift(&self, c: i64) -> f64 {
+        debug_assert!(self.gap > 0, "a plan of a word prime takes no lift");
         let x = c.unsigned_abs();
         let r = (x & LOW_50) + (x >> 50) * self.gap;
         let r =
@@ -665,12 +701,85 @@ mod tests {
         assert!(product > 149.99, "{product}");
     }
 
+    /// The word table against its definition: the six largest primes below $2^{29}$ with $2^{13}
+    /// \mid p - 1$ (no other such prime above the first or between two of them), in descending
+    /// order, with roots of order $2^{13}$.
+    #[test]
+    fn the_word_table_holds_the_six_largest_primes_below_two_to_the_29() {
+        let mut expected = Vec::new();
+        let mut p = ((1u64 << 29) - 2) / (1 << 13) * (1 << 13) + 1;
+        while expected.len() < WORD_PRIMES.len() {
+            if is_prime(p) {
+                expected.push(p);
+            }
+            p -= 1 << 13;
+        }
+        let table: Vec<u64> = WORD_PRIMES.iter().map(|(p, _)| *p).collect();
+        assert_eq!(table, expected);
+        for (p, root) in WORD_PRIMES {
+            assert!(p < 1 << 29 && (p - 1).is_multiple_of(1 << 13));
+            assert_eq!(pow_mod(root, 1 << 12, p), p - 1);
+        }
+        let product: f64 = WORD_PRIMES.iter().map(|(p, _)| (*p as f64).log2()).sum();
+        assert!(product > 173.99, "{product}");
+    }
+
+    /// The transforms of the word primes, which hold for every prime below $2^{50}$: for one to
+    /// [`LANES`] polynomials and sizes 2 to 256, worst-case and random residues centered, the
+    /// bound on the values, the round trip and the product against the definition.
+    #[test]
+    fn word_products_equal_the_schoolbook_product() {
+        let mut rng = SplitMix(37);
+        for (index, (p, _)) in WORD_PRIMES.into_iter().enumerate() {
+            for log_d in [1, 3, 6, 8] {
+                let d = 1usize << log_d;
+                let plan = FmaPlan::word(index, d).unwrap();
+                let ops = operands(&mut rng, p, d);
+                let centered = |x: &u64| {
+                    if *x > p / 2 {
+                        *x as f64 - p as f64
+                    } else {
+                        *x as f64
+                    }
+                };
+                for lanes in [1, 3, LANES] {
+                    for offset in [0, 5] {
+                        let chosen: Vec<&Vec<u64>> =
+                            (0..lanes).map(|l| &ops[(offset + l) % ops.len()]).collect();
+                        let polys: Vec<Vec<f64>> = chosen
+                            .iter()
+                            .map(|x| x.iter().map(centered).collect())
+                            .collect();
+                        let forms = transformed(&plan, &polys);
+                        for (form, poly) in forms.iter().zip(&chosen) {
+                            for value in form {
+                                assert!(value.abs() <= 0.51 * plan.p && value.fract() == 0.0);
+                            }
+                            let mut back = form.clone();
+                            plan.inverse(&mut back);
+                            assert_eq!(plan.residues(&back), **poly, "word prime {index}");
+                        }
+                        let last = lanes - 1;
+                        let mut acc = vec![0f64; d];
+                        plan.mac(&mut acc, &forms[0], &forms[last]);
+                        plan.inverse(&mut acc);
+                        assert_eq!(
+                            plan.residues(&acc),
+                            schoolbook(chosen[0], chosen[last], p),
+                            "word prime {index}, d {d}, lanes {lanes}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// The three operations at both ends of their ranges and on random operands, for every prime,
     /// against exact integers: the results are integers, congruent and within the stated bounds.
     #[test]
     fn the_operations_are_exact_at_the_ends_of_their_ranges() {
         let mut rng = SplitMix(34);
-        for (prime, _) in FMA_PRIMES {
+        for (prime, _) in FMA_PRIMES.into_iter().chain(WORD_PRIMES) {
             let pi = i128::from(prime);
             let p = prime as f64;
             let p_inverse = 1.0 / p;

@@ -3,6 +3,42 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.1.6] - 2026-12-28
+
+Products, transforms and every value are those of 0.1.5, bit for bit, and the API of 0.1.5 is
+unchanged but for the additions below. It needs kafes-simd 0.2.4.
+
+### Added
+
+- `rns::Plan::prepare_short_words` and `Ring::prepare_short_words`: `prepare_short` in a word form,
+  for a matrix that multiplies many vectors of small coefficients in pieces
+  (`mat_vec_prepared_pieces_many_with`). Each entry of the matrix is transformed modulo the word
+  primes that the vectors' norm needs, and its residues are kept centered in 32-bit words, eight
+  entries side by side. A vector's pieces are transformed the same way as they arrive, and
+  kafes-simd's `block_products` multiplies and adds the words in 64-bit integers. A sum takes the
+  products of at most 112 blocks between two folds, each fold leaving a congruent residue below
+  2<sup>28.17</sup>, and is brought back by the CRT of the word primes once per span of products
+  that they hold. Every step is exact, so the products are those of `prepare_short`. The matrix
+  stays that of `prepare_short` for norms from the smallest word prime on, and where the doubles
+  multiply as fast: on a processor whose widest kernel of `block_products` is AVX2, for norms that
+  take more word primes than primes of doubles. On one core, the products of an 8 × 256 matrix by
+  16 vectors of digits of at most 2<sup>7</sup>, in pieces of 128 entries, took 0.61 to 0.64 of the
+  doubles' time at *q* = 2<sup>32</sup> − 99 on the five machines of `docs/performance.md`, and
+  0.82 to 0.89 at 2<sup>62</sup> − 171 on the four machines with the AVX-512F or NEON kernels (the
+  EPYC Milan keeps the doubles there).
+- `fma::WORD_PRIMES`: the six largest primes below 2<sup>29</sup> with *p* ≡ 1 (mod
+  2<sup>13</sup>), each with a primitive 2<sup>13</sup>-th root of unity, from
+  `tools/ntt_primes.sage` (SageMath 10.9). Their product exceeds 2<sup>173.99</sup>.
+
+### Changed
+
+- `Plan::mat_vec_prepared_pieces` and `Plan::mat_vec_prepared_pieces_many_with` keep each sum across
+  pieces and bring it back modulo *q* when the products since would pass the span of the matrix's
+  primes, the most products whose sum their CRT recovers, in place of once per piece of at most
+  `NADDS` (128) entries. The products are the same. With this change alone, kafes-greyhound's
+  commitments, which go through these products, took 0.81 to 0.91 of their time on one core of a
+  Xeon Sapphire Rapids.
+
 ## [0.1.5] - 2026-12-27
 
 Products, transforms and every value are those of 0.1.4, bit for bit, and the API of 0.1.4 is

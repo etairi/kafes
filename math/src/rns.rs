@@ -21,6 +21,16 @@
 //! such a bound on the vector, [`Plan::prepare_short`] and [`Plan::mat_vec_short`] take the first
 //! primes that satisfy this, often fewer, and check the bound on the vector.
 //!
+//! **Long sums.** The prepared products of vectors given in pieces
+//! ([`Plan::mat_vec_prepared_pieces`], [`Plan::mat_vec_prepared_pieces_many`]) go on summing in
+//! the NTT form from one piece to the next, up to the most products whose sums the primes still
+//! recover: a sum of $c$ products of centered entries, of absolute value at most $\lfloor q/2
+//! \rfloor$, by vector coefficients of absolute value at most $\beta$ ($\lfloor q/2 \rfloor$ for
+//! a full-range vector) has coefficients of absolute value at most $c n \lfloor q/2 \rfloor
+//! \beta$, below $P/2$ while $2 c n \lfloor q/2 \rfloor \beta < P$. The largest such $c$ is the
+//! span of a [`Prepared`] matrix, at least $2 \cdot \mathrm{NADDS}$ by the rules above, and one
+//! CRT then serves that many products in place of [`NADDS`].
+//!
 //! **Split products.** For vectors of small coefficients, [`Plan::prepare_split`] cuts each entry
 //! of a matrix, centered, into $a_1 2^s + a_0$ with both parts of absolute value about $\sqrt{q/2}$
 //! ([`Split`]): a sum of $c$ products of a part by a vector of norm $\beta$ is at most $c n
@@ -46,6 +56,10 @@ use core::hint::select_unpredictable;
 use core::ops::Range;
 use crypto_bigint::{U64, U576};
 use kafes_simd::Vectorize;
+use std::sync::OnceLock;
+
+mod words;
+use words::{WordPlans, Words};
 
 /// The number of products accumulated in the NTT domain before one CRT reconstruction (jali,
 /// `src/params/moduli.rs`).
@@ -63,6 +77,9 @@ pub struct Plan {
     plans: Vec<FmaPlan>,
     /// The CRT of the first prime, of the first two primes, and so on.
     crts: Vec<SmallCrt>,
+    /// The plans of the word primes, made when a matrix first takes them
+    /// ([`Plan::prepare_short_words`]).
+    words: OnceLock<WordPlans>,
 }
 
 /// The residues of a polynomial modulo each selected prime, in the NTT form.
@@ -191,6 +208,10 @@ pub struct Scratch {
     lanes: Vec<f64>,
     doubles: Vec<f64>,
     accs: Vec<Accumulator>,
+    /// The buffers of the word form ([`Plan::prepare_short_words`]).
+    words_staged: Vec<i64>,
+    words_pending: Vec<[i32; 8]>,
+    words_sums: Vec<[i64; 8]>,
 }
 
 /// `buffer` with at least `len` entries.
@@ -210,6 +231,10 @@ pub struct Prepared {
     /// The primes of the residues, and the bound on the vectors they suffice for.
     primes: usize,
     norm: u64,
+    /// The most products by such vectors whose sum one CRT recovers ([`Plan::span`]).
+    span: usize,
+    /// The matrix in the word form ([`Plan::prepare_short_words`]), in place of `rows`.
+    words: Option<Words>,
 }
 
 /// A matrix for vectors of small coefficients in the NTT form of one prime, the first of
@@ -286,24 +311,76 @@ impl Plan {
             half_q: q / 2,
             plans,
             crts,
+            words: OnceLock::new(),
         })
     }
 
     /// The least number of primes for sums of at most [`NADDS`] products by a vector of
     /// coefficients of absolute value at most `norm` (module documentation).
     fn primes_for(&self, norm: u64) -> usize {
-        // 2 norm (q-1) n NADDS < 2^64 * 2^63 * 2^19 fits 576 bits; a larger norm takes all primes.
+        let moduli: Vec<u64> = self.plans.iter().map(FmaPlan::modulus).collect();
+        // A larger norm takes all primes.
+        self.primes_needed(&moduli, norm).min(moduli.len())
+    }
+
+    /// The least $k$ such that the product of the first $k$ of `moduli` exceeds $2 \cdot
+    /// \mathrm{norm} (q-1) n \cdot \mathrm{NADDS}$, or one more than their number if none does.
+    fn primes_needed(&self, moduli: &[u64], norm: u64) -> usize {
+        // 2 norm (q-1) n NADDS < 2^64 * 2^63 * 2^19 fits 576 bits, as does a product of the
+        // moduli of the tables.
         let bound = U576::from_u64(self.q - 1)
             .wrapping_mul(&U576::from_u64(2 * norm.min(self.half_q)))
             .wrapping_mul(&U576::from_u64((self.n * NADDS) as u64));
         let mut product = U576::ONE;
-        for (k, plan) in self.plans.iter().enumerate() {
-            product = product.wrapping_mul(&U64::from_u64(plan.modulus()));
+        for (k, p) in moduli.iter().enumerate() {
+            product = product.wrapping_mul(&U64::from_u64(*p));
             if product > bound {
                 return k + 1;
             }
         }
-        self.plans.len()
+        moduli.len() + 1
+    }
+
+    /// The span of the first `primes` primes for vector coefficients of absolute value at most
+    /// `norm` (module documentation, long sums): the largest $c$ with $2 c n \lfloor q/2 \rfloor
+    /// \cdot \mathrm{norm} < P$, at most $2^{62} - 1$ (also for `norm` zero, whose products are
+    /// zero) and at most `usize::MAX`.
+    fn span(&self, primes: usize, norm: u64) -> usize {
+        let moduli: Vec<u64> = self.plans[..primes].iter().map(FmaPlan::modulus).collect();
+        self.span_of(&moduli, norm)
+    }
+
+    /// [`Plan::span`] for the product $P$ of `moduli`.
+    fn span_of(&self, moduli: &[u64], norm: u64) -> usize {
+        let cap = (1u64 << 62) - 1;
+        let to_usize = |c: u64| usize::try_from(c).unwrap_or(usize::MAX);
+        let norm = norm.min(self.half_q);
+        if norm == 0 {
+            return to_usize(cap);
+        }
+        let mut product = U576::ONE;
+        for p in moduli {
+            product = product.wrapping_mul(&U64::from_u64(*p));
+        }
+        // 2 n floor(q/2) norm < 2^13 2^62 2^62 and c < 2^62: every product fits 576 bits.
+        let unit = U576::from_u64(2 * self.n as u64)
+            .wrapping_mul(&U576::from_u64(self.half_q))
+            .wrapping_mul(&U576::from_u64(norm));
+        let fits = |c: u64| U576::from_u64(c).wrapping_mul(&unit) < product;
+        // fits(low) holds and fits(high) fails, or high is the cap.
+        let (mut low, mut high) = (0u64, cap);
+        if fits(high) {
+            return to_usize(high);
+        }
+        while high - low > 1 {
+            let middle = low + (high - low) / 2;
+            if fits(middle) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        to_usize(low)
     }
 
     /// [`Error::Overflow`] if a centered coefficient of a polynomial of `v` has an absolute value
@@ -584,7 +661,21 @@ impl Plan {
             .par_iter()
             .map(|row| self.forward_all(row.as_ref(), primes))
             .collect();
-        Ok(Prepared { rows, primes, norm })
+        // A matrix of all the primes takes full-range vectors (its bound is not checked).
+        let bound = if primes < self.plans.len() {
+            norm
+        } else {
+            self.half_q
+        };
+        let span = self.span(primes, bound);
+        debug_assert!(span >= NADDS, "every piece fits one sum");
+        Ok(Prepared {
+            rows,
+            primes,
+            norm,
+            span,
+            words: None,
+        })
     }
 
     /// [`Plan::mat_vec`] of a matrix from [`Plan::prepare`].
@@ -597,6 +688,38 @@ impl Plan {
     where
         B: AsRef<[u64]> + Sync,
     {
+        if let Some(w) = &m.words {
+            if w.cols() != v.len() {
+                return Err(Error::Length {
+                    expected: v.len(),
+                    actual: w.cols(),
+                });
+            }
+            for x in v {
+                self.check(x.as_ref())?;
+            }
+            self.check_short(v, m.norm)?;
+            let n = self.n;
+            let pieces = (0..v.len())
+                .step_by(NADDS)
+                .map(|s| s..(s + NADDS).min(v.len()));
+            let mut products = self.words_pieces_many(
+                &mut Scratch::default(),
+                m,
+                w,
+                1,
+                pieces,
+                |_, piece, out| {
+                    for (entry, values) in v[piece].iter().zip(out.chunks_exact_mut(n)) {
+                        for (o, x) in values.iter_mut().zip(entry.as_ref()) {
+                            *o = self.centered(*x);
+                        }
+                    }
+                    Ok(())
+                },
+            )?;
+            return Ok(products.pop().unwrap_or_default());
+        }
         for row in &m.rows {
             if row.len() != v.len() {
                 return Err(Error::Length {
@@ -637,9 +760,10 @@ impl Plan {
     /// pieces cover the vector in order, at most [`NADDS`] entries each. Each piece is transformed
     /// into a scratch buffer (as the transforms of [`Plan::mat_vec_prepared`], [`LANES`] entries at
     /// a time; a coefficient is its own residue modulo every prime above that bound, which then
-    /// takes it without a reduction), its
-    /// products by the columns of `m` are summed in the NTT form and brought back by the CRT, and
-    /// the pieces' sums are added modulo $q$: every piece's sum is exact, so the result is that of
+    /// takes it without a reduction), and its products by the columns of `m` are added in the NTT
+    /// form to one sum per row, which the CRT brings back before the products since the last time
+    /// would exceed the span of `m` (module documentation, long sums), and at the end; those sums
+    /// are added modulo $q$. Every sum is exact, so the result is that of
     /// [`Plan::mat_vec_prepared`] on the same vector. Sequential, for callers that run many vectors
     /// in parallel.
     ///
@@ -653,6 +777,17 @@ impl Plan {
         pieces: impl IntoIterator<Item = Range<usize>>,
         mut fill: impl FnMut(Range<usize>, &mut [i64]) -> Result<()>,
     ) -> Result<Vec<Vec<u64>>> {
+        if let Some(w) = &m.words {
+            let mut products = self.words_pieces_many(
+                &mut Scratch::default(),
+                m,
+                w,
+                1,
+                pieces,
+                |_, piece, out| fill(piece, out),
+            )?;
+            return Ok(products.pop().unwrap_or_default());
+        }
         let len = m.rows.first().map_or(0, Vec::len);
         for row in &m.rows {
             if row.len() != len {
@@ -671,7 +806,11 @@ impl Plan {
         let mut transformed = vec![0f64; NADDS * primes * n];
         let mut lanes_buffer = vec![0f64; LANES * n];
         let mut doubles_buffer = vec![0f64; LANES * n];
-        let mut acc = self.zero_accumulator(primes);
+        // One sum per row, with the number of products since it was last brought back.
+        let mut accs: Vec<Accumulator> = (0..m.rows.len())
+            .map(|_| self.zero_accumulator(primes))
+            .collect();
+        let mut summed = 0;
         let mut next = 0;
         for piece in pieces {
             let count = piece.len();
@@ -697,12 +836,18 @@ impl Plan {
                     batch_index * LANES,
                 );
             }
-            for (row, sum) in m.rows.iter().zip(out.iter_mut()) {
-                for (k, x) in row[piece.clone()].iter().enumerate() {
-                    self.mac_flat(&mut acc, x, &transformed[k * primes * n..][..primes * n]);
+            if summed + count > m.span {
+                for (acc, sum) in accs.iter_mut().zip(out.iter_mut()) {
+                    self.flush_into(acc, sum);
                 }
-                self.flush_into(&mut acc, sum);
+                summed = 0;
             }
+            for (row, acc) in m.rows.iter().zip(accs.iter_mut()) {
+                for (k, x) in row[piece.clone()].iter().enumerate() {
+                    self.mac_flat(acc, x, &transformed[k * primes * n..][..primes * n]);
+                }
+            }
+            summed += count;
             next = piece.end;
         }
         if next != len {
@@ -711,12 +856,15 @@ impl Plan {
                 actual: next,
             });
         }
+        for (acc, sum) in accs.iter_mut().zip(out.iter_mut()) {
+            self.flush_into(acc, sum);
+        }
         Ok(out)
     }
 
     /// [`Plan::mat_vec_prepared_pieces`] for `vectors` vectors at once, given in the same pieces:
     /// `fill(v, piece, out)` writes the entries `piece` of vector `v`. Each prepared entry of
-    /// `m` is read once per piece for all the vectors, with one accumulator per vector, so each
+    /// `m` is read once per piece for all the vectors, with one sum per row and vector, so each
     /// vector gets the products of [`Plan::mat_vec_prepared_pieces`]. Returns the products of
     /// vector `v` at index `v`.
     ///
@@ -746,6 +894,9 @@ impl Plan {
         pieces: impl IntoIterator<Item = Range<usize>>,
         mut fill: impl FnMut(usize, Range<usize>, &mut [i64]) -> Result<()>,
     ) -> Result<Vec<Vec<Vec<u64>>>> {
+        if let Some(w) = &m.words {
+            return self.words_pieces_many(scratch, m, w, vectors, pieces, fill);
+        }
         let len = m.rows.first().map_or(0, Vec::len);
         for row in &m.rows {
             if row.len() != len {
@@ -765,6 +916,7 @@ impl Plan {
             lanes,
             doubles,
             accs,
+            ..
         } = scratch;
         // Every entry that a piece reads, it writes first: the centered values by `fill`, the
         // transforms of its entries, the lanes and their doubles by `transform_lanes`.
@@ -773,8 +925,10 @@ impl Plan {
         let transformed = at_least(transformed, vectors * NADDS * primes * n);
         let lanes_buffer = at_least(lanes, LANES * n);
         let doubles_buffer = at_least(doubles, LANES * n);
-        // The accumulators start at zero, and every flush leaves them there.
-        accs.truncate(vectors);
+        // The sum of row r and vector v at r vectors + v. The sums start at zero, and every flush
+        // leaves them there.
+        let sums = m.rows.len() * vectors;
+        accs.truncate(sums);
         for acc in accs.iter_mut() {
             if acc.values.len() == primes && acc.values.iter().all(|v| v.len() == n) {
                 acc.values.iter_mut().for_each(|v| v.fill(0.0));
@@ -783,9 +937,11 @@ impl Plan {
                 *acc = self.zero_accumulator(primes);
             }
         }
-        while accs.len() < vectors {
+        while accs.len() < sums {
             accs.push(self.zero_accumulator(primes));
         }
+        // The products in the sums since they were last brought back.
+        let mut summed = 0;
         let mut next = 0;
         for piece in pieces {
             let count = piece.len();
@@ -813,17 +969,19 @@ impl Plan {
                     );
                 }
             }
-            for (r, row) in m.rows.iter().enumerate() {
+            if summed + count > m.span {
+                self.flush_all(accs, vectors, &mut out);
+                summed = 0;
+            }
+            for (row, row_accs) in m.rows.iter().zip(accs.chunks_mut(vectors.max(1))) {
                 for (k, x) in row[piece.clone()].iter().enumerate() {
-                    for (v, acc) in accs.iter_mut().enumerate() {
+                    for (v, acc) in row_accs.iter_mut().enumerate() {
                         let at = (v * NADDS + k) * primes * n;
                         self.mac_flat(acc, x, &transformed[at..][..primes * n]);
                     }
                 }
-                for (acc, vector) in accs.iter_mut().zip(out.iter_mut()) {
-                    self.flush_into(acc, &mut vector[r]);
-                }
             }
+            summed += count;
             next = piece.end;
         }
         if next != len {
@@ -832,7 +990,16 @@ impl Plan {
                 actual: next,
             });
         }
+        self.flush_all(accs, vectors, &mut out);
         Ok(out)
+    }
+
+    /// Brings back the sums of [`Plan::mat_vec_prepared_pieces_many_with`] (row r and vector v at
+    /// r `vectors` + v) into the products, `out[v][r]`.
+    fn flush_all(&self, accs: &mut [Accumulator], vectors: usize, out: &mut [Vec<Vec<u64>>]) {
+        for (i, acc) in accs.iter_mut().enumerate() {
+            self.flush_into(acc, &mut out[i % vectors][i / vectors]);
+        }
     }
 
     /// $s$ and the bound on the parts of a centered entry, $\max(2^{s-1}, \lfloor (\lfloor q/2
@@ -1582,10 +1749,11 @@ mod tests {
     }
 
     /// [`Plan::mat_vec_prepared_pieces`] against [`Plan::mat_vec_prepared`]: full-range and
-    /// short vectors (at the largest norm of each smaller prime count, with worst-case entries),
-    /// pieces of 1, 7, [`LANES`] + 1 and [`NADDS`] entries and an irregular cover; and the
-    /// refusals (a gap, an empty or a too long piece, an incomplete cover, a coefficient above
-    /// the norm).
+    /// short vectors (at the largest norm of each smaller prime count, with worst-case entries,
+    /// where the span is about twice [`NADDS`], so that the rows of degree 4, of five times
+    /// [`NADDS`] and 5 entries, bring their sums back twice before the end), pieces of 1, 7,
+    /// [`LANES`] + 1 and [`NADDS`] entries and an irregular cover; and the refusals (a gap, an
+    /// empty or a too long piece, an incomplete cover, a coefficient above the norm).
     #[test]
     fn pieces_give_the_prepared_products() {
         let mut rng = SplitMix(9);
@@ -1636,7 +1804,7 @@ mod tests {
             384156492036173,
             9223372036854775549,
         ] {
-            for (n, len) in [(4usize, 2 * NADDS + 5), (64, NADDS + 3), (256, 40)] {
+            for (n, len) in [(4usize, 5 * NADDS + 5), (64, NADDS + 3), (256, 40)] {
                 let plan = Plan::new(q, n).unwrap();
                 let random = |rng: &mut SplitMix, rows: usize| -> Vec<Vec<Vec<u64>>> {
                     (0..rows)
@@ -1710,8 +1878,9 @@ mod tests {
 
     /// [`Plan::mat_vec_prepared_pieces_many`] against [`Plan::mat_vec_prepared`] for each vector:
     /// three vectors in one call, full-range and short (at the largest norm of each smaller prime
-    /// count, worst-case entries in the first vector), for a modulus below the primes and two
-    /// above them, where the coefficients of a short vector convert without a reduction while
+    /// count, worst-case entries in the first vector, rows of three times [`NADDS`] and 7 entries
+    /// at degree 4 so that the sums come back before the end), for a modulus below the primes and
+    /// two above them, where the coefficients of a short vector convert without a reduction while
     /// [`Plan::mat_vec_prepared`] reduces them; pieces of 1, [`LANES`] + 1 and [`NADDS`] entries.
     /// And [`Plan::mat_vec_prepared_pieces_many_with`] with one scratch for every case, of other
     /// degrees, primes and numbers of vectors than the call before it.
@@ -1740,7 +1909,7 @@ mod tests {
             low.max(1)
         };
         for q in [384156492036173u64, 18211211930825437, 9223372036854775549] {
-            for (n, len) in [(64usize, NADDS + 3), (256, 40)] {
+            for (n, len) in [(4usize, 3 * NADDS + 7), (64, NADDS + 3), (256, 40)] {
                 let plan = Plan::new(q, n).unwrap();
                 let m: Vec<Vec<Vec<u64>>> = (0..3)
                     .map(|_| {

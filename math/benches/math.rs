@@ -11,6 +11,7 @@
 //! | `ring/mat-vec/{bits}` | an $8 \times 256$ matrix times a vector over $d = 64$ ([`Ring::mat_vec`]) |
 //! | `ring/mat-vec-prepared/{bits}` | the same with the matrix in the transform domain ([`Ring::mat_vec_prepared`]) |
 //! | `ring/mat-vec-short/{bits}` | the same with digits of absolute value at most $2^7$ ([`Ring::mat_vec_short`]) |
+//! | `ring/pieces-many/{form}/{bits}` | the $8 \times 256$ matrix times 16 vectors of such digits in pieces of [`NADDS`] entries ([`Ring::mat_vec_prepared_pieces_many_with`]), the matrix in doubles ([`Ring::prepare_short`]) or in words ([`Ring::prepare_short_words`]) |
 //! | `ntt/{forward,inverse}/{d}` | the negacyclic NTT over the first prime of [`NTT_PRIMES`] ([`NttPlan`]) |
 //! | `fqk/{mul,inv,frobenius}/{k}` | arithmetic in $\mathbb F_{q^k}$, 62-bit $q$ ([`Fqk`]) |
 //! | `subfield/{psi,trace,e-map}` | Hachi's maps for $K = 4$, $d = 64$ ([`Subfield`]) |
@@ -25,6 +26,7 @@ use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_mai
 use kafes_math::{
     Ext, Fqk, Poly, Ring, Subfield, decompose,
     ntt::{NTT_PRIMES, NttPlan},
+    rns::{NADDS, Scratch},
 };
 use std::hint::black_box;
 
@@ -104,6 +106,38 @@ fn ring(c: &mut Criterion) {
                     .unwrap()
             });
         });
+        // Sixteen vectors of such digits in pieces, as a commitment gives them, against the matrix
+        // in doubles and in words.
+        let vectors = 16usize;
+        let signed: Vec<Vec<i64>> = (0..vectors)
+            .map(|_| {
+                (0..cols * 64)
+                    .map(|_| (w.next() % 257) as i64 - 128)
+                    .collect()
+            })
+            .collect();
+        group.throughput(Throughput::Elements((rows * cols * vectors) as u64));
+        for (form, matrix) in [
+            ("doubles", ring.prepare_short(&m, 1 << 7).unwrap()),
+            ("words", ring.prepare_short_words(&m, 1 << 7).unwrap()),
+        ] {
+            let mut scratch = Scratch::default();
+            group.bench_function(format!("pieces-many/{form}/{bits}"), |bencher| {
+                bencher.iter(|| {
+                    ring.mat_vec_prepared_pieces_many_with(
+                        &mut scratch,
+                        black_box(&matrix),
+                        vectors,
+                        (0..cols).step_by(NADDS).map(|s| s..(s + NADDS).min(cols)),
+                        |v, piece, out| {
+                            out.copy_from_slice(&signed[v][piece.start * 64..piece.end * 64]);
+                            Ok(())
+                        },
+                    )
+                    .unwrap()
+                });
+            });
+        }
     }
     group.finish();
 }

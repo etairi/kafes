@@ -62,6 +62,26 @@ A matrix used more than once (a commitment key) is prepared once (`prepare`): th
 costs a quarter to a third. With short vectors (digits of absolute value at most 2<sup>7</sup>)
 fewer primes suffice, which saves more at 62 bits than at 32.
 
+**Products in pieces** (`ring/pieces-many`): the 8 × 256 matrix times 16 vectors of digits of
+absolute value at most 2<sup>7</sup>, given in pieces of 128 entries
+(`mat_vec_prepared_pieces_many_with`), the matrix from `prepare_short` (doubles) or from
+`prepare_short_words` (32-bit words). Measured with version 0.1.6 on idle virtual machines with 8
+vCPUs (the EPYC Milan an EPYC 7B13, the others as above), Linux 6.1 (Debian 12) and rustc 1.101.0:
+
+| 8 × 256 matrix times 16 vectors of digits, in pieces, *d* = 64 | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |
+|---|---|---|---|---|---|
+| `prepare_short`, *q* = 2<sup>32</sup> − 99 | 3.601 ms | 4.001 ms | 2.797 ms | 4.745 ms | 9.404 ms |
+| `prepare_short_words`, *q* = 2<sup>32</sup> − 99 | 2.305 ms | 2.522 ms | 1.726 ms | 2.946 ms | 5.719 ms |
+| `prepare_short`, *q* = 2<sup>62</sup> − 171 | 3.562 ms | 4.102 ms | 2.889 ms | 4.803 ms | 9.680 ms |
+| `prepare_short_words`, *q* = 2<sup>62</sup> − 171 | 3.501 ms | 3.595 ms | 2.482 ms | 4.302 ms | 7.940 ms |
+
+In the word form the products take 0.61 to 0.64 of the doubles' time at 32 bits, where both forms
+take two primes. At 62 bits the words take three primes against the doubles' two: 0.82 to 0.89 of
+the doubles' time on the four machines with the AVX-512F or NEON kernels of
+`kafes_simd::block_products`, while on the EPYC Milan, whose widest kernel is AVX2,
+`prepare_short_words` keeps the doubles for such norms, so its two rows there are the same form.
+The values are the medians of criterion's 100 samples.
+
 **The NTT, the field and the maps:**
 
 | operation | EPYC Milan | Xeon Sapphire Rapids | EPYC Genoa | Neoverse V2 | Neoverse N1 |

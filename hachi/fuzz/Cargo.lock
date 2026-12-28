@@ -291,7 +291,7 @@ dependencies = [
 
 [[package]]
 name = "kafes-math"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "crypto-bigint",
  "kafes-simd",
