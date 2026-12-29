@@ -26,7 +26,7 @@
 //! [`Plan::mat_vec_prepared_pieces`]. Every step is exact, so the products are those of
 //! [`Plan::mat_vec_prepared`].
 
-use super::{Plan, Prepared, Scratch, at_least, to_lanes};
+use super::{GAP, Plan, Prepared, Scratch, at_least, to_lanes};
 use crate::par::loops::*;
 use crate::{
     arith::{add_mod, reduce},
@@ -97,13 +97,15 @@ impl Words {
 
 /// Whether the word form multiplies faster than the doubles of [`Plan::prepare_short`] on a
 /// processor with `kernels`, for `word` word primes and `doubles` primes of doubles: always with
-/// the AVX-512F or NEON kernels of [`kafes_simd::block_products`], and otherwise, as with AVX2's
-/// four products a register, where the doubles also take four, only where it takes no more primes
-/// than the doubles. On an EPYC Milan (AVX2), with more word primes than primes of doubles,
-/// kafes-greyhound's commitments at 128 bits took 0.84 to 1.11 times the time of its version 0.3.2
-/// in the word form, from one process to another, and 0.88 to 0.95 in the doubles.
+/// the kernels of [`kafes_simd::block_products`] (AVX-512F, AVX2 or NEON), and with the portable
+/// loop only where it takes no more primes than the doubles. On an EPYC Milan (AVX2), with two
+/// word primes for one prime of doubles, kafes-greyhound's commitments at 128 bits took 0.78 to
+/// 0.86 times the time of the doubles from degree $2^{16}$ on, and 1.20 times at $2^{12}$. Before
+/// the lanes and the transforms' buffer came from one allocation ([`super::GAP`]), the word form's
+/// commitments there took 0.84 to 1.11 times the time of kafes-greyhound 0.3.2 from one process to
+/// another, where the doubles took 0.88 to 0.95.
 fn words_pay(kernels: kafes_simd::Kernels, word: usize, doubles: usize) -> bool {
-    kernels.blocks_avx512 || kernels.blocks_neon || word <= doubles
+    kernels.blocks_avx512 || kernels.blocks_avx2 || kernels.blocks_neon || word <= doubles
 }
 
 /// The constants of [`fold`] for a word prime $p$: $p$, $2^{32} \bmod p$, $p^{-1} \bmod 2^{32}$
@@ -306,6 +308,51 @@ impl<A: AsRef<[u64]>> Vectorize for MatrixForms<'_, A> {
     }
 }
 
+/// The sums of one row and one vector brought back into its product, as a computation of
+/// [`kafes_simd::vectorize`]: for each prime the lanes of each sum folded and added, and the
+/// inverse transform, then the CRT of the primes to $\bmod q$, added to `out`.
+struct BringBack<'a> {
+    plans: &'a [FmaPlan],
+    crt: &'a SmallCrt,
+    folding: &'a [Folding],
+    /// The sums, those of prime $p$ from $p$ `prime_step` on.
+    sums: &'a [[i64; BLOCK]],
+    prime_step: usize,
+    /// A buffer of $n$ entries, and one of $n$ for each prime.
+    poly: &'a mut [f64],
+    residues: &'a mut [u64],
+    q: u64,
+    out: &'a mut [u64],
+}
+
+impl Vectorize for BringBack<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run(self) {
+        let n = self.poly.len();
+        for (p, (plan, f)) in self.plans.iter().zip(self.folding).enumerate() {
+            for (x, sum) in self.poly.iter_mut().zip(&self.sums[p * self.prime_step..]) {
+                // Eight residues below 2^28.17: at most 4.5 p, within the 8 p that the inverse
+                // transform takes.
+                let mut total = 0;
+                for lane in sum {
+                    total += fold(*lane, f);
+                }
+                *x = total as f64;
+            }
+            plan.inverse_body(self.poly);
+            for (o, x) in self.residues[p * n..].iter_mut().zip(&*self.poly) {
+                *o = plan.residue(*x);
+            }
+        }
+        for (j, o) in self.out.iter_mut().enumerate() {
+            let x = self.crt.reconstruct_with(|p| self.residues[p * n + j]);
+            *o = add_mod(*o, x, self.q);
+        }
+    }
+}
+
 impl Plan {
     /// The plans of the word primes for this modulus and degree.
     pub(super) fn word_plans(&self) -> Result<&WordPlans> {
@@ -328,8 +375,8 @@ impl Plan {
 
     /// [`Plan::prepare_short`] in the word form (module documentation) where the word primes hold
     /// the sums of the vectors' norm and the form multiplies faster on this processor: always with
-    /// the AVX-512F or NEON kernels of [`kafes_simd::block_products`], and with AVX2 or none for
-    /// norms that take no more word primes than primes of doubles. Otherwise
+    /// the kernels of [`kafes_simd::block_products`] (AVX-512F, AVX2 or NEON), and with its
+    /// portable loop for norms that take no more word primes than primes of doubles. Otherwise
     /// [`Plan::prepare_short`] itself. The products of the matrix are the same either way: the
     /// form decides only the speed. The word form suits a matrix that
     /// multiplies many vectors in pieces ([`Plan::mat_vec_prepared_pieces_many_with`]), whose
@@ -453,7 +500,6 @@ impl Plan {
         let Scratch {
             centered,
             lanes,
-            doubles,
             words_staged,
             words_pending,
             words_sums,
@@ -463,8 +509,10 @@ impl Plan {
         // staged entries (zeroed below), the transforms of the blocks before they are multiplied,
         // and the sums (zeroed below).
         let centered = at_least(centered, super::NADDS * n);
-        let lanes = at_least(lanes, LANES * n);
-        let buffer = at_least(doubles, LANES * n);
+        // The lanes and the transforms' buffer in one allocation, [`GAP`] apart.
+        let both = at_least(lanes, 2 * LANES * n + GAP);
+        let (lanes, rest) = both.split_at_mut(LANES * n);
+        let buffer = &mut rest[GAP..GAP + LANES * n];
         let mut words = vec![0i32; BLOCK * n];
         // The block that vector v has begun, its entries one after another, at v BLOCK n.
         let staged = at_least(words_staged, vectors * BLOCK * n);
@@ -589,9 +637,8 @@ impl Plan {
         Ok(out)
     }
 
-    /// Brings back the sums of [`Plan::words_pieces_many`] into the products: each sum's lanes
-    /// folded and added, transformed back for each prime, the CRT of the primes to $\bmod q$
-    /// added to `out[v][r]`, and the sums cleared.
+    /// Brings back the sums of [`Plan::words_pieces_many`] into the products ([`BringBack`]), and
+    /// clears them.
     #[allow(clippy::too_many_arguments)] // the plans, CRT and constants, the sums and their shape
     fn words_flush(
         &self,
@@ -604,27 +651,21 @@ impl Plan {
         out: &mut [Vec<Vec<u64>>],
     ) {
         let n = self.n;
-        let per_prime = rows * vectors * n;
-        let mut residues = vec![vec![0u64; n]; plans.len()];
+        let mut residues = vec![0u64; plans.len() * n];
         let mut poly = vec![0f64; n];
         for (v, out_v) in out.iter_mut().enumerate() {
             for (r, row) in out_v.iter_mut().enumerate().take(rows) {
-                for (p, (plan, f)) in plans.iter().zip(folding).enumerate() {
-                    let at = p * per_prime + (r * vectors + v) * n;
-                    for (x, sum) in poly.iter_mut().zip(&sums[at..at + n]) {
-                        // Eight residues below 2^28.17: at most 4.5 p, within the 8 p that the
-                        // inverse transform takes.
-                        *x = sum.iter().map(|lane| fold(*lane, f)).sum::<i64>() as f64;
-                    }
-                    plan.inverse_body(&mut poly);
-                    for (o, x) in residues[p].iter_mut().zip(&poly) {
-                        *o = plan.residue(*x);
-                    }
-                }
-                for (j, o) in row.iter_mut().enumerate() {
-                    let x = crt.reconstruct_with(|i| residues[i][j]);
-                    *o = add_mod(*o, x, self.q);
-                }
+                kafes_simd::vectorize(BringBack {
+                    plans,
+                    crt,
+                    folding,
+                    sums: &sums[(r * vectors + v) * n..],
+                    prime_step: rows * vectors * n,
+                    poly: &mut poly,
+                    residues: &mut residues,
+                    q: self.q,
+                    out: row,
+                });
             }
         }
         sums.fill([0; BLOCK]);
@@ -875,7 +916,7 @@ mod tests {
         for (word, doubles) in [(1usize, 1usize), (2, 1), (2, 2), (3, 2), (6, 3)] {
             assert!(words_pay(avx512, word, doubles));
             assert!(words_pay(neon, word, doubles));
-            assert_eq!(words_pay(avx2, word, doubles), word <= doubles);
+            assert!(words_pay(avx2, word, doubles));
             assert_eq!(words_pay(Kernels::PORTABLE, word, doubles), word <= doubles);
         }
         let m = vec![vec![vec![5u64; 64]; 9]; 2];

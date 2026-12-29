@@ -57,16 +57,15 @@ details.
 
 ## Performance
 
-On one thread, an exact product in *R*<sub>*q*</sub> at *d* = 1024 takes 43 µs for a 32-bit *q*
-on an AMD EPYC Genoa (AVX-512), 69 µs on an EPYC Milan (AVX2) and 50 µs on a Neoverse V2 (NEON),
-and a product by a matrix kept in the transform domain costs a quarter to a third of one that
+On one thread, an exact product in *R*<sub>*q*</sub> at *d* = 1024 takes 42 µs for a 32-bit *q* on
+an AMD EPYC Genoa (AVX-512), 54 µs on an EPYC Milan (AVX2) and 51 µs on a Neoverse V2 (NEON), and a
+product by a matrix kept in the transform domain takes 0.22 to 0.28 of the time of one that
 transforms the matrix. For a matrix that multiplies many vectors of small coefficients in pieces,
 the word form (`prepare_short_words`), whose products of 32-bit residues kafes-simd's
-`block_products` adds in 64-bit integers, takes 0.61 to 0.64 of the doubles' time at a 32-bit
-modulus. The transforms are compiled for AVX2 or AVX-512 at run time
-(`kafes_simd::vectorize`), so a build for baseline x86-64, as a dependency is unless the final
-build asks for more, multiplies as fast as one for the processor, where it was 7 to 26 times
-slower before this version.
+`block_products` adds in 64-bit integers, takes 0.57 to 0.62 of the doubles' time at a 32-bit
+modulus. The transforms are compiled for AVX2 or AVX-512 at run time (`kafes_simd::vectorize`), so a
+build for baseline x86-64, as a dependency is unless the final build asks for more, multiplies as
+fast as one for the processor, where it was 7 to 26 times slower before version 0.1.2.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/math/docs/performance.md) gives
 every measurement and its method.
 

@@ -214,6 +214,18 @@ pub struct Scratch {
     words_sums: Vec<[i64; 8]>,
 }
 
+/// The doubles left between a buffer of lanes and the buffer of their transforms, which the
+/// transforms copy the lanes into once for each prime, when both are cut from one allocation: 2
+/// KiB, so that the copy's stores land half a page from its loads modulo 4 KiB for every degree
+/// from 64 on (a multiple of 4 KiB of lanes). In two allocations of 4 KiB, which glibc's allocator
+/// places 4112 bytes apart, the stores of the copy ran 16 bytes ahead of its loads modulo 4 KiB:
+/// the pattern of 4K aliasing, where a load waits for an earlier store whose address agrees with
+/// its own in the low 12 bits. On an EPYC Milan with glibc 2.36, kafes-greyhound's commitments in
+/// the word form spent a sixth to a fifth of their time in those copies and took 1.29 to 1.38
+/// times as long as with one allocation, and where earlier allocations had placed the two buffers
+/// apart, they did not.
+pub(super) const GAP: usize = 256;
+
 /// `buffer` with at least `len` entries.
 fn at_least<T: Clone + Default>(buffer: &mut Vec<T>, len: usize) -> &mut [T] {
     if buffer.len() < len {
@@ -455,23 +467,25 @@ impl Plan {
                 select_unpredictable(v > self.half_q, negative, v as i64)
             },
         );
-        // A centered value below a prime is its own residue, so one pass serves those primes.
-        let mut doubles = vec![0f64; centered.len()];
+        // A centered value below a prime is its own residue, so one pass serves those primes. The
+        // doubles and the transforms' buffer in one allocation, `GAP` apart.
+        let mut both = vec![0f64; 2 * n * lanes + GAP];
+        let (doubles, rest) = both.split_at_mut(n * lanes);
+        let buffer = &mut rest[GAP..];
         for (d, c) in doubles.iter_mut().zip(&centered) {
             *d = *c as f64;
         }
-        let mut buffer = vec![0f64; n * lanes];
         for plan in &self.plans[..primes] {
             if self.half_q < plan.modulus() {
-                buffer.copy_from_slice(&doubles);
+                buffer.copy_from_slice(doubles);
             } else {
                 for (slot, c) in buffer.iter_mut().zip(&centered) {
                     *slot = plan.lift(*c);
                 }
             }
-            plan.forward_body(&mut buffer, lanes);
+            plan.forward_body(buffer, lanes);
             let mut lane_values: Vec<Vec<f64>> = (0..lanes).map(|_| vec![0f64; n]).collect();
-            from_lanes(&buffer, n, &mut lane_values);
+            from_lanes(buffer, n, &mut lane_values);
             for (residues, values) in out.iter_mut().zip(lane_values) {
                 residues.push(values);
             }
@@ -804,8 +818,10 @@ impl Plan {
         let mut centered = vec![0i64; NADDS * n];
         // Entry k of a piece, prime p, at (k primes + p) n.
         let mut transformed = vec![0f64; NADDS * primes * n];
-        let mut lanes_buffer = vec![0f64; LANES * n];
-        let mut doubles_buffer = vec![0f64; LANES * n];
+        // The lanes and their doubles in one allocation, `GAP` apart.
+        let mut both = vec![0f64; 2 * LANES * n + GAP];
+        let (lanes_buffer, rest) = both.split_at_mut(LANES * n);
+        let doubles_buffer = &mut rest[GAP..];
         // One sum per row, with the number of products since it was last brought back.
         let mut accs: Vec<Accumulator> = (0..m.rows.len())
             .map(|_| self.zero_accumulator(primes))
@@ -830,8 +846,8 @@ impl Plan {
                     batch,
                     bound,
                     primes,
-                    &mut lanes_buffer,
-                    &mut doubles_buffer,
+                    lanes_buffer,
+                    doubles_buffer,
                     &mut transformed,
                     batch_index * LANES,
                 );
@@ -914,7 +930,6 @@ impl Plan {
             centered,
             transformed,
             lanes,
-            doubles,
             accs,
             ..
         } = scratch;
@@ -923,8 +938,10 @@ impl Plan {
         let centered = at_least(centered, NADDS * n);
         // Vector v, entry k of a piece, prime p, at ((v NADDS + k) primes + p) n.
         let transformed = at_least(transformed, vectors * NADDS * primes * n);
-        let lanes_buffer = at_least(lanes, LANES * n);
-        let doubles_buffer = at_least(doubles, LANES * n);
+        // The lanes and their doubles in one buffer, `GAP` apart.
+        let both = at_least(lanes, 2 * LANES * n + GAP);
+        let (lanes_buffer, rest) = both.split_at_mut(LANES * n);
+        let doubles_buffer = &mut rest[GAP..GAP + LANES * n];
         // The sum of row r and vector v at r vectors + v. The sums start at zero, and every flush
         // leaves them there.
         let sums = m.rows.len() * vectors;

@@ -3,6 +3,37 @@
 All notable changes to this crate are listed here. The crate follows [semantic
 versioning](https://semver.org). Before 1.0, a minor version may break the API.
 
+## [0.1.7] - 2026-12-29
+
+Products, transforms and every value are those of 0.1.6, bit for bit, and the API of 0.1.6 is
+unchanged.
+
+### Fixed
+
+- The word form's last step, which brings the sums back modulo *q* by the inverse transforms and the
+  CRT, ran in the code of the build instead of the vector instructions chosen at run time. A build
+  for baseline x86-64 took a library call there for each fused multiply-add: on one core of an EPYC
+  Genoa, the products of an 8 × 256 matrix by 16 vectors of digits of at most 2<sup>7</sup> in
+  pieces took 3.63 ms in it at *q* = 2<sup>32</sup> − 99, against 1.71 ms built for x86-64-v3. Now
+  they take 1.73 ms and 1.72 ms.
+- The products of prepared matrices kept the lanes of a block of vectors and the buffer that its
+  transforms work in as two allocations of 4 KiB, and copied the first into the second for each
+  prime. glibc's allocator places such allocations 4112 bytes apart, so that the copy's stores ran
+  16 bytes ahead of its loads modulo 4 KiB, the pattern of 4K aliasing. Both now come from one
+  allocation, 2 KiB apart. On an EPYC Milan with glibc 2.36, kafes-greyhound's commitments at degree
+  2<sup>16</sup> in the word form took 1.29 to 1.38 times as long before, in the processes where no
+  earlier allocation had moved the two apart.
+
+### Changed
+
+- `prepare_short_words` gives the word form also where the widest kernel of kafes-simd's
+  `block_products` is AVX2, for every norm whose sums its primes hold. Version 0.1.6 kept the
+  doubles there for norms that take more word primes than primes of doubles, since its time varied
+  with the placement of those buffers. On one core of an EPYC Milan the products above at *q* =
+  2<sup>62</sup> − 171 take 0.92 of version 0.1.6's time, and kafes-greyhound's commitments at 128
+  bits took 0.78 to 0.86 of their time with doubles from degree 2<sup>16</sup> on, and 1.20 times at
+  2<sup>12</sup>.
+
 ## [0.1.6] - 2026-12-28
 
 Products, transforms and every value are those of 0.1.5, bit for bit, and the API of 0.1.5 is
