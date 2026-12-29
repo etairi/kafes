@@ -62,9 +62,11 @@ verify(&pp, &com, 43, y, &proof)?;
 `PublicParams::new` chooses the parameters for ℓ = `len` ring elements, the modulus and the
 security level (`Security::bits128()`, the default, or `Security::bits100()`), and expands the
 public matrices from a 32-byte seed. Prover and verifier build the same public parameters. The
-rule runs jali's planner for each expansion factor, about a second: `Params::to_bytes` and
-`PublicParams::with_params` reuse parameters without it. The prover keeps the opening, the
-digits of the inner commitments. Everything is deterministic: no function draws randomness.
+rule runs jali's planner for each expansion factor, a fraction of a second: `Params::to_bytes` and
+`PublicParams::with_params` reuse parameters without it. The first proof or verification under
+public parameters also gives jali the matrices, which it keeps transformed for all later ones, and
+`PublicParams::prepare` does so ahead of time. The prover keeps the opening, the digits of the
+inner commitments. Everything is deterministic: no function draws randomness.
 `examples/greyhound.rs` prints the parameters, times and sizes at any degree and modulus,
 `examples/params.rs` the parameter tables, and `examples/tail.rs` the tail's.
 
@@ -96,24 +98,25 @@ and an EPYC Milan (AVX2, no AVX-512), each with jali-labrador's kernels for its 
 
 | degree, *q* | parameters | commit | prove | verify |
 |---|---|---|---|---|
-| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 616 ms | 7.15 ms | 208 ms | 106 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 907 ms | 79.4 ms | 645 ms | 375 ms |
-| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 725 ms | 11.6 ms | 211 ms | 110 ms |
-| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 1.07 s | 144 ms | 639 ms | 371 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Genoa | 145 ms | 5.57 ms | 126 ms | 83.0 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Genoa | 214 ms | 67.5 ms | 402 ms | 272 ms |
+| 2<sup>16</sup>, 2<sup>32</sup> − 99, Milan | 176 ms | 8.30 ms | 162 ms | 105 ms |
+| 2<sup>20</sup>, 2<sup>32</sup> − 99, Milan | 267 ms | 98.7 ms | 510 ms | 330 ms |
 
-The parameters are the rule's choice, once per length and modulus. jali-labrador's LaBRADOR proof
-and its verification take most of the rest. The rule takes the factor of the smallest proof, which
-at 32 bits is not the fastest: there *f* = 6 proves in 11% less time, with a 2% larger proof
-(`docs/performance.md`). The products of kafes-math and the kernels of jali-labrador choose their
-vector instructions at run time, so a build for baseline x86-64 commits as fast as one for
-x86-64-v3 and proves 5% slower. Against version 0.2.2, whose LaBRADOR came from jali 0.4.1 with
-kernels for AVX-512 only, proving takes 0.48 to 0.55 of its time on the EPYC Milan, 0.32 to 0.43 on
-a Neoverse V2 and N1 (NEON) and 0.88 to 0.98 on a Xeon Sapphire Rapids and the EPYC Genoa.
-Against the authors' C implementation, which runs only on processors with AVX-512, kafes-greyhound
-with the reference's parameters commits in 0.58 to 1.28 times its time, faster from degree
-2<sup>24</sup> on, and takes 2.98 to 7.73 times as long to prove and 3.56 to 6.60 times as long to
-verify, on one core of the Sapphire Rapids and the Genoa at degrees 2<sup>20</sup> to
-2<sup>26</sup>, most of it in jali-labrador's LaBRADOR.
+The parameters are the rule's choice, once per length and modulus. jali-labrador's LaBRADOR takes
+most of a proof and of its verification. The first of either under public parameters also makes the
+copy of the matrices that jali-labrador keeps, which takes 56.9 ms at degree 2<sup>20</sup> on the
+Genoa. With it a verifier's memory peaks at 230 MB at that degree. The rule takes the factor of the
+smallest proof, which at 32 bits is not the fastest: at degree 2<sup>16</sup> *f* = 3 proves in 30%
+less time, with a 20% larger proof. The products of kafes-math and the kernels of jali-labrador
+choose their vector instructions at run time, so a build for baseline x86-64 commits as fast as one
+for x86-64-v3 and proves 3% slower. Against version 0.3.2, on five processors, commitments take 0.49
+to 0.63 of the time, proofs 0.49 to 0.76 and verifications 0.65 to 0.88. Against the authors' C
+implementation, which runs only on processors with AVX-512, kafes-greyhound with the reference's
+parameters commits in 0.52 to 1.06 times its time, faster from degree 2<sup>24</sup> on, and takes
+2.11 to 4.63 times as long to prove and 2.58 to 4.90 times as long to verify, on one core of a Xeon
+Sapphire Rapids and of the Genoa at degrees 2<sup>20</sup> to 2<sup>26</sup>, most of it in
+jali-labrador's LaBRADOR.
 [docs/performance.md](https://github.com/etairi/kafes/blob/main/greyhound/docs/performance.md)
 gives every measurement, its method and these comparisons.
 

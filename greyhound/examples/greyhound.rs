@@ -7,21 +7,19 @@
 //! verifies it, `REPS` times (default 1), at 128 bits ([`Security::bits128`], the default), 100
 //! bits ([`Security::bits100`]) or with the reference's rule ([`Params::derive_first`] with
 //! [`Security::REFERENCE`]). Threads: Rayon's default, or `RAYON_NUM_THREADS`.
-//! For $q \ge 2^{62}$, which jali-labrador does not take, it times the front end, the reduction and
-//! the check of the reduced relation instead of LaBRADOR. `GREYHOUND_R=r` lays the witness out
-//! in about $r$ vectors for jali ([`Layout::with_multiplicity`]) instead of [`Layout::choose`],
-//! and `GREYHOUND_F=f` fixes the expansion factor ([`Params::with_expansion`]).
+//! `GREYHOUND_R=r` lays the witness out in about $r$ vectors for jali
+//! ([`Layout::with_multiplicity`]) instead of [`Layout::choose`], and `GREYHOUND_F=f` fixes the
+//! expansion factor ([`Params::with_expansion`]).
 //!
 //! Every run prints a `csv,` line: log degree, bits of $q$, threads, repetition, then seconds
-//! (setup, commit, front end, reduction and jali form, LaBRADOR proving, proving in all, the
-//! verifier's reduction and jali form, LaBRADOR verifying, verifying in all) and bytes
+//! (setup, the key as jali keeps it ([`PublicParams::prepare`]), commit, front end, the
+//! statement in jali's form with its LaBRADOR proof, proving in all, verifying) and bytes
 //! (commitment, front-end proof, LaBRADOR proof, proof in all, the reference's count of $u_1$
-//! and $u_2$), the witness norm, jali's layout and the attempt of the challenges.
+//! and $u_2$), the witness norm, jali's layout and the attempt of the challenges. Repetition 0
+//! is the first proof under its parameters, which also transforms LaBRADOR's own matrices.
 use kafes_greyhound::{
-    Commitment, FrontProof, Layout, Params, Proof, PublicParams, Relation, Security, commit,
-    eval::{absorb_norm, transcript},
-    pcs::labrador_context,
-    prove_front, verify,
+    Commitment, FrontProof, Layout, Params, Proof, PublicParams, Security, commit, prove_front,
+    prove_labrador, verify,
 };
 use kafes_sampling::ShakePrg;
 use rand::Rng;
@@ -85,13 +83,17 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     };
     let pk = pp.prover_key()?;
     let setup = start.elapsed().as_secs_f64();
+    let start = Instant::now();
+    pp.prepare()?;
+    let prepare = start.elapsed().as_secs_f64();
     let p = *pp.params();
     let layout = pp.layout();
     println!(
         "  Lengths decomposition: {} x {}\n  Commitment ranks: kappa = {}; kappa1 = {}\n  \
          Decomposition bases: b = {}; bu = {}\n  Expansion factors: f = {}; fu = {}\n  \
          Bound on the witness norm: {:.2}\n  jali layout: {} x {} (witness {} polynomials)\n  \
-         Setup (matrices, prover's transforms): {setup:.4}s",
+         Setup (matrices, prover's transforms): {setup:.4}s, the key as jali keeps it: \
+         {prepare:.4}s",
         p.m,
         p.n,
         p.kappa,
@@ -119,89 +121,28 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
     let x = 43u64;
-    // Whether jali-labrador takes the modulus (q < 2^62).
-    let labrador = pp.labrador_ring().is_ok();
 
     for rep in 0..reps {
         let start = Instant::now();
         let (com, opening) = commit(&pp, &pk, &poly)?;
         let t_commit = start.elapsed().as_secs_f64();
 
+        // The two halves of `prove`.
         let start = Instant::now();
         let front = prove_front(&pp, &com, &opening, &poly, x)?;
         let t_front = start.elapsed().as_secs_f64();
-
         let start = Instant::now();
-        let relation =
-            Relation::with_challenges(&pp, &com, x, front.y, &front.proof, &front.challenges)?;
-        let coefficients = relation.coefficients();
-        if !labrador {
-            relation.check(pp.ring(), &front.witness)?;
-            let t_check = start.elapsed().as_secs_f64();
-            let front_bytes = FrontProof::encoded_len(&p);
-            println!(
-                "  rep {rep}: commit {t_commit:.4}s, front end {t_front:.4}s, reduction and \
-                 check {t_check:.4}s ({coefficients} coefficients of phi), witness norm {:.2}, \
-                 front-end proof {front_bytes} B, the reference's u1 + u2 {:.2} KB; no LaBRADOR \
-                 at {bits} bits (jali does not take this modulus)",
-                (front.proof.norm_sq as f64).sqrt(),
-                p.reference_proof_bytes() as f64 / 1024.0,
-            );
-            println!(
-                "csv,{log_degree},{bits},{threads},{rep},{setup:.4},{t_commit:.4},{t_front:.4},\
-                 {t_check:.4},,,,,,{},{front_bytes},,,{},{:.2},{}x{},{}",
-                Commitment::encoded_len(&p),
-                p.reference_proof_bytes(),
-                (front.proof.norm_sq as f64).sqrt(),
-                layout.r,
-                layout.n,
-                front.proof.attempt,
-            );
-            continue;
-        }
-        let ring = pp.labrador_ring()?;
-        let statement = relation.into_jali(&ring, &layout)?;
-        let witness = layout.jali_witness(&ring, &p, &front.witness)?;
-        let t_reduce = start.elapsed().as_secs_f64();
-
-        let start = Instant::now();
-        let lab = jali_labrador::prove(
-            &statement,
-            &witness,
-            &pp.labrador_seed(),
-            &labrador_context(&front.transcript),
-            &security.labrador,
-        )?;
+        let labrador = prove_labrador(&pp, &com, x, &front)?;
         let t_lab = start.elapsed().as_secs_f64();
-        drop(statement);
-        drop(witness);
+        let t_prove = t_front + t_lab;
         let proof = Proof {
             front: front.proof.clone(),
-            labrador: lab,
+            labrador,
         };
-        let t_prove = t_front + t_reduce + t_lab;
 
-        // The verifier, step by step as in `verify`.
         let start = Instant::now();
-        p.check_norm(proof.front.norm_sq, pp.security())?;
-        let (mut t, cs) = transcript(&pp, &com, x, front.y, &proof.front.u2, proof.front.attempt);
-        absorb_norm(&mut t, proof.front.norm_sq);
-        let relation = Relation::with_challenges(&pp, &com, x, front.y, &proof.front, &cs)?;
-        let statement = relation.into_jali(&ring, &layout)?;
-        let t_vreduce = start.elapsed().as_secs_f64();
-        let start = Instant::now();
-        jali_labrador::verify(
-            &statement,
-            &proof.labrador,
-            &pp.labrador_seed(),
-            &labrador_context(&t),
-            &security.labrador,
-        )?;
-        let t_vlab = start.elapsed().as_secs_f64();
-        let t_verify = t_vreduce + t_vlab;
-        drop(statement);
-        // The public entry point as well, untimed, as a check.
         verify(&pp, &com, x, front.y, &proof)?;
+        let t_verify = start.elapsed().as_secs_f64();
 
         let com_bytes = Commitment::encoded_len(&p);
         let front_bytes = FrontProof::encoded_len(&p);
@@ -209,11 +150,10 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let total = proof.to_bytes(&p).len();
         println!(
             "  rep {rep}: commit {t_commit:.4}s | prove {t_prove:.4}s (front end {t_front:.4}s, \
-             reduction {t_reduce:.4}s, LaBRADOR {t_lab:.4}s) | verify {t_verify:.4}s \
-             (reduction {t_vreduce:.4}s, LaBRADOR {t_vlab:.4}s) | commitment {com_bytes} B, \
-             proof {total} B = front end {front_bytes} B + LaBRADOR {lab_bytes} B ({:.2} KB), \
-             the reference's u1 + u2 {:.2} KB, u1 + proof {:.2} KB | witness norm {:.2} | \
-             {coefficients} coefficients of phi | attempt {}",
+             LaBRADOR with its statement {t_lab:.4}s) | verify {t_verify:.4}s | commitment \
+             {com_bytes} B, proof {total} B = front end {front_bytes} B + LaBRADOR {lab_bytes} B \
+             ({:.2} KB), the reference's u1 + u2 {:.2} KB, u1 + proof {:.2} KB | witness norm \
+             {:.2} | attempt {}",
             total as f64 / 1024.0,
             p.reference_proof_bytes() as f64 / 1024.0,
             (com_bytes + total) as f64 / 1024.0,
@@ -221,9 +161,9 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             proof.front.attempt,
         );
         println!(
-            "csv,{log_degree},{bits},{threads},{rep},{setup:.4},{t_commit:.4},{t_front:.4},\
-             {t_reduce:.4},{t_lab:.4},{t_prove:.4},{t_vreduce:.4},{t_vlab:.4},{t_verify:.4},\
-             {com_bytes},{front_bytes},{lab_bytes},{total},{},{:.2},{}x{},{}",
+            "csv,{log_degree},{bits},{threads},{rep},{setup:.4},{prepare:.4},{t_commit:.4},\
+             {t_front:.4},{t_lab:.4},{t_prove:.4},{t_verify:.4},{com_bytes},{front_bytes},\
+             {lab_bytes},{total},{},{:.2},{}x{},{}",
             p.reference_proof_bytes(),
             (proof.front.norm_sq as f64).sqrt(),
             layout.r,

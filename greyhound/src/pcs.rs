@@ -12,18 +12,18 @@ use crate::error::{Error, Result};
 use crate::eval::{FrontEnd, FrontProof, absorb_norm, prove_front, transcript};
 use crate::key::Key;
 use crate::params::{Params, Security};
-use crate::relation::{Layout, Relation};
+use crate::relation::{JaliKey, Layout, statement};
 use kafes_math::{Prepared, Ring};
 use kafes_sampling::ShakePrg;
 use kafes_transcript::Transcript;
 use rand::Rng;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The domain of jali's seed and context.
 pub const LABRADOR_DOMAIN: &[u8] = b"kafes-greyhound/v1/labrador";
 
 /// The public parameters: the parameters, the security rule, the seed, the matrices and the
-/// layout of jali's statement.
+/// layout of jali's statement, and what jali keeps for them ([`PublicParams::prepare`]).
 #[derive(Clone, Debug)]
 pub struct PublicParams {
     params: Params,
@@ -32,6 +32,8 @@ pub struct PublicParams {
     ring: Ring,
     key: Key,
     layout: Layout,
+    /// Made by the first proof or verification, shared by the clones made after it.
+    jali: OnceLock<Arc<JaliKey>>,
 }
 
 impl PublicParams {
@@ -66,6 +68,7 @@ impl PublicParams {
             ring,
             key,
             layout: Layout::choose(&params.witness_lengths()),
+            jali: OnceLock::new(),
         })
     }
 
@@ -117,16 +120,45 @@ impl PublicParams {
 
     /// The prover's key: $A$ in the transform domain, with the primes that products by digits
     /// of the polynomial need, in kafes-math's word form (32-bit residues, products summed in
-    /// 64-bit integers) where the digits allow it.
+    /// 64-bit integers) where the digits allow it, and $B$ in the transform domain, with the
+    /// primes that products by digits of the inner commitments need, so that a commitment
+    /// transforms neither.
     ///
     /// # Errors
     /// Arithmetic errors.
     pub fn prover_key(&self) -> Result<ProverKey> {
         let p = &self.params;
-        let norm = crate::commit::digit_bound(p.q, p.b, p.f);
+        let digit_bound = crate::commit::digit_bound;
         Ok(ProverKey {
-            a: self.ring.prepare_short_words(&self.key.a, norm)?,
+            a: self
+                .ring
+                .prepare_short_words(&self.key.a, digit_bound(p.q, p.b, p.f))?,
+            b: self
+                .ring
+                .prepare_short(&self.key.b, digit_bound(p.q, p.bu, p.fu))?,
         })
+    }
+
+    /// Makes what the first proof or verification under these parameters makes otherwise, and
+    /// every later one shares: the matrices $A$, $B$ and $D$ as jali's public matrices, a second
+    /// copy of their coefficients with their transforms. Proofs and decisions are the same with
+    /// or without this call, which only moves the time out of the first of them. LaBRADOR's own
+    /// matrices are kept transformed too, from the first proof or verification that reads them.
+    /// A clone shares what its original had made.
+    ///
+    /// # Errors
+    /// As [`PublicParams::labrador_ring`].
+    pub fn prepare(&self) -> Result<()> {
+        self.jali_key().map(|_| ())
+    }
+
+    /// What jali keeps for these parameters, made at the first call.
+    fn jali_key(&self) -> Result<&JaliKey> {
+        if let Some(jali) = self.jali.get() {
+            return Ok(jali);
+        }
+        let jali = JaliKey::new(self.labrador_ring()?, &self.key, &self.labrador_seed())?;
+        Ok(self.jali.get_or_init(|| Arc::new(jali)))
     }
 
     /// The layout of the witness in jali's statement.
@@ -155,6 +187,8 @@ impl PublicParams {
 pub struct ProverKey {
     /// $A$ in the transform domain.
     pub(crate) a: Prepared,
+    /// $B$ in the transform domain.
+    pub(crate) b: Prepared,
 }
 
 /// jali's context for a transcript: [`LABRADOR_DOMAIN`] and the digest.
@@ -197,8 +231,9 @@ impl Proof {
     }
 }
 
-/// The LaBRADOR part of the prover, from the front end's output: the reduced relation, its
-/// jali form, the witness's and jali's proof.
+/// The LaBRADOR part of the prover, from the front end's output: the statement of the reduced
+/// relation in jali's form, with the key's rows as jali keeps them ([`PublicParams::prepare`]),
+/// the witness's, and jali's proof.
 ///
 /// # Errors
 /// [`Error::Labrador`] (among them $q \ge 2^{62}$).
@@ -208,15 +243,14 @@ pub fn prove_labrador(
     x: u64,
     front: &FrontEnd,
 ) -> Result<jali_labrador::Proof> {
-    let ring = pp.labrador_ring()?;
-    let layout = pp.layout();
-    let relation = Relation::with_challenges(pp, com, x, front.y, &front.proof, &front.challenges)?;
-    let statement = relation.into_jali(&ring, &layout)?;
-    let witness = layout.jali_witness(&ring, pp.params(), &front.witness)?;
-    Ok(jali_labrador::prove(
+    let jali = pp.jali_key()?;
+    let statement = statement(pp, jali, com, x, front.y, &front.proof, &front.challenges)?;
+    let witness = pp
+        .layout()
+        .jali_witness(&jali.ring, pp.params(), &front.witness)?;
+    Ok(jali.prepared.prove(
         &statement,
         &witness,
-        &pp.labrador_seed(),
         &labrador_context(&front.transcript),
         &pp.security().labrador,
     )?)
@@ -260,15 +294,111 @@ pub fn verify(pp: &PublicParams, com: &Commitment, x: u64, y: u64, proof: &Proof
     p.check_norm(proof.front.norm_sq, pp.security())?;
     let (mut t, cs) = transcript(pp, com, x, y, &proof.front.u2, proof.front.attempt);
     absorb_norm(&mut t, proof.front.norm_sq);
-    let relation = Relation::with_challenges(pp, com, x, y, &proof.front, &cs)?;
-    let ring = pp.labrador_ring()?;
-    let statement = relation.into_jali(&ring, &pp.layout())?;
-    jali_labrador::verify(
+    let jali = pp.jali_key()?;
+    let statement = statement(pp, jali, com, x, y, &proof.front, &cs)?;
+    jali.prepared.verify(
         &statement,
         &proof.labrador,
-        &pp.labrador_seed(),
         &labrador_context(&t),
         &pp.security().labrador,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{commit, params::N, relation::Relation};
+
+    const Q32: u64 = 4_294_967_197;
+    const Q48: u64 = 281_474_976_710_597;
+    const Q62: u64 = 4_611_686_018_427_387_733;
+
+    fn polynomial(q: u64, len: usize) -> Vec<u64> {
+        let mut prg = ShakePrg::new(&[5; 32], b"kafes-greyhound/test/polynomial", 0);
+        (0..len * N).map(|_| prg.next_u64() % q).collect()
+    }
+
+    /// The statement with the key's rows by reference ([`statement`]) against the relation
+    /// written out ([`Relation::into_jali`]), at 32, 48 and 62 bits, 128 and 100 bits of
+    /// security, and layouts from one vector of jali's to 24, which cut the rows: jali proves both
+    /// to the same bytes, twice with the matrices it keeps, and each form verifies the proof and
+    /// refuses it for another value.
+    #[test]
+    fn the_keys_rows_by_reference_give_the_same_proofs() {
+        for (q, len, security, multiplicities) in [
+            (Q32, 64usize, Security::bits128(), &[1usize, 8, 24][..]),
+            (Q32, 32, Security::bits100(), &[3]),
+            (Q48, 16, Security::bits128(), &[8]),
+            (Q62, 16, Security::bits100(), &[5]),
+        ] {
+            let base = PublicParams::new(len, q, security, [7; 32]).unwrap();
+            let pk = base.prover_key().unwrap();
+            let f = polynomial(q, len);
+            let (com, opening) = commit(&base, &pk, &f).unwrap();
+            let front = prove_front(&base, &com, &opening, &f, 43).unwrap();
+            let (context, policy) = (labrador_context(&front.transcript), security.labrador);
+            for &r in multiplicities {
+                let layout = Layout::with_multiplicity(&base.params().witness_lengths(), r);
+                let pp = base.clone().with_layout(layout).unwrap();
+                let jali = pp.jali_key().unwrap();
+                let forms = |y: u64| {
+                    let (proof, cs) = (&front.proof, &front.challenges);
+                    let written_out = Relation::with_challenges(&pp, &com, 43, y, proof, cs)
+                        .unwrap()
+                        .into_jali(&jali.ring, &layout)
+                        .unwrap();
+                    let by_reference = statement(&pp, jali, &com, 43, y, proof, cs).unwrap();
+                    (written_out, by_reference)
+                };
+                let (written_out, by_reference) = forms(front.y);
+                let witness = layout
+                    .jali_witness(&jali.ring, pp.params(), &front.witness)
+                    .unwrap();
+                let seed = pp.labrador_seed();
+                let want =
+                    jali_labrador::prove(&written_out, &witness, &seed, &context, &policy).unwrap();
+                for _ in 0..2 {
+                    let got = jali
+                        .prepared
+                        .prove(&by_reference, &witness, &context, &policy)
+                        .unwrap();
+                    assert_eq!(got.as_bytes(), want.as_bytes(), "q {q} len {len} r {r}");
+                }
+                let (other_out, other_reference) = forms((front.y + 1) % q);
+                for (st, ok) in [(&written_out, true), (&other_out, false)] {
+                    let got = jali_labrador::verify(st, &want, &seed, &context, &policy);
+                    assert_eq!(got.is_ok(), ok, "written out, q {q} len {len} r {r}");
+                }
+                for (st, ok) in [(&by_reference, true), (&other_reference, false)] {
+                    let got = jali.prepared.verify(st, &want, &context, &policy);
+                    assert_eq!(got.is_ok(), ok, "by reference, q {q} len {len} r {r}");
+                }
+            }
+        }
+    }
+
+    /// [`PublicParams::prepare`] changes no proof, and what it makes is kept, shared with the
+    /// clones made after it, and may be made by several threads that verify first.
+    #[test]
+    fn what_jali_keeps_is_shared() {
+        let len = 16;
+        let f = polynomial(Q32, len);
+        let pp = PublicParams::new(len, Q32, Security::bits128(), [9; 32]).unwrap();
+        let prepared = pp.clone();
+        prepared.prepare().unwrap();
+        let first: *const JaliKey = prepared.jali_key().unwrap();
+        prepared.prepare().unwrap();
+        assert!(core::ptr::eq(first, prepared.jali_key().unwrap()));
+        assert!(core::ptr::eq(first, prepared.clone().jali_key().unwrap()));
+        assert!(pp.jali.get().is_none(), "a clone made before keeps its own");
+        let (com, opening) = commit(&pp, &pp.prover_key().unwrap(), &f).unwrap();
+        let (y, proof) = prove(&prepared, &com, &opening, &f, 43).unwrap();
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| verify(&pp, &com, 43, y, &proof).unwrap());
+            }
+        });
+        assert_eq!(prove(&pp, &com, &opening, &f, 43).unwrap(), (y, proof));
+    }
 }

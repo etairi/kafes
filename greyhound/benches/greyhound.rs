@@ -9,6 +9,7 @@
 //! |---|---|
 //! | `params/{log}/{bits}` | the parameter rule, which runs jali's planner for each expansion factor ([`Params::derive`]) |
 //! | `setup/{log}/{bits}` | the public matrices and the prover's key for those parameters ([`PublicParams::with_params`], [`PublicParams::prover_key`]) |
+//! | `prepare/{log}/{bits}` | the matrices as jali keeps them, once for all proofs and verifications ([`PublicParams::prepare`]) |
 //! | `commit/{log}/{bits}` | the commitment to a polynomial of degree below $2^{\mathrm{log}}$ ([`commit()`]) |
 //! | `prove/{log}/{bits}` | its evaluation proof at $x = 43$ ([`prove`]) |
 //! | `verify/{log}/{bits}` | the verification of that proof ([`verify`]) |
@@ -20,7 +21,7 @@
 //! commitment and proof and the attempt of the challenges are printed first. Rayon's threads:
 //! its default, or `RAYON_NUM_THREADS`.
 
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use kafes_greyhound::{
     Commitment, Params, PublicParams, Security, commit, prove,
     tail::{Claim, ProverClaim, TailParams},
@@ -91,6 +92,16 @@ fn greyhound(c: &mut Criterion) {
                     .unwrap();
                 pp.prover_key().unwrap()
             });
+        });
+        group.bench_function(format!("prepare/{log}/{bits}"), |b| {
+            b.iter_batched(
+                || PublicParams::with_params(params, Security::bits128(), [0; 32]).unwrap(),
+                |pp| {
+                    pp.prepare().unwrap();
+                    pp
+                },
+                BatchSize::LargeInput,
+            );
         });
         group.bench_function(format!("commit/{log}/{bits}"), |b| {
             b.iter(|| commit(&pp, &pk, black_box(&f)).unwrap());

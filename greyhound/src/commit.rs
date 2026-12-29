@@ -25,8 +25,8 @@ use kafes_simd::Vectorize;
 const GROUP: usize = 16;
 
 /// The fewest columns of one sequential product, which the threads share when there are few
-/// columns ([`group`]).
-const MIN_GROUP: usize = 8;
+/// columns ([`group`]): the tiles of kafes-simd's `block_products` take four vectors.
+const MIN_GROUP: usize = 4;
 
 /// The columns of one sequential product for $n$ columns: [`GROUP`], or fewer, down to
 /// [`MIN_GROUP`], so that every thread of the pool has two products when it can.
@@ -230,11 +230,8 @@ pub fn commit(pp: &PublicParams, pk: &ProverKey, poly: &[u64]) -> Result<(Commit
         });
     debug_assert_eq!(t.len(), n);
     debug_assert!(t.iter().all(|ti| ti.len() == kappa));
-    let u1 = ring.mat_vec_short(
-        &pp.key().b,
-        &to_polys(ring, &t_hat),
-        digit_bound(p.q, p.bu, fu),
-    )?;
+    // u1 = B t-hat, with B transformed once in the prover's key.
+    let u1 = ring.mat_vec_prepared(&pk.b, &to_polys(ring, &t_hat))?;
     Ok((Commitment { u1 }, Opening { t_hat }))
 }
 

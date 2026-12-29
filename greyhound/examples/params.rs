@@ -10,7 +10,8 @@
 //! its LaBRADOR proof for that bound (its planner, `jali_labrador::predicted_proof_bytes`, before
 //! the proof exists), and their sum. `GREYHOUND_F=f` fixes the expansion factor
 //! ([`Params::with_expansion`]) instead of taking the best. Nothing is committed or proven, but
-//! the rule runs jali's planner for each expansion factor, which takes seconds for large norms.
+//! the rule runs jali's planner for each expansion factor, whose memory grows with the norm: with
+//! `reference`, the row of $q = 2^{62} - 171$ and degree $2^{16}$ takes 52 GB.
 use kafes_greyhound::{Commitment, FrontProof, Layout, Params, Security};
 
 /// $2^{32} - 99$, $2^{48} - 59$, $2^{56} - 27$ (the reference's modulus for `LOGQ = 56`) and

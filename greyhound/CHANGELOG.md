@@ -6,31 +6,49 @@ versioning](https://semver.org). Before 1.0, a minor version may break the API.
 ## [0.3.3] - 2026-12-29
 
 Parameters, commitments and proofs are those of 0.3.2, byte for byte, and the API of 0.3.2 is
-unchanged. It needs kafes-math 0.1.6 and kafes-simd 0.2.4.
+unchanged but for the addition below. It needs kafes-math 0.1.7, kafes-simd 0.2.4 and jali-labrador
+0.5.2.
+
+### Added
+
+- `PublicParams::prepare` makes the copy of the matrices that jali-labrador keeps for the public
+  parameters (below), which the first proof or verification under them makes otherwise. It changes
+  no proof and no decision.
 
 ### Changed
 
-- Commitments are faster. The prover's key holds *A* in kafes-math's word form
-  (`Ring::prepare_short_words`), whose products kafes-simd's `block_products` multiplies and adds in
-  64-bit integers, each row's sums brought back modulo *q* once per span of its primes in place of
-  once per 128 columns, and a commitment multiplies *A* by up to 16 columns at a time (as few as 8,
-  so that each of Rayon's threads has two products when it can), their digits formed in vector code
-  without branches. Where the widest kernel of `block_products` is AVX2, the key stays in doubles
-  for digits that take more word primes than primes of doubles. On one core, with the reference's
-  parameters at *q* = 2<sup>32</sup> − 99, a commitment at degree 2<sup>24</sup> took 0.750 s on a
-  Xeon Sapphire Rapids and 0.590 s on an EPYC Genoa, where version 0.3.2 took 2.31 and 1.75 s and
-  the authors' C implementation 0.813 and 0.771 s. In the benchmarks at 128 bits commitments take
-  0.58 to 0.99 of version 0.3.2's time on the five machines of `docs/performance.md`.
+- Proofs take 0.49 to 0.76 and verifications 0.65 to 0.88 of version 0.3.2's time in the benchmarks
+  at 128 bits on the five machines of `docs/performance.md`. LaBRADOR comes from jali-labrador
+  0.5.2, which gives the same proofs with a faster planner and checks the witness while it
+  aggregates the statement. The statement names the rows of *A*, *B* and *D* in a copy of them that
+  jali-labrador keeps with their transforms (`PublicMatrix`), and LaBRADOR's own matrices are kept
+  transformed too (`Prepared`), where version 0.3.2 wrote the rows out and had everything
+  transformed for every proof and every verification. The public parameters hold both, from the
+  first proof or verification under them on, and share them with later clones.
+- Commitments take 0.49 to 0.63 of version 0.3.2's time in the same benchmarks. The prover's key
+  holds *A* in kafes-math's word form (`Ring::prepare_short_words`), whose products kafes-simd's
+  `block_products` multiplies and adds in 64-bit integers, each row's sums brought back modulo *q*
+  once per span of its primes in place of once per 128 columns, and *B* transformed, which version
+  0.3.2 transformed in every commitment. A commitment multiplies *A* by up to 16 columns at a time,
+  as few as 4, so that each of Rayon's threads has two products when it can, and forms their digits
+  in vector code without branches. On one core, with the reference's parameters at *q* =
+  2<sup>32</sup> − 99, a commitment at degree 2<sup>24</sup> took 0.689 s on a Xeon Sapphire Rapids
+  and 0.516 s on an EPYC Genoa, where version 0.3.2 took 2.31 and 1.75 s and the authors' C
+  implementation 0.834 and 0.774 s.
 - The front end forms the amortized opening *z* = ∑ *c*<sub>*i*</sub> ŝ<sub>*i*</sub> from three
   sums per row, of the challenges' terms ±1, ±2 and ±3, each term a window of the column's digits
   laid out after their negations, in vector code: 0.33 to 0.59 of version 0.3.2's time at degrees
-  2<sup>20</sup> and 2<sup>24</sup> on the Sapphire Rapids and the Genoa. Proofs at degrees
-  2<sup>24</sup> to 2<sup>26</sup> take 0.72 to 0.91 of version 0.3.2's time there, and at the
-  benchmarks' smaller degrees, where jali-labrador's LaBRADOR takes 93% to 97% of a proof, 0.92 to
-  1.01.
-- The setup takes 0.89 to 1.10 of version 0.3.2's time on the three x86-64 machines and 1.03 to
-  1.20 on the Neoverse machines: the word form transforms each entry of *A* modulo two primes at
-  32 bits, where the doubles took one.
+  2<sup>20</sup> and 2<sup>24</sup> on the Sapphire Rapids and the Genoa.
+- The parameter rule takes 41 to 445 ms in the benchmarks, where version 0.3.0 took 160 ms to 1.27
+  s, by jali-labrador's faster planner.
+- The prover's key takes longer to make: the setup takes 1.16 to 1.65 times version 0.3.2's time,
+  since it transforms *B* as well as *A*, and *A* modulo two primes at 32 bits where the doubles
+  took one. At most three commitments save the difference in every benchmark.
+- Provers and verifiers take more memory, for the copy of the matrices: at *q* = 2<sup>32</sup> − 99
+  and 128 bits a verifier's peaks at 230 MB at degree 2<sup>20</sup> and 920 MB at 2<sup>24</sup>,
+  against 160 and 654 MB, and a prover's at 340 and 1,477 MB, against 234 and 1,065 MB.
+- `examples/greyhound.rs` prints the time of `PublicParams::prepare`, and one time for LaBRADOR with
+  its statement in place of those of the two reductions.
 
 ## [0.3.2] - 2026-12-28
 

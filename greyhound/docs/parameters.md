@@ -297,6 +297,5 @@ The last column is what the reference prints as "Proof size": *u*<sub>1</sub> an
   of 2<sup>28</sup>, exceed it together at the 53.3-bit modulus, bound 8 and λ = 128. Where
   `usize` has 32 bits, tables of 2<sup>32</sup> digits or more are refused.
 - **Time.** The rule runs jali's planner for each factor that it predicts. The example's 28 cases
-  took 39 s at 128 bits and 37 s at 100 bits on the benchmark machine (`docs/performance.md`),
-  with one more prediction per case, and a call to `Params::derive` took 0.3 to 3.9 s in the
-  probes above (`opt-level` 3 without LTO, the same machine).
+  took 6.2 s at 128 bits and 5.9 s at 100 bits on one core of the EPYC Milan of
+  `docs/performance.md`, one case 0.04 to 0.47 s, with one more prediction per case.

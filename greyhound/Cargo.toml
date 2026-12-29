@@ -42,12 +42,12 @@ kafes-sampling.workspace = true
 # kafes-math's vectorized computations, for the amortized opening's loops (`eval.rs`).
 kafes-simd.workspace = true
 kafes-transcript.workspace = true
-# jali-labrador 0.5.0 is the module `labrador` of jali 0.4.4 as a crate of its own, without the
-# other proof systems of jali. Its proofs and transcripts are those of jali 0.4.1, which this crate
-# took before (jali's changelog, release by release), and its feature `simd`, on by default, has
-# the kernels for AVX2 and NEON of jali 0.4.2 besides those for AVX-512. It takes moduli up to
-# 2^62, as jali did from 0.3.1 on.
-jali-labrador = "0.5.0"
+# jali-labrador is LaBRADOR as a crate of its own, without the other proof systems of jali. Its
+# proofs and transcripts are those of jali 0.4.1, which this crate took before (jali's changelog,
+# release by release), and its feature `simd`, on by default, has kernels for AVX2, AVX-512 and
+# NEON. It takes moduli up to 2^62. `relation.rs` needs its public matrices and `Prepared`, which
+# are new in 0.5.2.
+jali-labrador = "0.5.2"
 rand.workspace = true
 thiserror.workspace = true
 

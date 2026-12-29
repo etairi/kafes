@@ -9,6 +9,12 @@ Part of the documentation of kafes-greyhound, whose
   evaluation and its witness satisfies the reduced relation at every modulus, while a wrong value,
   a changed witness and a smaller bound do not. jali's own check of its statement accepts the
   witness in jali's layout.
+* **The key by reference** (unit tests of `src/pcs.rs`): the statement that names the rows of the
+  key in jali's copy of it gives the same proofs, byte for byte, as the relation written out, at
+  32, 48 and 62 bits, both levels, and layouts of 1 to 24 of jali's vectors, which cut the rows.
+  Each form verifies the proof and refuses it for another value. What jali keeps for the public
+  parameters changes no proof, is shared with later clones, and may be made by several threads
+  that verify first.
 * **Proofs** (`tests/greyhound.rs`): honest proofs verify and survive their encoding, and wrong
   values, points, commitments and changed bytes are rejected. Proofs at moduli up to 2<sup>62</sup>, a
   run at degree 2<sup>18</sup>, and the case of the 57-bit modulus at degree 2<sup>21</sup> where a rank

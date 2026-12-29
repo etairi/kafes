@@ -27,12 +27,21 @@
 //! zero-padded ([`Layout`]). The padding enters no constraint: a witness with other short values
 //! there satisfies the same constraints, and its other entries are a witness of the relation
 //! above with a smaller norm.
+//!
+//! **The key's rows.** The rows of $A$, $B$ and $D$ are most of the relation's coefficients and
+//! the same in every proof under the same parameters. [`Relation`] writes them out, for
+//! [`Relation::check`] and for callers. [`crate::prove`] and [`crate::verify`] give them to jali by
+//! reference instead, as rows of public matrices that jali has transformed once
+//! ([`crate::PublicParams::prepare`]). jali absorbs the same bytes for both forms, so the
+//! statement, and with it the proof, is the same.
 use crate::challenge::Challenge;
 use crate::commit::Commitment;
 use crate::error::{Error, Result};
 use crate::eval::{FrontProof, FrontWitness, transcript};
+use crate::key::Key;
 use crate::params::{N, Params};
 use crate::pcs::PublicParams;
+use core::ops::Range;
 use kafes_math::par::loops::*;
 use kafes_math::{Poly, Ring};
 use std::sync::Arc;
@@ -96,6 +105,167 @@ pub(crate) fn scaled(ring: &Ring, v: &[u64], s: u64) -> Vec<u64> {
     v.par_iter().map(|x| zq.mul(*x, s)).collect()
 }
 
+/// A matrix of the commitment key.
+#[derive(Clone, Copy, Debug)]
+enum Matrix {
+    A,
+    B,
+    D,
+}
+
+impl Matrix {
+    /// Its rows in `key`.
+    fn rows(self, key: &Key) -> &[Vec<Poly>] {
+        match self {
+            Self::A => &key.a,
+            Self::B => &key.b,
+            Self::D => &key.d,
+        }
+    }
+}
+
+/// $\varphi$ of a [`KeyTerm`]: its canonical coefficients, or a row of the key times a scalar.
+enum Phi {
+    Dense(Vec<u64>),
+    Row {
+        matrix: Matrix,
+        row: usize,
+        scale: u64,
+    },
+}
+
+/// A [`Term`] that names the rows of the key in place of their coefficients.
+struct KeyTerm {
+    vector: usize,
+    offset: usize,
+    phi: Phi,
+}
+
+/// A constraint of [`KeyTerm`]s, and its $b$.
+type KeyConstraint = (Vec<KeyTerm>, Vec<u64>);
+
+/// The constraints of the reduced relation (module documentation) with the key's rows by name:
+/// the one description behind [`Relation::with_challenges`], which writes the rows out, and
+/// [`statement`], which refers jali to them.
+struct Reduced {
+    /// The constraints over $\mathcal R_q$.
+    full: Vec<KeyConstraint>,
+    /// The constraint whose constant coefficient vanishes.
+    constant_term: KeyConstraint,
+}
+
+impl Reduced {
+    /// The constraints for the challenges `cs`.
+    ///
+    /// # Errors
+    /// [`Error::Shape`] for inputs of the wrong size or with residues of $q$ or more.
+    fn new(
+        pp: &PublicParams,
+        com: &Commitment,
+        x: u64,
+        y: u64,
+        proof: &FrontProof,
+        cs: &[Challenge],
+    ) -> Result<Self> {
+        let p = pp.params();
+        let ring = pp.ring();
+        let zq = ring.zq();
+        let (m, n, f, fu) = (p.m, p.n, p.f, p.fu);
+        com.check(p)?;
+        proof.check(p)?;
+        if x >= p.q || y >= p.q || cs.len() != n {
+            return Err(Error::Shape("point, value or challenges of the wrong size"));
+        }
+        let dense = |vector: usize, offset: usize, phi: Vec<u64>| KeyTerm {
+            vector,
+            offset,
+            phi: Phi::Dense(phi),
+        };
+        let key_row = |vector: usize, matrix: Matrix, row: usize, scale: u64| KeyTerm {
+            vector,
+            offset: 0,
+            phi: Phi::Row { matrix, row, scale },
+        };
+        let xbar = zq.pow(x, N as u64);
+        let two_bu = zq.pow(2, u64::from(p.bu));
+        // gamma_{i fu + j} = -2^{j bu} c_i.
+        let mut gamma = vec![0u64; p.w_len() * N];
+        for (i, c) in cs.iter().enumerate() {
+            let mut scale = 1u64;
+            for j in 0..fu {
+                let at = (i * fu + j) * N;
+                for (o, v) in gamma[at..at + N].iter_mut().zip(c.coeffs) {
+                    *o = zq.neg(zq.mul(zq.from_i64(i64::from(v)), scale));
+                }
+                scale = zq.mul(scale, two_bu);
+            }
+        }
+        let mut full = Vec::with_capacity(2 * p.kappa1 + 1 + p.kappa);
+        // 1. The commitment u1 = B t-hat.
+        for (r, u) in com.u1.iter().enumerate() {
+            full.push((vec![key_row(2, Matrix::B, r, 1)], u.0.clone()));
+        }
+        // 2. u2 = D w-hat.
+        for (r, u) in proof.u2.iter().enumerate() {
+            full.push((vec![key_row(3, Matrix::D, r, 1)], u.0.clone()));
+        }
+        // 3. a^T z = sum_i c_i w_i, with phi_{k m + j} = 2^{k b} xbar^j.
+        let mut phi = vec![0u64; p.z_len() * N];
+        let two_b = zq.pow(2, u64::from(p.b));
+        let mut digit_scale = 1u64;
+        for k in 0..f {
+            let mut s = digit_scale;
+            for j in 0..m {
+                phi[(k * m + j) * N] = s;
+                s = zq.mul(s, xbar);
+            }
+            digit_scale = zq.mul(digit_scale, two_b);
+        }
+        let phi1 = scaled(ring, &phi, two_bu);
+        full.push((
+            vec![
+                dense(0, 0, phi),
+                dense(1, 0, phi1),
+                dense(3, 0, gamma.clone()),
+            ],
+            vec![0; N],
+        ));
+        // 4. A z = sum_i c_i t_i, row by row.
+        for k in 0..p.kappa {
+            full.push((
+                vec![
+                    key_row(0, Matrix::A, k, 1),
+                    key_row(1, Matrix::A, k, two_bu),
+                    dense(2, k * n * fu, gamma.clone()),
+                ],
+                vec![0; N],
+            ));
+        }
+        // 5. ct(<psi, w-hat>) = y, psi_{i fu + j} = 2^{j bu} xbar^{m i} sigma_{-1}(a).
+        let sigma = sigma_powers(ring, x);
+        let xbar_m = zq.pow(xbar, m as u64);
+        let mut psi = vec![0u64; p.w_len() * N];
+        let mut column = 1u64;
+        for i in 0..n {
+            let mut s = column;
+            for j in 0..fu {
+                let at = (i * fu + j) * N;
+                for (o, v) in psi[at..at + N].iter_mut().zip(&sigma) {
+                    *o = zq.mul(*v, s);
+                }
+                s = zq.mul(s, two_bu);
+            }
+            column = zq.mul(column, xbar_m);
+        }
+        let mut b = vec![0u64; N];
+        b[0] = y;
+        Ok(Self {
+            full,
+            constant_term: (vec![dense(3, 0, psi)], b),
+        })
+    }
+}
+
 impl Relation {
     /// The verifier's reduction: the challenges from the transcript, then
     /// [`Relation::with_challenges`].
@@ -127,151 +297,34 @@ impl Relation {
         proof: &FrontProof,
         cs: &[Challenge],
     ) -> Result<Self> {
-        let p = pp.params();
-        let ring = pp.ring();
-        let zq = ring.zq();
-        let (m, n, f, fu) = (p.m, p.n, p.f, p.fu);
-        com.check(p)?;
-        proof.check(p)?;
-        if x >= p.q || y >= p.q || cs.len() != n {
-            return Err(Error::Shape("point, value or challenges of the wrong size"));
-        }
-        let key = pp.key();
-        let xbar = zq.pow(x, N as u64);
-        let two_bu = zq.pow(2, u64::from(p.bu));
-        // gamma_{i fu + j} = -2^{j bu} c_i.
-        let mut gamma = vec![0u64; p.w_len() * N];
-        for (i, c) in cs.iter().enumerate() {
-            let mut scale = 1u64;
-            for j in 0..fu {
-                let at = (i * fu + j) * N;
-                for (o, v) in gamma[at..at + N].iter_mut().zip(c.coeffs) {
-                    *o = zq.neg(zq.mul(zq.from_i64(i64::from(v)), scale));
-                }
-                scale = zq.mul(scale, two_bu);
-            }
-        }
-        let mut full = Vec::with_capacity(2 * p.kappa1 + 1 + p.kappa);
-        // 1. The commitment u1 = B t-hat.
-        let rows: Vec<Constraint> = key
-            .b
-            .par_iter()
-            .zip(&com.u1)
-            .map(|(row, u)| Constraint {
-                terms: vec![Term {
-                    vector: 2,
-                    offset: 0,
-                    phi: flatten(row),
-                }],
-                b: u.0.clone(),
-            })
-            .collect();
-        full.extend(rows);
-        // 2. u2 = D w-hat.
-        for (row, u) in key.d.iter().zip(&proof.u2) {
-            full.push(Constraint {
-                terms: vec![Term {
-                    vector: 3,
-                    offset: 0,
-                    phi: flatten(row),
-                }],
-                b: u.0.clone(),
-            });
-        }
-        // 3. a^T z = sum_i c_i w_i, with phi_{k m + j} = 2^{k b} xbar^j.
-        let mut phi = vec![0u64; p.z_len() * N];
-        let two_b = zq.pow(2, u64::from(p.b));
-        let mut digit_scale = 1u64;
-        for k in 0..f {
-            let mut s = digit_scale;
-            for j in 0..m {
-                phi[(k * m + j) * N] = s;
-                s = zq.mul(s, xbar);
-            }
-            digit_scale = zq.mul(digit_scale, two_b);
-        }
-        let phi1 = scaled(ring, &phi, two_bu);
-        full.push(Constraint {
-            terms: vec![
-                Term {
-                    vector: 0,
-                    offset: 0,
-                    phi,
-                },
-                Term {
-                    vector: 1,
-                    offset: 0,
-                    phi: phi1,
-                },
-                Term {
-                    vector: 3,
-                    offset: 0,
-                    phi: gamma.clone(),
-                },
-            ],
-            b: vec![0; N],
-        });
-        // 4. A z = sum_i c_i t_i, row by row.
-        let rows: Vec<Constraint> = key
-            .a
-            .par_iter()
-            .enumerate()
-            .map(|(k, row)| {
-                let a = flatten(row);
-                let a1 = scaled(ring, &a, two_bu);
-                Constraint {
-                    terms: vec![
-                        Term {
-                            vector: 0,
-                            offset: 0,
-                            phi: a,
-                        },
-                        Term {
-                            vector: 1,
-                            offset: 0,
-                            phi: a1,
-                        },
-                        Term {
-                            vector: 2,
-                            offset: k * n * fu,
-                            phi: gamma.clone(),
-                        },
-                    ],
-                    b: vec![0; N],
-                }
-            })
-            .collect();
-        full.extend(rows);
-        // 5. ct(<psi, w-hat>) = y, psi_{i fu + j} = 2^{j bu} xbar^{m i} sigma_{-1}(a).
-        let sigma = sigma_powers(ring, x);
-        let xbar_m = zq.pow(xbar, m as u64);
-        let mut psi = vec![0u64; p.w_len() * N];
-        let mut column = 1u64;
-        for i in 0..n {
-            let mut s = column;
-            for j in 0..fu {
-                let at = (i * fu + j) * N;
-                for (o, v) in psi[at..at + N].iter_mut().zip(&sigma) {
-                    *o = zq.mul(*v, s);
-                }
-                s = zq.mul(s, two_bu);
-            }
-            column = zq.mul(column, xbar_m);
-        }
-        let mut b = vec![0u64; N];
-        b[0] = y;
+        let reduced = Reduced::new(pp, com, x, y, proof, cs)?;
+        let (key, ring) = (pp.key(), pp.ring());
+        let written_out = |(terms, b): KeyConstraint| Constraint {
+            terms: terms
+                .into_iter()
+                .map(|t| Term {
+                    vector: t.vector,
+                    offset: t.offset,
+                    phi: match t.phi {
+                        Phi::Dense(phi) => phi,
+                        Phi::Row { matrix, row, scale } => {
+                            let row = flatten(&matrix.rows(key)[row]);
+                            if scale == 1 {
+                                row
+                            } else {
+                                scaled(ring, &row, scale)
+                            }
+                        }
+                    },
+                })
+                .collect(),
+            b,
+        };
         Ok(Self {
-            lengths: p.witness_lengths().to_vec(),
+            lengths: pp.params().witness_lengths().to_vec(),
             norm_sq: proof.norm_sq,
-            full,
-            constant_term: vec![Constraint {
-                terms: vec![Term {
-                    vector: 3,
-                    offset: 0,
-                    phi: psi,
-                }],
-                b,
-            }],
+            full: reduced.full.into_par_iter().map(written_out).collect(),
+            constant_term: vec![written_out(reduced.constant_term)],
         })
     }
 
@@ -369,23 +422,8 @@ impl Relation {
         let convert = |c: Constraint| -> jali_labrador::Constraint {
             let mut out = jali_labrador::Constraint::new(c.b);
             for t in c.terms {
-                let len = t.phi.len() / N;
-                if len == 0 || t.vector >= base.len() {
-                    continue;
-                }
-                let start = base[t.vector] + t.offset;
-                let (first, last) = (start / layout.n, (start + len - 1) / layout.n);
-                if first == last {
-                    out = out.linear(first, start % layout.n, t.phi);
-                    continue;
-                }
-                let mut pos = 0;
-                while pos < len {
-                    let global = start + pos;
-                    let (i, o) = (global / layout.n, global % layout.n);
-                    let take = (len - pos).min(layout.n - o);
-                    out = out.linear(i, o, t.phi[pos * N..(pos + take) * N].to_vec());
-                    pos += take;
+                if let Some(base) = base.get(t.vector) {
+                    out = layout.linear(out, base + t.offset, t.phi);
                 }
             }
             out
@@ -399,6 +437,102 @@ impl Relation {
         }
         Ok(st)
     }
+}
+
+/// What the proofs and verifications under the same public parameters share on jali's side: its
+/// ring, the matrices of the commitment key as its public matrices, which hold their rows and
+/// the rows' transforms, and LaBRADOR's own matrices, kept transformed as far as a proof or a
+/// verification has read them. All of it is public.
+#[derive(Debug)]
+pub(crate) struct JaliKey {
+    pub(crate) ring: Arc<jali_labrador::Rq>,
+    pub(crate) prepared: jali_labrador::Prepared,
+    a: Arc<jali_labrador::PublicMatrix>,
+    b: Arc<jali_labrador::PublicMatrix>,
+    d: Arc<jali_labrador::PublicMatrix>,
+}
+
+impl JaliKey {
+    /// The matrices of `key` over `ring`, and LaBRADOR's from `seed`, none of them read yet.
+    ///
+    /// # Errors
+    /// [`Error::Labrador`] if jali refuses a matrix.
+    pub(crate) fn new(ring: Arc<jali_labrador::Rq>, key: &Key, seed: &[u8; 32]) -> Result<Self> {
+        let matrix = |matrix: Matrix| -> Result<Arc<jali_labrador::PublicMatrix>> {
+            let rows = matrix.rows(key);
+            let columns = rows.first().map_or(0, Vec::len);
+            let mut coefficients = Vec::with_capacity(rows.len() * columns * N);
+            for p in rows.iter().flatten() {
+                coefficients.extend_from_slice(&p.0);
+            }
+            Ok(jali_labrador::PublicMatrix::new(
+                &ring,
+                rows.len(),
+                columns,
+                coefficients,
+            )?)
+        };
+        Ok(Self {
+            a: matrix(Matrix::A)?,
+            b: matrix(Matrix::B)?,
+            d: matrix(Matrix::D)?,
+            prepared: jali_labrador::Prepared::new(&ring, seed),
+            ring,
+        })
+    }
+
+    fn matrix(&self, matrix: Matrix) -> &Arc<jali_labrador::PublicMatrix> {
+        match matrix {
+            Matrix::A => &self.a,
+            Matrix::B => &self.b,
+            Matrix::D => &self.d,
+        }
+    }
+}
+
+/// The statement of [`Relation::with_challenges`] and [`Relation::into_jali`] for the layout of
+/// `pp`, with the key's rows as terms of the public matrices of `jali`: jali absorbs the same
+/// bytes and takes the rows' transforms from there.
+///
+/// # Errors
+/// As those two.
+pub(crate) fn statement(
+    pp: &PublicParams,
+    jali: &JaliKey,
+    com: &Commitment,
+    x: u64,
+    y: u64,
+    proof: &FrontProof,
+    cs: &[Challenge],
+) -> Result<jali_labrador::Statement> {
+    let layout = pp.layout();
+    let base = layout.offsets(&pp.params().witness_lengths())?;
+    let reduced = Reduced::new(pp, com, x, y, proof, cs)?;
+    let mut st =
+        jali_labrador::Statement::new(jali.ring.clone(), layout.r, layout.n, proof.norm_sq)?;
+    let convert = |(terms, b): KeyConstraint| -> jali_labrador::Constraint {
+        let mut out = jali_labrador::Constraint::new(b);
+        for t in terms {
+            let start = base[t.vector] + t.offset;
+            out = match t.phi {
+                Phi::Dense(phi) => layout.linear(out, start, phi),
+                Phi::Row { matrix, row, scale } => {
+                    let matrix = jali.matrix(matrix);
+                    layout
+                        .pieces(start, matrix.columns())
+                        .fold(out, |out, (i, o, piece)| {
+                            out.matrix_row(i, o, matrix, row, piece, scale)
+                        })
+                }
+            };
+        }
+        out
+    };
+    for c in reduced.full {
+        st.push(convert(c))?;
+    }
+    st.push_constant_term(convert(reduced.constant_term))?;
+    Ok(st)
 }
 
 /// $\sum \Vert v \Vert^2$ of centred coefficients, saturating.
@@ -460,6 +594,45 @@ impl Layout {
                 Some(start)
             })
             .collect())
+    }
+
+    /// The pieces of `len` polynomials from position `start` of the concatenation, cut where
+    /// jali's vectors end: for each, jali's vector, the offset in it, and which of the
+    /// polynomials it holds.
+    fn pieces(
+        &self,
+        start: usize,
+        len: usize,
+    ) -> impl Iterator<Item = (usize, usize, Range<usize>)> {
+        let n = self.n;
+        let mut pos = 0;
+        core::iter::from_fn(move || {
+            (pos < len).then(|| {
+                let (i, o) = ((start + pos) / n, (start + pos) % n);
+                let piece = pos..pos + (len - pos).min(n - o);
+                pos = piece.end;
+                (i, o, piece)
+            })
+        })
+    }
+
+    /// `constraint` with the term of the coefficients `phi` from position `start` of the
+    /// concatenation ([`Layout::pieces`]).
+    fn linear(
+        &self,
+        constraint: jali_labrador::Constraint,
+        start: usize,
+        phi: Vec<u64>,
+    ) -> jali_labrador::Constraint {
+        let len = phi.len() / N;
+        if len > 0 && start / self.n == (start + len - 1) / self.n {
+            // Within one of jali's vectors: the coefficients themselves in place of a copy.
+            return constraint.linear(start / self.n, start % self.n, phi);
+        }
+        self.pieces(start, len)
+            .fold(constraint, |constraint, (i, o, piece)| {
+                constraint.linear(i, o, phi[piece.start * N..piece.end * N].to_vec())
+            })
     }
 
     /// The witness in jali's form.

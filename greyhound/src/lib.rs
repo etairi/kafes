@@ -11,7 +11,9 @@
 //!
 //! - [`PublicParams::new`] chooses the parameters for a security level ([`Security`]: 128 bits
 //!   by default, or 100) by the rule of [`params`], and expands the public matrices from a seed
-//!   ([`key`]), and [`PublicParams::prover_key`] prepares the prover's transforms.
+//!   ([`key`]), and [`PublicParams::prover_key`] prepares the prover's transforms. jali's
+//!   transforms of the matrices are made by the first proof or verification, or ahead of it by
+//!   [`PublicParams::prepare`].
 //! - [`commit()`] commits to $f$ ([`mod@commit`]): the commitment is $u_1 \in
 //!   \mathcal R_q^{\kappa_1}$.
 //! - [`prove`] proves $f(x) = y$: the front end of [`eval`] (the reference's `polcom_eval`)
